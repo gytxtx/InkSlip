@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 #include "app_info.h"
+#include "builtin_full_cjk_font.h"
 #include "display_numerals.h"
 #include "icons.h"
 #include "telemetry.h"
@@ -17,6 +18,7 @@ enum SettingsItem : uint16_t {
     kSetLanguage = 0,
     kSetOrientation,
     kSetFontSize,
+    kSetFont,
     kSetLayout,
     kSetFullClean,
     kSetStatusBar,
@@ -52,7 +54,7 @@ const uint8_t* const kGroupIcons[kSettingsGroupCount] = {
 };
 
 const SettingsItem kGrpReadingItems[] = {
-    kSetOrientation, kSetFontSize, kSetLayout, kSetStatusBar,
+    kSetOrientation, kSetFontSize, kSetFont, kSetLayout, kSetStatusBar,
     kSetKinsoku, kSetWordWrap, kSetFullClean,
 };
 const SettingsItem kGrpPowerItems[] = {
@@ -77,10 +79,11 @@ const SettingsGroupDef kSettingsGroups[kSettingsGroupCount] = {
     {kGrpSystemItems, static_cast<uint16_t>(sizeof(kGrpSystemItems) / sizeof(kGrpSystemItems[0]))},
 };
 
-constexpr uint16_t kReaderLayoutCount = 8;
+constexpr uint16_t kReaderLayoutCount = 9;
 const SettingsItem kReaderLayoutItems[kReaderLayoutCount] = {
     kSetOrientation,
     kSetFontSize,
+    kSetFont,
     kSetLayout,
     kSetStatusBar,
     kSetKinsoku,
@@ -93,6 +96,7 @@ const StrId kSettingsLabelIds[kSettingsCount + 1] = {
     StrId::kSetLanguage,
     StrId::kSetOrientation,
     StrId::kSetFontSize,
+    StrId::kSetFont,
     StrId::kSetLayout,
     StrId::kSetFullClean,
     StrId::kSetStatusBar,
@@ -332,6 +336,13 @@ void AppController::formatSettingValue(uint16_t itemIndex, char* out, size_t out
             std::snprintf(out, outCap, text(StrId::kValFontSizeFmt),
                           static_cast<unsigned>(sanitizeFontSize(config_->fontPixelSize)));
             break;
+        case kSetFont:
+            if (config_->activeFontPath[0] != '\0') {
+                std::snprintf(out, outCap, "%s", baseFileName(config_->activeFontPath));
+            } else {
+                std::snprintf(out, outCap, "%s", text(StrId::kDevInfoFontBuiltin));
+            }
+            break;
         case kSetLayout: {
             static const StrId kLayoutIds[4] = {
                 StrId::kValLayoutStd, StrId::kValLayoutCmp,
@@ -465,6 +476,14 @@ RenderResult AppController::activateSettingItem(uint16_t itemIndex) {
             fontReloadPending_ = true;
             readerLayoutDirty_ = true;
             modified = true;
+            break;
+        case kSetFont:
+            if (config_->activeFontPath[0] != '\0') {
+                config_->activeFontPath[0] = '\0';
+                fontChanged_ = true;
+                readerLayoutDirty_ = true;
+                modified = true;
+            }
             break;
         case kSetLayout:
             config_->setLayoutPreset(static_cast<uint8_t>((config_->layoutPreset() + 1u) % 4u));
@@ -658,9 +677,14 @@ void AppController::renderDeviceInfoOverlay() {
     std::snprintf(sdVal, sizeof(sdVal), "%s (%s)",
                   telemetry_.sdReady ? text(StrId::kDevInfoSdReady) : text(StrId::kDevInfoSdNone),
                   telemetry_.sdDiag ? telemetry_.sdDiag : "-");
-    const char* fontName = (config_->activeFontPath[0] != '\0')
-                               ? baseFileName(config_->activeFontPath)
-                               : text(StrId::kDevInfoFontBuiltin);
+    const char* fontName = nullptr;
+    if (telemetry_.externalFontLoaded && telemetry_.loadedFontName && telemetry_.loadedFontName[0] != '\0') {
+        fontName = telemetry_.loadedFontName;
+    } else if (gfx::BuiltinFullCjkFont::isAvailable()) {
+        fontName = text(StrId::kDevInfoFontBuiltinFull);
+    } else {
+        fontName = text(StrId::kDevInfoFontEmergency);
+    }
 
     char batVal[16];
     std::snprintf(batVal, sizeof(batVal), "%u%%", static_cast<unsigned>(telemetry_.batteryPct));

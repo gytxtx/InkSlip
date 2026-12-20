@@ -342,13 +342,13 @@ void reading_stats_auto_turn_and_font_resolver() {
 
     char cands[4][64]{};
     uint8_t px = 0;
+    TEST_ASSERT_EQUAL_UINT8(0, services::resolveFontCandidates("", 18, cands, px));
+    TEST_ASSERT_EQUAL_UINT8(18, px);
     const uint8_t n = services::resolveFontCandidates("/fonts/kai16.rfnt", 20, cands, px);
     TEST_ASSERT_EQUAL_UINT8(20, px);
-    TEST_ASSERT_EQUAL_UINT8(4, n);
+    TEST_ASSERT_EQUAL_UINT8(2, n);
     TEST_ASSERT_EQUAL_STRING("/fonts/kai20.rfnt", cands[0]);
-    TEST_ASSERT_EQUAL_STRING("/fonts/song20.rfnt", cands[1]);
-    TEST_ASSERT_EQUAL_STRING("/fonts/kai16.rfnt", cands[2]);
-    TEST_ASSERT_EQUAL_STRING("/fonts/song16.rfnt", cands[3]);
+    TEST_ASSERT_EQUAL_STRING("/fonts/kai16.rfnt", cands[1]);
 }
 
 int main() {

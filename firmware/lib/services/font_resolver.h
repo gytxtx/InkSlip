@@ -25,17 +25,17 @@ inline bool buildSizedFontPath(const char* basePath, uint8_t targetPx, char* out
     return true;
 }
 
-// Produce deduplicated .rfnt candidate paths in priority order:
-//   1) Same family at native targetPx (e.g. /fonts/kai18.rfnt)
-//   2) Default SimSun at native targetPx (/fonts/song18.rfnt)
-//   3) Configured activeFontPath as-is (scaled if needed)
-//   4) Default /fonts/song16.rfnt fallback
+// Produce deduplicated external .rfnt candidate paths in priority order:
+//   - When activeFontPath is empty, returns 0 (explicitly use built-in font).
+//   - Otherwise:
+//       1) Same family at native targetPx (e.g. /fonts/kai18.rfnt)
+//       2) Configured activeFontPath as-is (scaled if needed)
 inline uint8_t resolveFontCandidates(const char* activeFontPath, uint8_t requestedPx,
                                      char (&out)[4][64], uint8_t& sanitizedPx) {
     sanitizedPx = (requestedPx >= 12u && requestedPx <= 24u) ? requestedPx : 16u;
-    const char* basePath = (activeFontPath && activeFontPath[0] != '\0')
-                               ? activeFontPath
-                               : "/fonts/song16.rfnt";
+    if (!activeFontPath || activeFontPath[0] == '\0') {
+        return 0u;
+    }
 
     uint8_t count = 0;
     auto pushUnique = [&](const char* path) {
@@ -48,15 +48,10 @@ inline uint8_t resolveFontCandidates(const char* activeFontPath, uint8_t request
     };
 
     char sized[64]{};
-    if (buildSizedFontPath(basePath, sanitizedPx, sized, sizeof(sized))) {
+    if (buildSizedFontPath(activeFontPath, sanitizedPx, sized, sizeof(sized))) {
         pushUnique(sized);
     }
-    char defaultSized[32]{};
-    std::snprintf(defaultSized, sizeof(defaultSized), "/fonts/song%u.rfnt",
-                  static_cast<unsigned>(sanitizedPx));
-    pushUnique(defaultSized);
-    pushUnique(basePath);
-    pushUnique("/fonts/song16.rfnt");
+    pushUnique(activeFontPath);
     return count;
 }
 

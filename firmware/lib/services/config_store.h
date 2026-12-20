@@ -27,7 +27,7 @@ struct ReaderConfig {
                                          // bit6=language(0=zh-CN,1=en), bit7=readerPortrait
     uint32_t lastBookOffset = 0;
     char lastBookPath[96] = {0};
-    char activeFontPath[48] = "/fonts/song16.rfnt";
+    char activeFontPath[48] = {0};       // Empty = built-in full/UI font; non-empty = external .rfnt path
     char wifiSsid[33] = {0};
     char wifiPass[33] = {0};
     uint8_t lastBookFromSd = 0;          // 0=LittleFS, 1=SD

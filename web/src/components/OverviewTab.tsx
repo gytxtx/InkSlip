@@ -543,7 +543,15 @@ export function OverviewTab({
               </div>
               <div class="kv-item">
                 <span>{t.activeFont}</span>
-                <b class="truncate mono">{status ? status.font.replace('/fonts/', '') : '--'}</b>
+                <b class="truncate mono">
+                  {status
+                    ? status.font
+                      ? status.font.replace('/fonts/', '')
+                      : (status.builtinFontPx ?? 16) >= 16
+                        ? `${t.fontBuiltinFull} (16px)`
+                        : `${t.fontBuiltinBasic} (12px)`
+                    : '--'}
+                </b>
               </div>
               <div class="kv-item">
                 <span>{t.diagStat}</span>

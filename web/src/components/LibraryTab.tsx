@@ -601,28 +601,38 @@ export function LibraryTab({
           ) : (
             <div class="list">
               {fonts.map((font) => {
-                const isActive = font.path === activeFont;
+                const isBuiltin = Boolean(font.builtin || font.path === '');
+                const isActive = isBuiltin ? !activeFont : font.path === activeFont;
                 const busy = busyKey === `font:${font.path}`;
                 const hasMeta =
                   typeof font.pixelSize === 'number' &&
                   font.pixelSize > 0 &&
                   typeof font.glyphCount === 'number' &&
                   font.glyphCount > 0;
+                const displayName = isBuiltin
+                  ? (font.pixelSize ?? 0) >= 16
+                    ? t.fontBuiltinFull
+                    : t.fontBuiltinBasic
+                  : font.name;
                 return (
-                  <div class="row-item" key={`${font.sd ? '1' : '0'}:${font.path}`}>
+                  <div class="row-item" key={isBuiltin ? 'builtin' : `${font.sd ? '1' : '0'}:${font.path}`}>
                     <div class="row-main">
                       <div class="row-title">
                         <IconType size={14} />
-                        <span class="truncate">{font.name}</span>
+                        <span class="truncate">{displayName}</span>
                         {isActive && <span class="pill pill-solid">{t.fontActive}</span>}
                       </div>
                       <div class="row-meta">
-                        <span class="pill pill-muted">{font.sd === false ? 'Flash' : 'SD'}</span>
-                        <span class="mono">{formatBytes(font.size)}</span>
+                        <span class="pill pill-muted">
+                          {isBuiltin ? t.fontBadgeBuiltin : font.sd === false ? 'Flash' : 'SD'}
+                        </span>
+                        {font.size > 0 && <span class="mono">{formatBytes(font.size)}</span>}
                         {hasMeta && (
                           <span class="pill">{t.fontMeta(font.pixelSize!, font.glyphCount!)}</span>
                         )}
-                        <span class="mono truncate">{font.path}</span>
+                        <span class={isBuiltin ? 'truncate muted' : 'mono truncate'}>
+                          {isBuiltin ? t.fontBuiltinDesc : font.path}
+                        </span>
                       </div>
                     </div>
                     <div class="row-actions">
@@ -635,7 +645,7 @@ export function LibraryTab({
                         {isActive && <IconCheck size={13} />}
                         <span>{isActive ? t.fontActive : t.fontUse}</span>
                       </button>
-                      {!isActive && (
+                      {!isActive && !isBuiltin && (
                         <OverflowMenu
                           label={t.fmActMore}
                           disabled={busy}

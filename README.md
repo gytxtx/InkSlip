@@ -19,7 +19,7 @@ Modern C++17 firmware for 2.9" ESP8266 e-paper readers (GDEM029A01), featuring s
 ### 1. 流式阅读与排版引擎
 - **零整书加载**：采用 512 B 滑窗流式 UTF-8 分页，无需将整本 TXT 读入 80 KB RAM。
 - **精细中文排版**：支持变宽字符测量、中文标点避头尾、英文整词换行、横竖屏切换、14-24 px 字号选择与 4 套排版预设（标准 / 紧凑 / 舒适 / 大字）。
-- **自定义点阵字库**：支持 SD 卡与内置闪存中的 `.rfnt` 定尺寸 1-bit 点阵字库（36 槽 LRU 缓存），并内置 12 px UI 中英文字库（`PROGMEM`），无卡也可正常使用界面。
+- **内置完整字库与自定义点阵字库**：构建期统一自动生成 12 px UI 中文字库（`PROGMEM`，约 260 字形）与 **16 px 完整中英文字库**（`PROGMEM`，GB2312 ∪ 《通用规范汉字表》8,105 字 + 常用符号 + 原生 16 px ASCII，约 9,048 字形），无 SD 卡也可开箱阅读中文书籍与完整显示城市名/书名；同时支持 SD 卡与内置闪存中的外部 `.rfnt` 字库及全链路多级回退。
 - **索引、目录与书签**：每本书独立生成 `.ridx` 二进制页索引（含存储写满滑窗回退）与双副本校验 `.rbmk` 进度/书签文件（单书最多 16 个书签）；空闲期后台协同建索引与扫章节，支持目录跳转、5% 步进跳转、前后章节跳转与返回跳转前位置。
 - **文件管理与自动翻页**：支持 SD 卡与内置闪存多级目录浏览、`.txt` 阅读与 `.rfnt` 热切换、可恢复式软删除（`.txt.del`），内置可配自动翻页（15 / 30 / 45 / 60 秒，30 分钟连续保护上限）。
 
@@ -75,7 +75,7 @@ Modern C++17 firmware for 2.9" ESP8266 e-paper readers (GDEM029A01), featuring s
 - Python 3.10-3.13 与 [PlatformIO](https://platformio.org/)（`pip install -U platformio`）
 - 本地 `g++`（用于 PC 端单元测试与模拟器，可选）
 - Node.js 20+（仅在修改 `web/` 前端或运行 `tools/check_web.mjs` 时需要）
-- Pillow（`pip install pillow`，仅在使用 `tools/gen_rfnt.py` 制作字库时需要）
+- Pillow（`pip install pillow`，用于构建期自动生成内置 12 px UI / 16 px 完整中文字库及使用 `tools/gen_rfnt.py` 制作外部字库）
 
 ### 1. 编译与烧录 ESP8266 固件
 
@@ -83,6 +83,8 @@ Modern C++17 firmware for 2.9" ESP8266 e-paper readers (GDEM029A01), featuring s
 cd firmware
 
 # 编译固件（输出位于 .pio/build/esp8266/firmware.bin）
+# 构建前自动探测本机字体生成 12px UI + 16px 完整内置字库；
+# 可通过环境变量自定义：INKSLIP_FONT=/path/to/font.ttc，或 INKSLIP_FULL_FONT=0 仅编 12px 精简版
 pio run -e esp8266
 
 # 烧录到设备（可通过 --upload-port 指定串口）
@@ -163,9 +165,9 @@ InkSlip/
 
 | 指标 | 当前实测 | 说明 |
 |---|---|---|
-| Flash | `514,919 / 1,044,464 B`（49.3%） | 含完整阅读器、离线农历与嵌入 Web SPA，为 OTA 预留充裕余量 |
-| 静态 RAM | `62,708 / 81,920 B`（76.5%） | 含 4,736 B 单色帧缓冲，无双帧缓冲开销 |
-| 嵌入 Web SPA | `29,345 B`（gzip） | 存储于 `PROGMEM`，零外部 CDN 依赖 |
+| Flash | `861,955 / 1,044,464 B`（82.5%） | 含完整阅读器、12 px UI 字库、16 px 完整中文字库（~306 KB）、离线农历与嵌入 Web SPA，仍留约 182 KB 余量且不影响独立 OTA 分区 |
+| 静态 RAM | `64,780 / 81,920 B`（79.1%） | 含 4,736 B 单色帧缓冲，内置字库全部驻留 `PROGMEM`（零静态 RAM 缓冲） |
+| 嵌入 Web SPA | `43,288 B`（gzip） | 存储于 `PROGMEM`，零外部 CDN 依赖 |
 
 ---
 

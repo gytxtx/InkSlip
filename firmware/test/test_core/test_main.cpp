@@ -9,11 +9,13 @@
 
 #include "app_controller.h"
 #include "builtin_ascii_font.h"
+#include "builtin_full_cjk_font.h"
 #include "builtin_ui_cjk_font.h"
 #include "canvas.h"
 #include "config_store.h"
 #include "font_format.h"
 #include "font_renderer.h"
+#include "font_resolver.h"
 #include "i18n.h"
 #include "icons.h"
 #include "input_state_machine.h"
@@ -449,7 +451,7 @@ void test_config_store_roundtrip_and_corruption_fallback() {
     TEST_ASSERT_FALSE(loaded.bootToReader());
     TEST_ASSERT_EQUAL_UINT8(0, loaded.rtcChipType);
     TEST_ASSERT_EQUAL_UINT32(123456u, loaded.lastBookOffset);
-    TEST_ASSERT_EQUAL_STRING("/fonts/hei16.rfnt", loaded.activeFontPath);
+    TEST_ASSERT_EQUAL_STRING("", loaded.activeFontPath);
     TEST_ASSERT_EQUAL_STRING("HomeWiFi", loaded.wifiSsid);
 
     // Verify lastBookFromSd media distinction (SD vs LittleFS) & 96-byte path support
@@ -466,6 +468,8 @@ void test_app_controller_settings_edit_and_reset() {
     gfx::FontRenderer font(&ascii);
     display_sched::RefreshScheduler sched({.fullCleanEveryPages = 10});
     services::ReaderConfig cfg{};
+    TEST_ASSERT_EQUAL_STRING("", cfg.activeFontPath);
+    std::strcpy(cfg.activeFontPath, "/fonts/custom16.rfnt");
     std::strcpy(cfg.wifiSsid, "MyNet");
 
     ui::AppController app(canvas, font, sched);
@@ -488,7 +492,15 @@ void test_app_controller_settings_edit_and_reset() {
     TEST_ASSERT_EQUAL_UINT8(18, cfg.fontPixelSize);
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
 
-    // 2: Layout Preset (0 -> 1)
+    // 2: Active Font (external -> built-in "")
+    app.handleEvent(input::InputEvent::kRightShort);
+    const auto rFontReset = app.handleEvent(input::InputEvent::kRightLong);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kPartialRect), static_cast<int>(rFontReset.refreshMode));
+    TEST_ASSERT_EQUAL_STRING("", cfg.activeFontPath);
+    TEST_ASSERT_TRUE(app.consumeConfigChanged());
+    TEST_ASSERT_TRUE(app.consumeFontChanged());
+
+    // 3: Layout Preset (0 -> 1)
     app.handleEvent(input::InputEvent::kRightShort);
     const auto rLayout = app.handleEvent(input::InputEvent::kRightLong);
     TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kPartialRect), static_cast<int>(rLayout.refreshMode));
@@ -822,18 +834,65 @@ void test_i18n_strings_and_embedded_ui_cjk_font() {
         TEST_ASSERT_TRUE(zh[0] != '\0');
         TEST_ASSERT_TRUE(en[0] != '\0');
 
-        // Verify every non-ASCII codepoint in zh UI string exists in BuiltinUiCjkFont
+        // Verify every non-ASCII codepoint in zh UI string exists in BuiltinUiCjkFont when generated
         const size_t len = std::strlen(zh);
         size_t pos = 0;
         while (pos < len) {
             const auto dec = gfx::decodeUtf8(zh + pos, len - pos);
             TEST_ASSERT_TRUE(dec.valid);
-            if (dec.codepoint >= 0x80u) {
+            if (dec.codepoint >= 0x80u && gfx::BuiltinUiCjkFont::isAvailable()) {
                 gfx::GlyphMetrics m{};
                 TEST_ASSERT_TRUE(cjkFont.loadGlyph(dec.codepoint, m, scratch, sizeof(scratch)));
             }
             pos += dec.bytesConsumed;
         }
+    }
+}
+
+void test_builtin_full_cjk_font_and_multilevel_fallback() {
+    // 1) Font candidate resolver: empty path -> 0 candidates (explicit built-in)
+    char cands[4][64]{};
+    uint8_t px = 0;
+    TEST_ASSERT_EQUAL_UINT8(0u, services::resolveFontCandidates("", 18, cands, px));
+    TEST_ASSERT_EQUAL_UINT8(18u, px);
+    TEST_ASSERT_EQUAL_UINT8(2u, services::resolveFontCandidates("/fonts/kai16.rfnt", 20, cands, px));
+    TEST_ASSERT_EQUAL_STRING("/fonts/kai20.rfnt", cands[0]);
+    TEST_ASSERT_EQUAL_STRING("/fonts/kai16.rfnt", cands[1]);
+
+    // 2) Built-in 16px full font lookup & 16->12 UI fallback scaling
+    gfx::BuiltinUiCjkFont uiFontSrc(12, 14);
+    gfx::BuiltinFullCjkFont fullFontSrc(16, 18);
+    gfx::BuiltinAsciiFont asciiSrc(12, 14);
+
+    if (gfx::BuiltinFullCjkFont::isAvailable()) {
+        TEST_ASSERT_TRUE(gfx::BuiltinFullCjkFont::glyphCount() >= 8000u);
+        TEST_ASSERT_TRUE(gfx::BuiltinFullCjkFont::dataHash() != 0u);
+        TEST_ASSERT_TRUE(gfx::BuiltinFullCjkFont::storageBytes() > 100000u);
+
+        uint8_t scratch[gfx::FontRenderer::kScratchSize]{};
+        gfx::GlyphMetrics gm{};
+        // Native 16px ASCII, GB2312 ('中'), and TGH-2013 extra Hanzi ('镕', '喆', '淼')
+        TEST_ASSERT_TRUE(fullFontSrc.loadGlyph('A', gm, scratch, sizeof(scratch)));
+        TEST_ASSERT_TRUE(gm.advanceX > 0 && gm.advanceX <= 16);
+        TEST_ASSERT_TRUE(fullFontSrc.loadGlyph(0x4E2Du, gm, scratch, sizeof(scratch)));  // 中
+        TEST_ASSERT_EQUAL_UINT8(16u, gm.advanceX);
+        TEST_ASSERT_TRUE(fullFontSrc.loadGlyph(0x9555u, gm, scratch, sizeof(scratch)));  // 镕 (TGH extra)
+        TEST_ASSERT_TRUE(fullFontSrc.loadGlyph(0x5586u, gm, scratch, sizeof(scratch)));  // 喆 (TGH extra)
+        TEST_ASSERT_TRUE(fullFontSrc.loadGlyph(0x6DFCu, gm, scratch, sizeof(scratch)));  // 淼 (TGH extra)
+
+        uint8_t adv = 0;
+        TEST_ASSERT_TRUE(fullFontSrc.measureAdvance(0x4E2Du, adv));
+        TEST_ASSERT_EQUAL_UINT8(16u, adv);
+
+        // Multi-level UI chain: 12px UI -> 16px Full (scaled to 12px) -> ASCII
+        gfx::FontRenderer uiRenderer(&uiFontSrc, &fullFontSrc, &asciiSrc);
+        TEST_ASSERT_EQUAL_UINT8(12u, uiRenderer.pixelSize());
+        // '沪' (U+6CAA, Shanghai) is not in 260-char UI font -> falls back to 16px full & scales to 12px
+        TEST_ASSERT_EQUAL_UINT16(12u, uiRenderer.measureText("\xE6\xB2\xAA"));
+        gfx::Canvas canvas;
+        canvas.clear(true);
+        const uint16_t drawn = uiRenderer.drawText(canvas, 4, 4, "\xE6\xB2\xAA" "A");
+        TEST_ASSERT_TRUE(drawn >= 12u + 6u);
     }
 }
 
@@ -1029,7 +1088,7 @@ void test_reset_reloads_font_and_router_overflow_safe() {
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
     TEST_ASSERT_TRUE(app.consumeFontChanged());
     TEST_ASSERT_EQUAL_UINT8(16, cfg.fontPixelSize);
-    TEST_ASSERT_EQUAL_STRING("/fonts/custom16.rfnt", cfg.activeFontPath);
+    TEST_ASSERT_EQUAL_STRING("", cfg.activeFontPath);
 
     ui::NavigationRouter router(ui::PageId::kModeSelect);
     for (int i = 0; i < 10; ++i) {
@@ -1254,5 +1313,6 @@ int main() {
     RUN_TEST(test_right_key_auto_detector);
     RUN_TEST(test_library_open_persists_index_bookmarks_and_last_book);
     RUN_TEST(test_i18n_strings_and_embedded_ui_cjk_font);
+    RUN_TEST(test_builtin_full_cjk_font_and_multilevel_fallback);
     return UNITY_END();
 }

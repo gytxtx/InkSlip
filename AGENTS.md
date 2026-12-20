@@ -21,7 +21,7 @@
 - **Storage & config isolation**: Keep MicroSD strictly read-only during reading (store indexes/bookmarks in LittleFS `/idx/`). Keep settings in LittleFS `/config/reader.cfg` and never touch stock EEPROM sectors. When extending `services::ReaderConfig`, append fields after the packed prefix and bump `kCurrentVersion` with migration support.
 - **UTC-only timestamps**: Store and exchange all RTC, software clock, SNTP, and `/api/time` timestamps in UTC; apply `utcOffsetMinutes` only when formatting display text.
 - **ESP8266 RAM budget (~80 KB, ~76.5% static RAM used)**: Place read-only tables and assets in `PROGMEM` and avoid adding extra full-frame buffers or heap churn.
-- **Embedded CJK UI font**: After adding or changing non-ASCII characters in `firmware/lib/ui/i18n.cpp` or `firmware/lib/services/lunar_calendar.cpp`, regenerate `firmware/lib/gfx/builtin_ui_cjk_font.{h,cpp}` via `python tools/gen_ui_font.py` so glyphs render without an SD font.
+- **Embedded CJK UI & full fonts**: Both the 12 px UI font (`firmware/lib/gfx/builtin_ui_cjk_font_data.inc`) and 16 px full font (`firmware/lib/gfx/builtin_full_cjk_font_data.inc`, GB2312 + `tools/full_font_extra.txt` + native 16 px ASCII) are gitignored and auto-generated at build time by `tools/gen_builtin_fonts.py` via `firmware/scripts/gen_fonts_pre.py`. Configure with `INKSLIP_FONT` (or `INKSLIP_FULL_FONT=0` for UI-only builds); append custom characters to `tools/full_font_extra.txt`.
 
 ## Web Console (`web/`)
 
@@ -48,7 +48,7 @@ Run the full matching check suite before declaring a change complete or creating
 - Use **Conventional Commits** in English: `<type>(<scope>): <imperative summary>` (lowercase, no trailing period, <= 72 chars).
   - **Types**: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `chore`, `ci`.
   - **Scopes**: `firmware`, `web`, `tools` (or omit for repo-wide changes; narrow sub-scopes like `firmware/reader` are fine when helpful).
-- Keep commits atomic by concern; bundle coupled changes together (e.g., an `/api/*` contract change with its web/mock/check updates) and commit regenerated artifacts (`firmware/src/drivers/web_ui_html.h`, `firmware/lib/gfx/builtin_ui_cjk_font.{h,cpp}`) alongside their source edits so every commit stays green in CI.
+- Keep commits atomic by concern; bundle coupled changes together (e.g., an `/api/*` contract change with its web/mock/check updates) and commit regenerated tracked artifacts (`firmware/src/drivers/web_ui_html.h`) alongside their source edits so every commit stays green in CI.
 - Add a concise body explaining **why** when the rationale, hardware caveat, or migration impact is non-obvious.
 
 ## Reference Docs

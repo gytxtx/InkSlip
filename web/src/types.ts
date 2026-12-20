@@ -51,6 +51,8 @@ export interface DeviceStatus {
   indoorHumi: string;
   weather: string;
   font: string;
+  builtinFontPx?: number;
+  builtinFontGlyphs?: number;
   fontSize: number;
   portrait: number;
   fullClean: number;
@@ -109,6 +111,7 @@ export interface FontItem {
   path: string;
   size: number;
   sd?: boolean;
+  builtin?: boolean;
   pixelSize?: number;
   glyphCount?: number;
 }

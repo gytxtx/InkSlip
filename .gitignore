@@ -71,6 +71,8 @@ Testing/
 .pio/
 firmware/.pio/
 firmware/sim_out/
+firmware/lib/gfx/builtin_ui_cjk_font_data.inc
+firmware/lib/gfx/builtin_full_cjk_font_data.inc
 *.pbm
 *.elf
 *.map

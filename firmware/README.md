@@ -13,13 +13,13 @@
 | [src/main.cpp](src/main.cpp) | ESP8266 启动/主循环调度与 PC `native_sim` 入口 |
 | `src/drivers/` | ESP8266 硬件驱动：`bus_manager`（总线仲裁）、`epd_driver`（墨水屏）、`fs_storage`（LittleFS / SD）、`sd_library`（书库扫描）、`sensor_driver`（RTC / SHT30 / ADC）、`web_service` 与 `web_ui_html.h`（按需 Wi-Fi Web SPA） |
 | `lib/hal_if/` | 零平台依赖纯虚接口（`IDisplay`、`IBookLibrary`、`IReadStream`、`IIndexStore`）与统一版本/品牌常量（[app_info.h](lib/hal_if/app_info.h)） |
-| `lib/gfx/` | 4,736 B 单色 `Canvas`（含 8 px 对齐脏矩形）、UTF-8 解码器、`.rfnt` 流式点阵字库（36 槽 LRU 缓存）、QR 码生成器（`qr_code`）、内置 12 px UI 中文字库（244 字形 `PROGMEM`）与 ASCII 字库 |
+| `lib/gfx/` | 4,736 B 单色 `Canvas`（含 8 px 对齐脏矩形）、UTF-8 解码器、多级回退渲染器（`FontRenderer`）、`.rfnt` 流式点阵字库（36 槽 LRU 缓存）、QR 码生成器（`qr_code`）、构建期自动生成的内置 12 px UI 中文字库与 16 px 完整中英文字库（`PROGMEM`，约 9,048 字形）及 ASCII 字库 |
 | `lib/input/` | 非阻塞三段式按键状态机（`InputStateMachine`）与右键无感自动识别器（`RightKeyAutoDetector`） |
 | `lib/reader/` | 流式 UTF-8 分页排版（变宽测量、标点避头尾、英文整词换行）、`.ridx` 二进制索引（含存储写满回退）、章节扫描、双副本书签与单书进度（`BookmarkStore v2`）及统一会话（`ReadingSession`） |
 | `lib/refresh/` | 局刷/全刷策略调度、连按翻页合并与全刷/局刷统计（`RefreshScheduler`） |
 | `lib/services/` | UTC 时钟与传感器解码（`telemetry`）、离线农历/传统节日（`lunar_calendar`，2020-2099 `PROGMEM`）、室外天气缓存与室内极值（`weather_cache`）、阅读时长统计（`reading_stats`）、自动翻页（`auto_turn`）、字库候选解析（`font_resolver`）、安全上传状态机（`book_upload`）、传书会话（`transfer_session`）与双副本 FNV-1a 配置存储（`ReaderConfig v2`，隔离存于 LittleFS `/config/reader.cfg`，不触碰原厂 EEPROM） |
 | `lib/ui/` | 按职责拆分的 `AppController`（主调度、`library_page`、`reader_navigation`、`settings_pages`）、防溢出固定深度路由栈 `NavigationRouter`、分模式休眠策略 `power_policy`、直角组件 `widgets`、中英双语 `i18n`、首页 24x24 与阅读菜单 20x20 [Lucide 图标](lib/ui/LUCIDE-LICENSE.txt) |
-| `test/` | `test_core`（24 项）、`test_reader`（14 项）、`test_telemetry`（9 项），共 47 项 PC 原生 Unity 单元测试 |
+| `test/` | `test_core`（25 项）、`test_reader`（14 项）、`test_telemetry`（9 项），共 48 项 PC 原生 Unity 单元测试 |
 
 ## 硬件自动识别与总线安全
 
@@ -96,4 +96,4 @@ pio run -e native_sim
 python ../tools/check_sim.py .pio/build/native_sim/program
 ```
 
-当前编译资源占用（`4M2M`，`v0.1.0-alpha.1`）：Flash `514,919 / 1,044,464 B`（49.3%），静态 RAM `62,708 / 81,920 B`（76.5%）。
+当前编译资源占用（`4M2M`，含内置 16 px 完整字库与 12 px UI 字库）：Flash `861,955 / 1,044,464 B`（82.5%），静态 RAM `64,780 / 81,920 B`（79.1%）。可通过 `INKSLIP_FONT` 指定生成字体，或设置 `INKSLIP_FULL_FONT=0` 编出仅含 12 px UI 字库的精简固件。

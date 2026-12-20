@@ -4,6 +4,7 @@
 #include "board_config.h"
 #include "bookmark_store.h"
 #include "builtin_ascii_font.h"
+#include "builtin_full_cjk_font.h"
 #include "builtin_ui_cjk_font.h"
 #include "canvas.h"
 #include "chapter_scanner.h"
@@ -49,9 +50,12 @@ static const char kBuiltInSampleBook[] =
 static gfx::Canvas g_canvas;
 static gfx::BuiltinAsciiFont g_asciiFont(12, 14);
 static gfx::BuiltinUiCjkFont g_uiCjkFont(12, 14);
+static gfx::BuiltinFullCjkFont g_fullCjkFont(16, 18);
 static gfx::StreamRfntFont g_extFont;
-static gfx::FontRenderer g_font(&g_asciiFont);
-static gfx::FontRenderer g_uiFont(&g_uiCjkFont, &g_asciiFont);
+static gfx::FontRenderer g_font(&g_fullCjkFont, &g_uiCjkFont, &g_asciiFont);
+static gfx::FontRenderer g_uiFont(&g_uiCjkFont, &g_fullCjkFont, &g_asciiFont);
+static bool g_extFontLoaded = false;
+static char g_loadedFontName[32] = "";
 static input::InputStateMachine g_input;
 static input::RightKeyAutoDetector g_rightAuto;
 static display_sched::RefreshScheduler g_refresh;
@@ -197,6 +201,8 @@ static void pushTelemetryToApp() {
     tel.sdDiag = g_storage.sdDiagText();
     tel.freeHeapBytes = ESP.getFreeHeap();
     tel.sdReady = g_storage.isSdReady();
+    tel.externalFontLoaded = g_extFontLoaded;
+    tel.loadedFontName = g_loadedFontName;
     g_app.setTelemetry(tel);
 }
 
@@ -230,9 +236,12 @@ static bool loadActiveFont() {
     }
 
     if (loadedPath) {
-        g_font.setPrimary(&g_extFont);
-        g_font.setFallback(&g_asciiFont);
+        g_font.setChain(&g_extFont, &g_fullCjkFont, &g_uiCjkFont, &g_asciiFont);
         g_font.setTargetPixelSize(targetPx);
+        g_extFontLoaded = true;
+        const char* slash = std::strrchr(loadedPath, '/');
+        const char* base = slash ? (slash + 1) : loadedPath;
+        std::snprintf(g_loadedFontName, sizeof(g_loadedFontName), "%s", base);
         Serial.printf("[FONT] Loaded %s (%u glyphs, native=%upx, target=%upx)\n",
                       loadedPath,
                       static_cast<unsigned>(g_extFont.glyphCount()),
@@ -240,9 +249,24 @@ static bool loadActiveFont() {
                       static_cast<unsigned>(targetPx));
         return true;
     }
-    g_font.setPrimary(&g_asciiFont);
-    g_font.setFallback(nullptr);
-    g_font.setTargetPixelSize(0);
+    g_extFontLoaded = false;
+    g_loadedFontName[0] = '\0';
+    if (gfx::BuiltinFullCjkFont::isAvailable()) {
+        g_font.setChain(&g_fullCjkFont, &g_uiCjkFont, &g_asciiFont);
+        g_font.setTargetPixelSize(targetPx);
+        Serial.printf("[FONT] Using built-in 16px full CJK font (%u glyphs, target=%upx)\n",
+                      static_cast<unsigned>(gfx::BuiltinFullCjkFont::glyphCount()),
+                      static_cast<unsigned>(targetPx));
+    } else if (gfx::BuiltinUiCjkFont::isAvailable()) {
+        g_font.setChain(&g_uiCjkFont, &g_asciiFont);
+        g_font.setTargetPixelSize(0);
+        Serial.printf("[FONT] Using built-in 12px UI CJK fallback (%u glyphs)\n",
+                      static_cast<unsigned>(gfx::BuiltinUiCjkFont::glyphCount()));
+    } else {
+        g_font.setChain(&g_asciiFont);
+        g_font.setTargetPixelSize(0);
+        Serial.println("[FONT] Using built-in ASCII fallback");
+    }
     return false;
 }
 
@@ -406,6 +430,7 @@ static void handleKey(input::InputEvent event) {
     auto res = g_app.handleEvent(event);
     if (g_app.consumeFontChanged()) {
         loadActiveFont();
+        pushTelemetryToApp();
         g_app.applyConfigToReader();
         res = g_app.forceFullRedraw();
     }
@@ -836,13 +861,21 @@ int main(int argc, char** argv) {
     gfx::Canvas canvas;
     gfx::BuiltinAsciiFont asciiFont(12, 14);
     gfx::BuiltinUiCjkFont uiCjkFont(12, 14);
+    gfx::BuiltinFullCjkFont fullCjkFont(16, 18);
     gfx::StreamRfntFont extFont;
     FileReadStream fontStream;
-    gfx::FontRenderer font(&asciiFont);
-    gfx::FontRenderer uiFont(&uiCjkFont, &asciiFont);
+    gfx::FontRenderer font(gfx::BuiltinFullCjkFont::isAvailable()
+                               ? static_cast<const gfx::IFontSource*>(&fullCjkFont)
+                               : static_cast<const gfx::IFontSource*>(&asciiFont),
+                           gfx::BuiltinFullCjkFont::isAvailable()
+                               ? static_cast<const gfx::IFontSource*>(&uiCjkFont)
+                               : nullptr,
+                           gfx::BuiltinFullCjkFont::isAvailable()
+                               ? static_cast<const gfx::IFontSource*>(&asciiFont)
+                               : nullptr);
+    gfx::FontRenderer uiFont(&uiCjkFont, &fullCjkFont, &asciiFont);
     if (fontPath && fontStream.open(fontPath) && extFont.open(&fontStream)) {
-        font.setPrimary(&extFont);
-        font.setFallback(&asciiFont);
+        font.setChain(&extFont, &fullCjkFont, &uiCjkFont, &asciiFont);
     }
 
     display_sched::RefreshScheduler scheduler;

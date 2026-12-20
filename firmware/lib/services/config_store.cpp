@@ -77,7 +77,6 @@ void ConfigStore::resetDefaults(ReaderConfig& cfg, bool keepNetworkAndBook) {
         fresh.lastBookOffset = cfg.lastBookOffset;
         fresh.lastBookFromSd = cfg.lastBookFromSd;
         std::memcpy(fresh.lastBookPath, cfg.lastBookPath, sizeof(fresh.lastBookPath));
-        std::memcpy(fresh.activeFontPath, cfg.activeFontPath, sizeof(fresh.activeFontPath));
         std::memcpy(fresh.wifiSsid, cfg.wifiSsid, sizeof(fresh.wifiSsid));
         std::memcpy(fresh.wifiPass, cfg.wifiPass, sizeof(fresh.wifiPass));
         std::memcpy(fresh.ntpServer, cfg.ntpServer, sizeof(fresh.ntpServer));

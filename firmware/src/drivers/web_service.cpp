@@ -10,6 +10,8 @@
 #include <ctime>
 #include <cstdlib>
 #include <coredecls.h>
+#include "builtin_full_cjk_font.h"
+#include "builtin_ui_cjk_font.h"
 #include "font_format.h"
 #include "web_ui_html.h"
 
@@ -483,12 +485,17 @@ void WebTransferService::registerRoutes() {
         std::snprintf(
             chunk, sizeof(chunk),
             "\"indoorTemp\":\"%s\",\"indoorHumi\":\"%s\",\"weather\":\"%s\","
-            "\"font\":\"%s\",\"fontSize\":%u,\"portrait\":%u,\"fullClean\":%u,\"autoSleep\":%u,"
+            "\"font\":\"%s\",\"builtinFontPx\":%u,\"builtinFontGlyphs\":%u,"
+            "\"fontSize\":%u,\"portrait\":%u,\"fullClean\":%u,\"autoSleep\":%u,"
             "\"right2s\":%u,\"layout\":%u,\"statusBar\":%u,\"kinsoku\":%u,",
             escTemp,
             escHumi,
             escWeather,
             escFont,
+            static_cast<unsigned>(gfx::BuiltinFullCjkFont::isAvailable() ? 16u : 12u),
+            static_cast<unsigned>(gfx::BuiltinFullCjkFont::isAvailable()
+                                      ? gfx::BuiltinFullCjkFont::glyphCount()
+                                      : gfx::BuiltinUiCjkFont::glyphCount()),
             static_cast<unsigned>(cfg_.fontPixelSize),
             static_cast<unsigned>(cfg_.readerPortrait() ? 1 : 0),
             static_cast<unsigned>(cfg_.fullCleanEveryPages),
@@ -716,6 +723,21 @@ void WebTransferService::registerRoutes() {
         char escName[96];
         char escPath[128];
         char itemBuf[288];
+        {
+            const bool hasFull = gfx::BuiltinFullCjkFont::isAvailable();
+            const uint8_t bPx = hasFull ? 16u : 12u;
+            const uint32_t bGlyphs = hasFull ? gfx::BuiltinFullCjkFont::glyphCount()
+                                             : gfx::BuiltinUiCjkFont::glyphCount();
+            const uint32_t bSize = hasFull ? gfx::BuiltinFullCjkFont::storageBytes() : 0u;
+            std::snprintf(itemBuf, sizeof(itemBuf),
+                          "{\"name\":\"builtin\",\"path\":\"\",\"size\":%u,\"builtin\":true,"
+                          "\"pixelSize\":%u,\"glyphCount\":%u}",
+                          static_cast<unsigned>(bSize),
+                          static_cast<unsigned>(bPx),
+                          static_cast<unsigned>(bGlyphs));
+            g_server.sendContent(itemBuf);
+            first = false;
+        }
         char seenFonts[12][48]{};
         uint8_t seenCount = 0;
         auto emitFontDir = [&](fs::FS& fs, bool acquireSd) {
@@ -785,6 +807,12 @@ void WebTransferService::registerRoutes() {
             return;
         }
         const String p = g_server.arg("path");
+        if (p.length() == 0) {
+            auto next = cfg_;
+            next.activeFontPath[0] = '\0';
+            commitConfig(next, true);
+            return;
+        }
         if (!isSafeAbsolutePath(p.c_str()) || isProtectedSystemPath(p.c_str()) ||
             p.length() != std::strlen(p.c_str()) || !hasExtIgnoreCase(p.c_str(), ".rfnt")) {
             g_server.send(400, "text/plain", "invalid font path");

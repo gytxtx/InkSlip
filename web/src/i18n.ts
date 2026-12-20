@@ -151,6 +151,10 @@ export interface Messages {
   fontUploadBtn: string;
   fontUploadOk: string;
   fontMeta: (px: number, glyphs: number) => string;
+  fontBuiltinFull: string;
+  fontBuiltinBasic: string;
+  fontBadgeBuiltin: string;
+  fontBuiltinDesc: string;
   // Settings
   settingsTitle: string;
   setTabReading: string;
@@ -414,11 +418,15 @@ export const I18N: Record<Lang, Messages> = {
     fmCancel: '取消',
     fmConfirm: '确定',
     fmDropOverlay: '松开即可上传到当前目录',
-    fontMgr: '点阵字库 (/fonts/*.rfnt)',
-    fontDesc: '点选字库立即切换生效，支持上传或清理闲置 .rfnt 1-bit 点阵字库。',
+    fontMgr: '点阵字库（内置 / /fonts/*.rfnt）',
+    fontDesc: '固件内置 16px 完整中文字库开箱即用，也可上传或切换外部 .rfnt 1-bit 点阵字库。',
     fontUploadBtn: '上传 .rfnt 字库',
     fontUploadOk: '字库已上传到 /fonts/',
     fontMeta: (px, glyphs) => `${px}px | ${glyphs.toLocaleString()} 字形`,
+    fontBuiltinFull: '内置完整字库',
+    fontBuiltinBasic: '内置应急字库',
+    fontBadgeBuiltin: '内置',
+    fontBuiltinDesc: '固件 PROGMEM 内置（无需 SD 卡）',
     settingsTitle: '设备设置',
     setTabReading: '阅读排版',
     setTabHardware: '硬件电源',
@@ -678,11 +686,15 @@ export const I18N: Record<Lang, Messages> = {
     fmCancel: 'Cancel',
     fmConfirm: 'Confirm',
     fmDropOverlay: 'Drop files to upload to this folder',
-    fontMgr: 'Bitmap Fonts (/fonts/*.rfnt)',
-    fontDesc: 'Select a font to apply immediately, or upload/remove .rfnt 1-bit fonts.',
+    fontMgr: 'Bitmap Fonts (Built-in / /fonts/*.rfnt)',
+    fontDesc: 'Built-in 16px full CJK font works out of the box; upload or switch external .rfnt fonts anytime.',
     fontUploadBtn: 'Upload .rfnt Font',
     fontUploadOk: 'Font uploaded to /fonts/',
     fontMeta: (px, glyphs) => `${px}px | ${glyphs.toLocaleString()} glyphs`,
+    fontBuiltinFull: 'Built-in Full Font',
+    fontBuiltinBasic: 'Built-in Basic Font',
+    fontBadgeBuiltin: 'Built-in',
+    fontBuiltinDesc: 'Embedded in firmware PROGMEM (no SD required)',
     settingsTitle: 'Device Settings',
     setTabReading: 'Reading',
     setTabHardware: 'Hardware',

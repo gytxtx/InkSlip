@@ -189,14 +189,20 @@ RenderResult AppController::handleLibrary(input::InputEvent ev) {
                     return commit(display_sched::RefreshHint::kRegionPartial);
                 }
             } else if (endsWithIgnoreCase(entry.name, ".rfnt") && chosen == 0u) {
-                if (std::strlen(entry.path) >= sizeof(config_->activeFontPath)) {
-                    renderLibraryFull();
-                    return notice(StrId::kOpenFailed);
+                const bool isActive = (config_->activeFontPath[0] != '\0' &&
+                                       std::strcmp(config_->activeFontPath, entry.path) == 0);
+                if (isActive) {
+                    config_->activeFontPath[0] = '\0';
+                } else {
+                    if (std::strlen(entry.path) >= sizeof(config_->activeFontPath)) {
+                        renderLibraryFull();
+                        return notice(StrId::kOpenFailed);
+                    }
+                    std::snprintf(config_->activeFontPath, sizeof(config_->activeFontPath),
+                                  "%.*s",
+                                  static_cast<int>(sizeof(config_->activeFontPath) - 1),
+                                  entry.path);
                 }
-                std::snprintf(config_->activeFontPath, sizeof(config_->activeFontPath),
-                              "%.*s",
-                              static_cast<int>(sizeof(config_->activeFontPath) - 1),
-                              entry.path);
                 configChanged_ = true;
                 fontChanged_ = true;
                 renderLibraryFull();
@@ -422,7 +428,11 @@ void AppController::renderLibraryActionSheet() {
             count = 3;
         } else if (endsWithIgnoreCase(entry.name, ".rfnt")) {
             titleIcon = icons::kType16;
-            items[0] = {icons::kType16, text(StrId::kActUseFont), nullptr};
+            const bool isActive = (config_->activeFontPath[0] != '\0' &&
+                                   std::strcmp(config_->activeFontPath, entry.path) == 0);
+            items[0] = {icons::kType16,
+                        isActive ? text(StrId::kActUseBuiltinFont) : text(StrId::kActUseFont),
+                        nullptr};
             items[1] = {icons::kParent16, text(StrId::kResetCancel), nullptr};
             count = 2;
         } else if (endsWithIgnoreCase(entry.name, ".txt.del")) {

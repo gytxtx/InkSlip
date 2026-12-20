@@ -7,16 +7,32 @@
 
 namespace gfx {
 
-// Renders UTF-8 text onto Canvas with primary + fallback font chain and crisp '□' missing box.
+// Renders UTF-8 text onto Canvas with a multi-level fallback font chain and crisp '□' missing box.
+// Each matched glyph is scaled from its own source's native pixelSize to the renderer's target size.
 class FontRenderer {
 public:
     static constexpr size_t kScratchSize = 128;  // Supports up to 32x32 1-bit glyph
+    static constexpr uint8_t kMaxSources = 4;
 
-    FontRenderer(const IFontSource* primary, const IFontSource* fallback = nullptr)
-        : primary_(primary), fallback_(fallback) {}
+    FontRenderer(const IFontSource* primary,
+                 const IFontSource* fallback1 = nullptr,
+                 const IFontSource* fallback2 = nullptr,
+                 const IFontSource* fallback3 = nullptr) {
+        setChain(primary, fallback1, fallback2, fallback3);
+    }
 
-    void setPrimary(const IFontSource* primary) { primary_ = primary; }
-    void setFallback(const IFontSource* fallback) { fallback_ = fallback; }
+    void setChain(const IFontSource* s0,
+                  const IFontSource* s1 = nullptr,
+                  const IFontSource* s2 = nullptr,
+                  const IFontSource* s3 = nullptr) {
+        sources_[0] = s0;
+        sources_[1] = s1;
+        sources_[2] = s2;
+        sources_[3] = s3;
+    }
+
+    void setPrimary(const IFontSource* primary) { sources_[0] = primary; }
+    void setFallback(const IFontSource* fallback) { sources_[1] = fallback; }
     void setTargetPixelSize(uint8_t px) const { targetPixelSize_ = px; }
     uint8_t targetPixelSize() const { return targetPixelSize_; }
     uint8_t nativePixelSize() const;
@@ -41,11 +57,10 @@ public:
 private:
     uint8_t measureCodepoint(uint32_t cp) const;
     uint8_t drawCodepoint(Canvas& canvas, int16_t x, int16_t y, uint32_t cp, bool black) const;
-    bool lookupGlyph(uint32_t cp, GlyphMetrics& out, uint8_t* scratch) const;
+    bool lookupGlyph(uint32_t cp, GlyphMetrics& out, uint8_t* scratch, uint8_t& outSrcPx) const;
 
-    const IFontSource* primary_ = nullptr;
-    const IFontSource* fallback_ = nullptr;
-    mutable uint8_t targetPixelSize_ = 0;  // 0 = use native font pixelSize
+    const IFontSource* sources_[kMaxSources]{};
+    mutable uint8_t targetPixelSize_ = 0;  // 0 = use primary source native pixelSize
 };
 
 }  // namespace gfx

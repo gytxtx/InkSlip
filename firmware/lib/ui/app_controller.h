@@ -54,6 +54,8 @@ struct SystemTelemetry {
     const char* sdDiag = "None";
     uint32_t freeHeapBytes = 0;
     bool sdReady = false;
+    bool externalFontLoaded = false;
+    const char* loadedFontName = "";
 };
 
 enum class SleepReason : uint8_t {

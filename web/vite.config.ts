@@ -124,7 +124,9 @@ function mockDeviceApi(): Plugin {
     indoorTemp: '23.4C',
     indoorHumi: '48%',
     weather: '晴 18C',
-    font: '/fonts/noto_16.rfnt',
+    font: '',
+    builtinFontPx: 16,
+    builtinFontGlyphs: 9048,
     fontSize: 16,
     portrait: 0,
     fullClean: 10,
@@ -396,13 +398,25 @@ function mockDeviceApi(): Plugin {
 
         if (url.pathname === '/api/fonts' && method === 'GET') {
           res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify(fonts));
+          res.end(
+            JSON.stringify([
+              {
+                name: 'builtin',
+                path: '',
+                size: 305895,
+                builtin: true,
+                pixelSize: state.builtinFontPx,
+                glyphCount: state.builtinFontGlyphs,
+              },
+              ...fonts,
+            ]),
+          );
           return;
         }
 
         if (url.pathname === '/api/font' && method === 'POST') {
-          const p = url.searchParams.get('path') || '';
-          if (!fonts.some((f) => f.path === p)) {
+          const p = url.searchParams.get('path') ?? '';
+          if (p !== '' && !fonts.some((f) => f.path === p)) {
             res.statusCode = 404;
             res.end('font not found');
             return;
