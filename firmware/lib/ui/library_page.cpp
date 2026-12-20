@@ -335,7 +335,8 @@ void AppController::renderLibraryRowAt(uint16_t visibleRow, uint16_t itemIndex, 
     const int16_t y = static_cast<int16_t>(kListTopY + visibleRow * kListRowStep);
     const bool hasScroll = libraryRowCount() > kListPageRows;
     const uint8_t savedFontPx = font_.targetPixelSize();
-    font_.setTargetPixelSize(0);  // Keep list rows at native size so text fits 22px row height
+    // Clamp large external fonts (e.g. 20/24px) to 16px so rows fit cleanly inside 22px height.
+    font_.setTargetPixelSize(listRowTargetFontPx(font_.nativePixelSize()));
 
     ListRowOptions opts{};
     opts.rightFont = &uiFont_;

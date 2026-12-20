@@ -19,6 +19,11 @@ constexpr int16_t kListRowH = 22;
 constexpr int16_t kListRowStep = 24;
 constexpr uint16_t kListPageRows = 4;
 constexpr uint16_t kListPageRowsPortrait = 10;
+constexpr uint8_t kListMaxFontPx = 16u;
+
+inline uint8_t listRowTargetFontPx(uint8_t nativePx) {
+    return (nativePx > kListMaxFontPx) ? kListMaxFontPx : 0u;
+}
 
 inline const char* baseFileName(const char* path) {
     if (!path || path[0] == '\0') return "builtin";

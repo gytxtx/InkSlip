@@ -415,7 +415,7 @@ void AppController::renderTocRowAt(uint16_t visibleRow, uint16_t itemIndex, bool
     const uint16_t pageRows = canvas_.isPortrait() ? kListPageRowsPortrait : kListPageRows;
     const int16_t y = static_cast<int16_t>(kListTopY + visibleRow * kListRowStep);
     const uint8_t savedFontPx = font_.targetPixelSize();
-    font_.setTargetPixelSize(0);
+    font_.setTargetPixelSize(listRowTargetFontPx(font_.nativePixelSize()));
 
     const int32_t activeChap = (readerEngine_ && readerEngine_->isOpen())
                                    ? findCurrentChapterIndex(chapters_, readerEngine_->currentByteOffset())

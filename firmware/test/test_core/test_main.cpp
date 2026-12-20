@@ -874,6 +874,19 @@ void test_i18n_strings_and_embedded_ui_cjk_font() {
         }
     };
 
+    if (gfx::BuiltinUiCjkFont::isAvailable()) {
+        // Native 12px ASCII must be embedded directly in BuiltinUiCjkFont so UI text never
+        // falls back to 16->12 nearest-neighbor downscaling.
+        for (uint32_t cp = 0x20u; cp <= 0x7Eu; ++cp) {
+            uint8_t adv = 0;
+            gfx::GlyphMetrics m{};
+            TEST_ASSERT_TRUE(cjkFont.measureAdvance(cp, adv));
+            TEST_ASSERT_TRUE(adv > 0u && adv <= 16u);
+            TEST_ASSERT_TRUE(cjkFont.loadGlyph(cp, m, scratch, sizeof(scratch)));
+            TEST_ASSERT_EQUAL_UINT8(adv, m.advanceX);
+        }
+    }
+
     // Locale resolution and metadata
     ui::Lang matched = ui::Lang::kZhCn;
     TEST_ASSERT_TRUE(ui::isSupportedLocale("zh-CN", &matched));
@@ -1367,8 +1380,98 @@ void test_transfer_page_qr_layout_and_toggle() {
     TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kNone), static_cast<int>(staKey.refreshMode));
 }
 
+void test_font_renderer_tab_zero_width_and_list_clamping() {
+    gfx::BuiltinAsciiFont ascii(16, 18);
+    gfx::FontRenderer renderer(&ascii);
+    gfx::Canvas canvas;
+
+    // 1) Tab advances 2 * pixelSize with zero ink; zero-width chars advance 0 with zero ink.
+    canvas.clear(true);
+    const char zwAndTab[] = "\t\xEF\xBB\xBF\xE2\x80\x8B\xE2\x80\x8C\xE2\x80\x8D\xC2\xAD\xE2\x81\xA0";
+    TEST_ASSERT_EQUAL_UINT16(32u, renderer.measureText(zwAndTab));
+    TEST_ASSERT_EQUAL_UINT16(32u, renderer.drawText(canvas, 4, 4, zwAndTab, true));
+    for (int y = 0; y < 32; ++y) {
+        for (int x = 0; x < 64; ++x) {
+            TEST_ASSERT_FALSE(canvas.getPixel(static_cast<int16_t>(x), static_cast<int16_t>(y)));
+        }
+    }
+
+    // 2) Mixed text with zero-width chars matches plain text advance.
+    TEST_ASSERT_EQUAL_UINT16(renderer.measureText("AB"),
+                             renderer.measureText("A\xE2\x80\x8B\xEF\xBB\xBF" "B"));
+
+    // 3) Library row clamps a 24px external font to <= 16px so glyphs never overflow 22px row height.
+    constexpr size_t kBmpBytes = 3u * 24u;  // 24x24 solid glyph
+    uint8_t rfntBuf[sizeof(gfx::RfntHeader) + sizeof(gfx::RfntGlyphEntry) + kBmpBytes]{};
+    gfx::RfntHeader hdr{};
+    std::memcpy(hdr.magic, "RFNT", 4);
+    hdr.version = 1;
+    hdr.pixelSize = 24;
+    hdr.lineHeight = 26;
+    hdr.ascent = 20;
+    hdr.glyphCount = 1;
+    std::memcpy(rfntBuf, &hdr, sizeof(hdr));
+
+    gfx::RfntGlyphEntry e0{};
+    e0.codepoint = 'A';
+    e0.bitmapOffset = sizeof(gfx::RfntHeader) + sizeof(gfx::RfntGlyphEntry);
+    e0.width = 24;
+    e0.height = 24;
+    e0.advanceX = 24;
+    e0.offsetY = 0;
+    std::memcpy(rfntBuf + sizeof(hdr), &e0, sizeof(e0));
+    std::memset(rfntBuf + e0.bitmapOffset, 0xFF, kBmpBytes);
+
+    gfx::MemoryRfntFont bigFont;
+    TEST_ASSERT_TRUE(bigFont.open(rfntBuf, sizeof(rfntBuf)));
+
+    class TwoBookLib : public hal::IBookLibrary {
+    public:
+        uint16_t refresh() override { return 2; }
+        uint16_t count() const override { return 2; }
+        bool getEntry(uint16_t idx, hal::BookEntry& out) const override {
+            if (idx > 1) return false;
+            std::strcpy(out.name, idx == 0 ? "AAA.txt" : "AAA2.txt");
+            std::strcpy(out.path, idx == 0 ? "/books/AAA.txt" : "/books/AAA2.txt");
+            out.fileSize = 128;
+            out.fromSd = true;
+            return true;
+        }
+        const hal::IReadStream* openBook(uint16_t) override { return nullptr; }
+        void closeActiveBook() override {}
+    } lib;
+
+    gfx::BuiltinAsciiFont uiAscii(12, 14);
+    gfx::FontRenderer bodyFont(&bigFont, &uiAscii);
+    gfx::FontRenderer uiFont(&uiAscii);
+    bodyFont.setTargetPixelSize(24);
+
+    gfx::Canvas listCanvas;
+    display_sched::RefreshScheduler sched;
+    ui::AppController app(listCanvas, bodyFont, sched, &uiFont);
+    app.bindLibrary(&lib);
+    app.init(ui::PageId::kLibrary);
+
+    // Row 1 (unselected, black ink on white) sits at y = 48..69 (height 22);
+    // clamping to 16px keeps ink inside y = 51..66, so y = 47, 48, 69, 70 stay white.
+    bool sawInkInsideRow = false;
+    for (int x = 10; x < 100; ++x) {
+        TEST_ASSERT_FALSE(listCanvas.getPixel(static_cast<int16_t>(x), 47));
+        TEST_ASSERT_FALSE(listCanvas.getPixel(static_cast<int16_t>(x), 48));
+        TEST_ASSERT_FALSE(listCanvas.getPixel(static_cast<int16_t>(x), 69));
+        TEST_ASSERT_FALSE(listCanvas.getPixel(static_cast<int16_t>(x), 70));
+        if (listCanvas.getPixel(static_cast<int16_t>(x), 55)) {
+            sawInkInsideRow = true;
+        }
+    }
+    TEST_ASSERT_TRUE(sawInkInsideRow);
+    // Caller targetPixelSize must be restored after rendering list rows.
+    TEST_ASSERT_EQUAL_UINT8(24u, bodyFont.targetPixelSize());
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_font_renderer_tab_zero_width_and_list_clamping);
     RUN_TEST(test_qr_code_encoder_and_wifi_payload);
     RUN_TEST(test_transfer_page_qr_layout_and_toggle);
     RUN_TEST(test_reset_reloads_font_and_router_overflow_safe);

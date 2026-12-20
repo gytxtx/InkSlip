@@ -1,22 +1,31 @@
 #!/usr/bin/env python3
 """
 Generate InkSlip built-in PROGMEM font data files:
-  1) firmware/lib/gfx/builtin_ui_cjk_font_data.inc   (12px UI CJK font)
+  1) firmware/lib/gfx/builtin_ui_cjk_font_data.inc   (12px UI ASCII + CJK font)
   2) firmware/lib/gfx/builtin_full_cjk_font_data.inc (16px Full CJK + ASCII font)
 
 Generated .inc files are gitignored and invoked automatically by PlatformIO
 via firmware/scripts/gen_fonts_pre.py.
 
 Environment variables:
-  INKSLIP_FONT           Path to TTF/TTC/OTF font file, or "none" to emit empty stubs
-  INKSLIP_FONT_INDEX     Face index inside TTC (default: 0)
-  INKSLIP_FONT_MODE      "auto" (default), "mono" (1-bit native hinting), or "aa" (2x supersampled)
-  INKSLIP_FONT_THRESHOLD Binarization threshold 0..255 for aa mode (default: 90)
-  INKSLIP_FULL_FONT      "0" / "false" / "none" to skip 16px full font (keep 12px UI only)
+  INKSLIP_FONT                 Shared TTF/TTC/OTF font path (or "none" to emit empty stubs)
+  INKSLIP_FONT_INDEX           Shared face index inside TTC (default: 0)
+  INKSLIP_FONT_MODE            Shared mode: "auto" (default), "mono", or "aa"
+  INKSLIP_FONT_THRESHOLD       Shared AA binarization threshold 0..255 (default: 90)
+  INKSLIP_UI_FONT              Optional 12px UI font override (falls back to INKSLIP_FONT)
+  INKSLIP_UI_FONT_INDEX        Optional UI face index override
+  INKSLIP_UI_FONT_MODE         Optional UI mode override ("auto" | "mono" | "aa")
+  INKSLIP_UI_FONT_THRESHOLD    Optional UI AA threshold override
+  INKSLIP_BODY_FONT            Optional 16px body font override (falls back to INKSLIP_FONT)
+  INKSLIP_BODY_FONT_INDEX      Optional body face index override
+  INKSLIP_BODY_FONT_MODE       Optional body mode override ("auto" | "mono" | "aa")
+  INKSLIP_BODY_FONT_THRESHOLD  Optional body AA threshold override
+  INKSLIP_FULL_FONT            "0" / "false" / "none" to skip 16px full font (keep 12px UI only)
 
 Usage:
   python tools/gen_builtin_fonts.py
   python tools/gen_builtin_fonts.py --font C:/Windows/Fonts/simsun.ttc
+  python tools/gen_builtin_fonts.py --ui-font C:/Windows/Fonts/simhei.ttf --body-font C:/Windows/Fonts/simsun.ttc
   python tools/gen_builtin_fonts.py --no-full
 """
 
@@ -29,7 +38,7 @@ import os
 import pathlib
 import sys
 
-GENERATOR_VERSION = "v2"
+GENERATOR_VERSION = "v3"
 
 UI_EXTRA_CHARS = (
     "°±晴阴多云雨雪雾霾风雷阵小中大暴转冻冰雹沙尘扬浮微轻度冷热温今明后天昨日时分"
@@ -56,7 +65,18 @@ CANDIDATE_FONTS = [
     "/System/Library/Fonts/PingFang.ttc",
 ]
 
-MONO_PREFERRED_STEMS = ("simsun", "simhei", "simkai", "wqy-zenhei", "uming", "unifont")
+MONO_PREFERRED_STEMS = (
+    "simsun",
+    "simhei",
+    "simkai",
+    "wqy-zenhei",
+    "uming",
+    "unifont",
+    "fusion-pixel",
+    "boutiquebitmap",
+    "zpix",
+    "ark-pixel",
+)
 
 
 def fnv1a_32(data: bytes) -> int:
@@ -67,9 +87,24 @@ def fnv1a_32(data: bytes) -> int:
     return h
 
 
-def resolve_font_path(cli_font: str | None) -> tuple[pathlib.Path | None, bool]:
-    """Return (resolved_path, explicitly_disabled)."""
-    raw = cli_font if cli_font is not None else os.environ.get("INKSLIP_FONT", "").strip()
+def resolve_font_path(
+    role_cli: str | None,
+    role_env: str,
+    shared_cli: str | None,
+    shared_env: str = "INKSLIP_FONT",
+    candidates: list[str] | None = None,
+) -> tuple[pathlib.Path | None, bool]:
+    """Return (resolved_path, explicitly_disabled) with precedence: role CLI > shared CLI > role env > shared env."""
+    raw = ""
+    if role_cli is not None and role_cli.strip():
+        raw = role_cli.strip()
+    elif shared_cli is not None and shared_cli.strip():
+        raw = shared_cli.strip()
+    elif os.environ.get(role_env, "").strip():
+        raw = os.environ.get(role_env, "").strip()
+    elif os.environ.get(shared_env, "").strip():
+        raw = os.environ.get(shared_env, "").strip()
+
     if raw:
         if raw.lower() in ("none", "off", "0", "false"):
             return None, True
@@ -79,11 +114,51 @@ def resolve_font_path(cli_font: str | None) -> tuple[pathlib.Path | None, bool]:
         print(f"[FONT] WARNING: Configured font not found: {raw}", file=sys.stderr)
         return None, False
 
-    for cand in CANDIDATE_FONTS:
+    for cand in (candidates if candidates is not None else CANDIDATE_FONTS):
         p = pathlib.Path(cand)
         if p.is_file():
             return p, False
     return None, False
+
+
+def resolve_int_option(
+    role_cli: int | None,
+    role_env: str,
+    shared_cli: int | None,
+    shared_env: str,
+    default: int,
+) -> int:
+    if role_cli is not None:
+        return role_cli
+    if shared_cli is not None:
+        return shared_cli
+    val = os.environ.get(role_env, "").strip()
+    if val:
+        return int(val)
+    val = os.environ.get(shared_env, "").strip()
+    if val:
+        return int(val)
+    return default
+
+
+def resolve_str_option(
+    role_cli: str | None,
+    role_env: str,
+    shared_cli: str | None,
+    shared_env: str,
+    default: str,
+) -> str:
+    if role_cli is not None and role_cli.strip():
+        return role_cli.strip()
+    if shared_cli is not None and shared_cli.strip():
+        return shared_cli.strip()
+    val = os.environ.get(role_env, "").strip()
+    if val:
+        return val
+    val = os.environ.get(shared_env, "").strip()
+    if val:
+        return val
+    return default
 
 
 def resolve_mode(raw_mode: str, font_path: pathlib.Path | None) -> str:
@@ -174,29 +249,31 @@ def collect_ui_chars(ui_sources: list[pathlib.Path], locale_files: list[pathlib.
         if src.is_file():
             parts.append(src.read_text(encoding="utf-8"))
     text = "\n".join(parts)
-    return sorted({ord(ch) for ch in text if 0x80 <= ord(ch) <= 0xFFFF})
+    cps = set(range(0x20, 0x7F))
+    cps.update(ord(ch) for ch in text if 0x80 <= ord(ch) <= 0xFFFF)
+    return sorted(cps)
 
 
 def compute_stamp(
+    role: str,
     font_path: pathlib.Path | None,
     explicitly_disabled: bool,
     face_index: int,
     mode: str,
     threshold: int,
-    enable_full: bool,
-    ui_sources: list[pathlib.Path],
-    extra_file: pathlib.Path,
+    enabled: bool,
+    input_files: list[pathlib.Path],
 ) -> str:
     h = hashlib.sha256()
-    h.update(f"ver={GENERATOR_VERSION}\n".encode())
-    h.update(f"disabled={explicitly_disabled}\n".encode())
-    h.update(f"index={face_index};mode={mode};thr={threshold};full={enable_full}\n".encode())
+    h.update(f"ver={GENERATOR_VERSION};role={role}\n".encode())
+    h.update(f"disabled={explicitly_disabled};enabled={enabled}\n".encode())
+    h.update(f"index={face_index};mode={mode};thr={threshold}\n".encode())
     if font_path is not None and font_path.is_file():
         st = font_path.stat()
         h.update(f"font={font_path.resolve()};sz={st.st_size};mt={st.st_mtime_ns}\n".encode())
     else:
         h.update(b"font=NONE\n")
-    for p in [*ui_sources, extra_file]:
+    for p in input_files:
         if p.is_file():
             h.update(p.name.encode("utf-8"))
             h.update(p.read_bytes())
@@ -352,13 +429,30 @@ def generate_ui_data(
     font_2x = ImageFont.truetype(str(font_path), size=size * 2, index=face_index) if mode == "aa" else None
     v_shift = compute_vertical_shift(font, size, mode)
 
+    notdef_sig = None
+    try:
+        nd = render_glyph(font, font_2x, "\uFFFE", mode, threshold, v_shift, Image, ImageDraw)
+        if nd[0] > 0 and nd[1] > 0 and nd[5]:
+            notdef_sig = (nd[0], nd[1], nd[5])
+    except Exception:
+        notdef_sig = None
+
     entries = []
     bitmaps = bytearray()
     for cp in ui_cps:
         gw, gh, adv, _ox, off_y, packed = render_glyph(
             font, font_2x, chr(cp), mode, threshold, v_shift, Image, ImageDraw
         )
+        if (
+            notdef_sig is not None
+            and cp >= 0x80
+            and cp not in (0x25A1, 0x3000)
+            and (gw, gh, packed) == notdef_sig
+        ):
+            continue
         bmp_off = len(bitmaps)
+        if bmp_off > 0xFFFF:
+            raise ValueError(f"12px UI bitmap pool exceeded uint16_t offset limit ({bmp_off} > 65535)")
         bitmaps.extend(packed)
         entries.append((cp, bmp_off, gw, gh, adv, off_y))
 
@@ -369,10 +463,13 @@ def generate_ui_data(
         "",
         f"constexpr uint16_t kUiGlyphCount = {len(entries)}u;",
         "",
-        "static const UiGlyphEntry kUiGlyphs[kUiGlyphCount] UI_FONT_PROGMEM = {",
+        f"static const UiGlyphEntry kUiGlyphs[{max(1, len(entries))}] UI_FONT_PROGMEM = {{",
     ]
-    for cp, bmp_off, gw, gh, adv, off_y in entries:
-        lines.append(f"    {{0x{cp:04X}u, {bmp_off}u, {gw}u, {gh}u, {adv}u, {off_y}}},")
+    if entries:
+        for cp, bmp_off, gw, gh, adv, off_y in entries:
+            lines.append(f"    {{0x{cp:04X}u, {bmp_off}u, {gw}u, {gh}u, {adv}u, {off_y}}},")
+    else:
+        lines.append("    {0u, 0u, 0u, 0u, 0u, 0},")
     lines.append("};")
     lines.append("")
     lines.append(f"static const uint8_t kUiBitmaps[{max(1, len(bitmaps))}] UI_FONT_PROGMEM = {{")
@@ -520,6 +617,14 @@ def run_generation(
     cli_index: int | None = None,
     cli_mode: str | None = None,
     cli_threshold: int | None = None,
+    cli_ui_font: str | None = None,
+    cli_ui_index: int | None = None,
+    cli_ui_mode: str | None = None,
+    cli_ui_threshold: int | None = None,
+    cli_body_font: str | None = None,
+    cli_body_index: int | None = None,
+    cli_body_mode: str | None = None,
+    cli_body_threshold: int | None = None,
     cli_no_full: bool = False,
     force: bool = False,
 ) -> int:
@@ -534,80 +639,136 @@ def run_generation(
     ui_out = gfx_dir / "builtin_ui_cjk_font_data.inc"
     full_out = gfx_dir / "builtin_full_cjk_font_data.inc"
 
-    font_path, explicitly_disabled = resolve_font_path(cli_font)
-    face_index = cli_index if cli_index is not None else int(os.environ.get("INKSLIP_FONT_INDEX", "0"))
-    raw_mode = cli_mode if cli_mode is not None else os.environ.get("INKSLIP_FONT_MODE", "auto")
-    mode = resolve_mode(raw_mode, font_path)
-    threshold = cli_threshold if cli_threshold is not None else int(os.environ.get("INKSLIP_FONT_THRESHOLD", "90"))
-    enable_full = (not cli_no_full) and env_bool_enabled("INKSLIP_FULL_FONT", True)
-
-    stamp = compute_stamp(
-        font_path, explicitly_disabled, face_index, mode, threshold, enable_full,
-        [*locale_files, *ui_sources], extra_file,
+    ui_font_path, ui_disabled = resolve_font_path(cli_ui_font, "INKSLIP_UI_FONT", cli_font)
+    ui_index = resolve_int_option(cli_ui_index, "INKSLIP_UI_FONT_INDEX", cli_index, "INKSLIP_FONT_INDEX", 0)
+    ui_raw_mode = resolve_str_option(cli_ui_mode, "INKSLIP_UI_FONT_MODE", cli_mode, "INKSLIP_FONT_MODE", "auto")
+    ui_mode = resolve_mode(ui_raw_mode, ui_font_path)
+    ui_threshold = resolve_int_option(
+        cli_ui_threshold, "INKSLIP_UI_FONT_THRESHOLD", cli_threshold, "INKSLIP_FONT_THRESHOLD", 90
     )
 
-    if not force and read_existing_stamp(ui_out) == stamp and read_existing_stamp(full_out) == stamp:
-        print(f"[FONT] Built-in font data up to date (stamp={stamp[:10]})")
+    body_font_path, body_disabled = resolve_font_path(cli_body_font, "INKSLIP_BODY_FONT", cli_font)
+    body_index = resolve_int_option(cli_body_index, "INKSLIP_BODY_FONT_INDEX", cli_index, "INKSLIP_FONT_INDEX", 0)
+    body_raw_mode = resolve_str_option(cli_body_mode, "INKSLIP_BODY_FONT_MODE", cli_mode, "INKSLIP_FONT_MODE", "auto")
+    body_mode = resolve_mode(body_raw_mode, body_font_path)
+    body_threshold = resolve_int_option(
+        cli_body_threshold, "INKSLIP_BODY_FONT_THRESHOLD", cli_threshold, "INKSLIP_FONT_THRESHOLD", 90
+    )
+    enable_full = (not cli_no_full) and env_bool_enabled("INKSLIP_FULL_FONT", True)
+
+    ui_stamp = compute_stamp(
+        "ui", ui_font_path, ui_disabled, ui_index, ui_mode, ui_threshold, True,
+        [*locale_files, *ui_sources],
+    )
+    full_stamp = compute_stamp(
+        "body", body_font_path, body_disabled, body_index, body_mode, body_threshold, enable_full,
+        [extra_file],
+    )
+
+    need_ui = force or read_existing_stamp(ui_out) != ui_stamp
+    need_full = force or read_existing_stamp(full_out) != full_stamp
+    if not need_ui and not need_full:
+        print(f"[FONT] Built-in font data up to date (ui={ui_stamp[:8]}, body={full_stamp[:8]})")
         return 0
 
     gfx_dir.mkdir(parents=True, exist_ok=True)
 
-    if explicitly_disabled:
-        print("[FONT] WARNING: INKSLIP_FONT=none -> generating empty built-in CJK stubs (ASCII only).")
-        write_ui_stub(ui_out, stamp, "INKSLIP_FONT=none")
-        write_full_stub(full_out, stamp, "INKSLIP_FONT=none")
-        return 0
+    pil_modules = None
+    pil_missing = False
 
-    if font_path is None:
-        print(
-            "[FONT] WARNING: No system CJK font found; generating empty built-in CJK stubs.\n"
-            "       Set INKSLIP_FONT=/path/to/font.ttc (or install fonts-wqy-zenhei) for Chinese UI & reading.",
-            file=sys.stderr,
-        )
-        write_ui_stub(ui_out, stamp, "no font found")
-        write_full_stub(full_out, stamp, "no font found")
-        return 0
+    def load_pil():
+        nonlocal pil_modules, pil_missing
+        if pil_modules is not None:
+            return pil_modules
+        if pil_missing:
+            return None
+        try:
+            from PIL import Image, ImageDraw, ImageFont
+            pil_modules = (Image, ImageDraw, ImageFont)
+            return pil_modules
+        except ImportError:
+            pil_missing = True
+            print(
+                "[FONT] WARNING: Python Pillow (PIL) is not installed; generating empty built-in CJK stubs.\n"
+                "       Run `pip install pillow` to enable built-in 12px UI and 16px full CJK fonts.",
+                file=sys.stderr,
+            )
+            return None
 
-    try:
-        from PIL import Image, ImageDraw, ImageFont
-    except ImportError:
-        print(
-            "[FONT] WARNING: Python Pillow (PIL) is not installed; generating empty built-in CJK stubs.\n"
-            "       Run `pip install pillow` to enable built-in 12px UI and 16px full CJK fonts.",
-            file=sys.stderr,
-        )
-        write_ui_stub(ui_out, stamp, "pillow missing")
-        write_full_stub(full_out, stamp, "pillow missing")
-        return 0
+    if need_ui:
+        if ui_disabled:
+            print("[FONT] WARNING: UI font disabled -> generating empty 12px UI stub.")
+            write_ui_stub(ui_out, ui_stamp, "disabled")
+        elif ui_font_path is None:
+            print(
+                "[FONT] WARNING: No system CJK font found for 12px UI; generating empty stub.\n"
+                "       Set INKSLIP_UI_FONT=/path/to/font.ttc (or INKSLIP_FONT) for Chinese UI.",
+                file=sys.stderr,
+            )
+            write_ui_stub(ui_out, ui_stamp, "no font found")
+        else:
+            pil = load_pil()
+            if pil is None:
+                write_ui_stub(ui_out, ui_stamp, "pillow missing")
+            else:
+                Image, ImageDraw, ImageFont = pil
+                ui_cps = collect_ui_chars(ui_sources, locale_files)
+                ui_count, ui_bytes = generate_ui_data(
+                    ui_font_path, ui_index, ui_mode, ui_threshold, ui_cps, ui_out, ui_stamp,
+                    Image, ImageDraw, ImageFont,
+                )
+                print(
+                    f"[FONT] Generated 12px UI font: {ui_count} glyphs (ASCII+CJK), "
+                    f"{ui_bytes} B Flash ({ui_font_path.name}, mode={ui_mode})"
+                )
 
-    ui_cps = collect_ui_chars(ui_sources, locale_files)
-    ui_count, ui_bytes = generate_ui_data(
-        font_path, face_index, mode, threshold, ui_cps, ui_out, stamp, Image, ImageDraw, ImageFont
-    )
-    print(f"[FONT] Generated 12px UI CJK font: {ui_count} glyphs, {ui_bytes} B Flash ({font_path.name}, mode={mode})")
-
-    if enable_full:
-        full_cps = sorted(set(range(0x20, 0x7F)) | collect_gb2312_chars() | collect_extra_chars(extra_file))
-        full_count, full_bytes, skipped = generate_full_data(
-            font_path, face_index, mode, threshold, full_cps, full_out, stamp, Image, ImageDraw, ImageFont
-        )
-        print(
-            f"[FONT] Generated 16px Full CJK font: {full_count} glyphs ({skipped} missing skipped), "
-            f"{full_bytes} B Flash ({font_path.name}, mode={mode})"
-        )
-    else:
-        write_full_stub(full_out, stamp, "INKSLIP_FULL_FONT=0")
-        print("[FONT] Skipped 16px Full CJK font (INKSLIP_FULL_FONT=0); 12px UI font active.")
+    if need_full:
+        if not enable_full:
+            write_full_stub(full_out, full_stamp, "INKSLIP_FULL_FONT=0")
+            print("[FONT] Skipped 16px Full CJK font (INKSLIP_FULL_FONT=0); 12px UI font active.")
+        elif body_disabled:
+            print("[FONT] WARNING: Body font disabled -> generating empty 16px full stub.")
+            write_full_stub(full_out, full_stamp, "disabled")
+        elif body_font_path is None:
+            print(
+                "[FONT] WARNING: No system CJK font found for 16px body; generating empty stub.\n"
+                "       Set INKSLIP_BODY_FONT=/path/to/font.ttc (or INKSLIP_FONT) for built-in reading font.",
+                file=sys.stderr,
+            )
+            write_full_stub(full_out, full_stamp, "no font found")
+        else:
+            pil = load_pil()
+            if pil is None:
+                write_full_stub(full_out, full_stamp, "pillow missing")
+            else:
+                Image, ImageDraw, ImageFont = pil
+                full_cps = sorted(set(range(0x20, 0x7F)) | collect_gb2312_chars() | collect_extra_chars(extra_file))
+                full_count, full_bytes, skipped = generate_full_data(
+                    body_font_path, body_index, body_mode, body_threshold, full_cps, full_out, full_stamp,
+                    Image, ImageDraw, ImageFont,
+                )
+                print(
+                    f"[FONT] Generated 16px Full CJK font: {full_count} glyphs ({skipped} missing skipped), "
+                    f"{full_bytes} B Flash ({body_font_path.name}, mode={body_mode})"
+                )
 
     return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate InkSlip built-in PROGMEM CJK font data.")
-    parser.add_argument("--font", default=None, help="TTF/TTC/OTF font path (or 'none' for empty stubs)")
-    parser.add_argument("--index", type=int, default=None, help="Face index inside TTC")
+    parser.add_argument("--font", default=None, help="Shared TTF/TTC/OTF font path (or 'none' for empty stubs)")
+    parser.add_argument("--index", type=int, default=None, help="Shared face index inside TTC")
     parser.add_argument("--mode", choices=["auto", "mono", "aa"], default=None)
-    parser.add_argument("--threshold", type=int, default=None, help="AA binarization threshold (0..255)")
+    parser.add_argument("--threshold", type=int, default=None, help="Shared AA binarization threshold (0..255)")
+    parser.add_argument("--ui-font", default=None, help="Override 12px UI font path (or 'none')")
+    parser.add_argument("--ui-index", type=int, default=None, help="Override 12px UI face index inside TTC")
+    parser.add_argument("--ui-mode", choices=["auto", "mono", "aa"], default=None)
+    parser.add_argument("--ui-threshold", type=int, default=None, help="Override 12px UI AA threshold (0..255)")
+    parser.add_argument("--body-font", default=None, help="Override 16px body font path (or 'none')")
+    parser.add_argument("--body-index", type=int, default=None, help="Override 16px body face index inside TTC")
+    parser.add_argument("--body-mode", choices=["auto", "mono", "aa"], default=None)
+    parser.add_argument("--body-threshold", type=int, default=None, help="Override 16px body AA threshold (0..255)")
     parser.add_argument("--no-full", action="store_true", help="Skip 16px full font (generate 12px UI only)")
     parser.add_argument("--force", action="store_true", help="Force regeneration ignoring cache stamp")
     args = parser.parse_args()
@@ -619,6 +780,14 @@ def main() -> int:
         cli_index=args.index,
         cli_mode=args.mode,
         cli_threshold=args.threshold,
+        cli_ui_font=args.ui_font,
+        cli_ui_index=args.ui_index,
+        cli_ui_mode=args.ui_mode,
+        cli_ui_threshold=args.ui_threshold,
+        cli_body_font=args.body_font,
+        cli_body_index=args.body_index,
+        cli_body_mode=args.body_mode,
+        cli_body_threshold=args.body_threshold,
         cli_no_full=args.no_full,
         force=args.force,
     )

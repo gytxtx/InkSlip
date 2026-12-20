@@ -13,6 +13,25 @@ uint8_t scaleDim(uint8_t v, uint8_t srcPx, uint8_t dstPx) {
     return (s == 0u && v > 0u) ? 1u : static_cast<uint8_t>(s > 255u ? 255u : s);
 }
 
+bool isZeroWidthCodepoint(uint32_t cp) {
+    switch (cp) {
+        case 0x00ADu:  // Soft hyphen
+        case 0x200Bu:  // Zero-width space
+        case 0x200Cu:  // Zero-width non-joiner
+        case 0x200Du:  // Zero-width joiner
+        case 0x2060u:  // Word joiner
+        case 0xFEFFu:  // UTF-8 BOM / zero-width no-break space
+            return true;
+        default:
+            return false;
+    }
+}
+
+uint8_t tabAdvancePx(uint8_t effPx) {
+    const uint16_t wide = static_cast<uint16_t>(effPx) * 2u;
+    return (wide > 255u) ? 255u : static_cast<uint8_t>(wide);
+}
+
 }  // namespace
 
 uint8_t FontRenderer::nativePixelSize() const {
@@ -55,7 +74,13 @@ bool FontRenderer::lookupGlyph(uint32_t cp, GlyphMetrics& out, uint8_t* scratch,
 }
 
 uint8_t FontRenderer::measureCodepoint(uint32_t cp) const {
+    if (isZeroWidthCodepoint(cp)) {
+        return 0u;
+    }
     const uint8_t eff = pixelSize();
+    if (cp == '\t') {
+        return tabAdvancePx(eff);
+    }
 
     // Fast path: ask sources in priority order for advanceX without copying bitmaps.
     uint8_t scratch[kScratchSize];
@@ -77,7 +102,13 @@ uint8_t FontRenderer::measureCodepoint(uint32_t cp) const {
 
 uint8_t FontRenderer::drawCodepoint(Canvas& canvas, int16_t x, int16_t y,
                                     uint32_t cp, bool black) const {
+    if (isZeroWidthCodepoint(cp)) {
+        return 0u;
+    }
     const uint8_t eff = pixelSize();
+    if (cp == '\t') {
+        return tabAdvancePx(eff);
+    }
 
     uint8_t scratch[kScratchSize];
     GlyphMetrics gm{};

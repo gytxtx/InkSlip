@@ -483,8 +483,28 @@ void test_reader_remains_usable_when_index_storage_is_full() {
     TEST_ASSERT_EQUAL(129, engine.currentByteOffset());
 }
 
+void test_paginator_tab_indent_and_zero_width_chars() {
+    gfx::BuiltinAsciiFont ascii(16, 18);
+    gfx::FontRenderer font(&ascii);
+    // 16px font: '\t' = 32px, ASCII 'A'/'B'/'C' = 7px, ' ' = 5px, zero-width chars = 0px.
+    // Width = 46px fits "\t" (32) + "A" (7) + zero-width (0) + "B" (7) = 46px on line 1,
+    // and wraps " C" (5 + 7 = 12px) onto line 2.
+    reader::TextPaginator paginator(font, {.maxWidthPx = 46, .maxLines = 4, .fontPixelSize = 16});
+
+    const char text[] = "\tA\xE2\x80\x8B\xEF\xBB\xBF" "B C";
+    hal::MemoryReadStream stream(text, sizeof(text) - 1);
+
+    const auto page = paginator.layoutPage(stream, 0);
+    TEST_ASSERT_TRUE(page.reachedEof);
+    TEST_ASSERT_EQUAL_UINT8(2, page.lineCount);
+    TEST_ASSERT_EQUAL_UINT16(46, page.lines[0].pixelWidth);
+    TEST_ASSERT_EQUAL_UINT16(12, page.lines[1].pixelWidth);
+    TEST_ASSERT_EQUAL_STRING(text, collectVisibleBytes(stream, page).c_str());
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_paginator_tab_indent_and_zero_width_chars);
     RUN_TEST(test_reader_remains_usable_when_index_storage_is_full);
     RUN_TEST(test_bookmark_record_rejects_damaged_offsets);
     RUN_TEST(test_no_flash_reader_rewinds_and_moves_beyond_window);
