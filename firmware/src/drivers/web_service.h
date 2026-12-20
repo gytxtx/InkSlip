@@ -9,6 +9,7 @@
 #include "bus_manager.h"
 #include "config_store.h"
 #include "fs_storage.h"
+#include "platform/platform_hal.h"
 #include "reading_stats.h"
 #include "refresh_scheduler.h"
 #include "sd_library.h"
@@ -17,7 +18,7 @@
 
 namespace drivers {
 
-#if defined(FIRMWARE_TARGET_ESP8266)
+#if INKSLIP_TARGET_EMBEDDED
 
 // On-demand mutually-exclusive Wi-Fi + Web management service.
 // Only runs while user is in Transfer (Sync) mode; fully powers down Wi-Fi on exit.
@@ -160,6 +161,6 @@ private:
     uint32_t otaRebootAtMs_ = 0;
 };
 
-#endif  // FIRMWARE_TARGET_ESP8266
+#endif  // INKSLIP_TARGET_EMBEDDED
 
 }  // namespace drivers

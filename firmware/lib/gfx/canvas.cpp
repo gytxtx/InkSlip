@@ -2,12 +2,8 @@
 
 #include <algorithm>
 #include <cstring>
-#if defined(FIRMWARE_TARGET_ESP8266)
-#include <pgmspace.h>
-#define CANVAS_READ_PGM_BYTE(ptr) pgm_read_byte(ptr)
-#else
-#define CANVAS_READ_PGM_BYTE(ptr) (*(ptr))
-#endif
+#include "progmem.h"
+#define CANVAS_READ_PGM_BYTE(ptr) INKSLIP_PGM_READ_U8((ptr))
 
 namespace gfx {
 

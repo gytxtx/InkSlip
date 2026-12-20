@@ -13,6 +13,7 @@
 #include "font_resolver.h"
 #include "input_state_machine.h"
 #include "lunar_calendar.h"
+#include "platform/platform_hal.h"
 #include "reader_engine.h"
 #include "reading_stats.h"
 #include "refresh_scheduler.h"
@@ -63,15 +64,14 @@ void formatLunarLocalized(ui::Lang lang, const services::LunarDate& lunar, char*
 
 }  // namespace
 
-#if defined(FIRMWARE_TARGET_ESP8266)
-#include <Arduino.h>
-#include <ESP8266WiFi.h>
+#if INKSLIP_TARGET_EMBEDDED
 #include <cstdio>
 #include <cstring>
 
 #include "drivers/bus_manager.h"
 #include "drivers/epd_driver.h"
 #include "drivers/fs_storage.h"
+#include "drivers/input_driver.h"
 #include "drivers/sd_library.h"
 #include "drivers/sensor_driver.h"
 #include "drivers/web_service.h"
@@ -85,8 +85,6 @@ static gfx::FontRenderer g_font(&g_fullCjkFont, &g_uiCjkFont, &g_asciiFont);
 static gfx::FontRenderer g_uiFont(&g_uiCjkFont, &g_fullCjkFont, &g_asciiFont);
 static bool g_extFontLoaded = false;
 static char g_loadedFontName[32] = "";
-static input::InputStateMachine g_input;
-static input::RightKeyAutoDetector g_rightAuto;
 static display_sched::RefreshScheduler g_refresh;
 static LocalizedSampleStream g_sampleStream;
 static bool g_usingSampleBook = false;
@@ -96,6 +94,7 @@ static reader::BookmarkStore g_bookmarks;
 static ui::AppController g_app(g_canvas, g_font, g_refresh, &g_uiFont);
 
 static drivers::BusManager g_bus;
+static drivers::InputDriver g_inputDriver(g_bus);
 static drivers::EpdDriver g_epd(g_bus);
 static drivers::SensorDriver g_sensors(g_bus);
 static drivers::StorageManager g_storage(g_bus);
@@ -220,7 +219,7 @@ static void updateWeatherStrings() {
 }
 
 static bool updateClockStrings() {
-    g_clock.advance(millis());
+    g_clock.advance(platform::millisNow());
     const ui::Lang lang = activeLang();
     const char* wdLabel = nullptr;
     char nextLunar[sizeof(g_lunarStr)] = "";
@@ -272,7 +271,7 @@ static void pushTelemetryToApp() {
     tel.hotspotKey = g_web.hotspotKey();
     tel.webPassword = g_web.password();
     tel.sdDiag = g_storage.sdDiagText();
-    tel.freeHeapBytes = ESP.getFreeHeap();
+    tel.freeHeapBytes = platform::freeHeapBytes();
     tel.sdReady = g_storage.isSdReady();
     tel.externalFontLoaded = g_extFontLoaded;
     tel.loadedFontName = g_loadedFontName;
@@ -285,7 +284,7 @@ static bool tryOpenFontFile(const char* candidatePath) {
         if (g_extFont.open(&g_fontStream)) return true;
         g_fontStream.close();
     }
-    if (g_storage.isLittleFsReady() && g_fontStream.open(LittleFS, candidatePath)) {
+    if (g_storage.isLittleFsReady() && g_fontStream.open(g_storage.internalFs(), candidatePath)) {
         if (g_extFont.open(&g_fontStream)) return true;
         g_fontStream.close();
     }
@@ -314,7 +313,8 @@ static bool loadActiveFont() {
         g_extFontLoaded = true;
         const char* slash = std::strrchr(loadedPath, '/');
         const char* base = slash ? (slash + 1) : loadedPath;
-        std::snprintf(g_loadedFontName, sizeof(g_loadedFontName), "%s", base);
+        std::snprintf(g_loadedFontName, sizeof(g_loadedFontName), "%.*s",
+                      static_cast<int>(sizeof(g_loadedFontName) - 1), base);
         Serial.printf("[FONT] Loaded %s (%u glyphs, native=%upx, target=%upx)\n",
                       loadedPath,
                       static_cast<unsigned>(g_extFont.glyphCount()),
@@ -346,7 +346,7 @@ static bool loadActiveFont() {
 static bool refreshTelemetry() {
     const bool wasRtc = g_clock.onRtc();
     const auto rtc = g_sensors.readRtcReadOnly(g_cfg.rtcChipType);
-    g_clock.observe(rtc, millis());
+    g_clock.observe(rtc, platform::millisNow());
     const auto env = g_sensors.readSht30();
     char temp[sizeof(g_tempStr)] = "--.-C";
     char humi[sizeof(g_humiStr)] = "--.-%";
@@ -370,7 +370,7 @@ static bool refreshTelemetry() {
                          std::strcmp(temp, g_tempStr) || std::strcmp(humi, g_humiStr);
     std::strcpy(g_tempStr, temp);
     std::strcpy(g_humiStr, humi);
-    g_lastTelemetryMs = millis();
+    g_lastTelemetryMs = platform::millisNow();
     Serial.printf("[RTC] status=%u source=%s\n", static_cast<unsigned>(rtc.status),
                   g_clock.onRtc() ? "RTC" : (g_clock.valid() ? "SW" : "unset"));
     return changed;
@@ -398,7 +398,10 @@ static void refreshSampleBookLocaleIfActive() {
 }
 
 static void restoreReadingSession() {
-    g_reader.setYieldHook([] { ESP.wdtFeed(); yield(); });
+    g_reader.setYieldHook([] {
+        platform::wdtFeed();
+        platform::yieldTask();
+    });
     g_app.bindReader(&g_reader);
     if (g_app.resumeLastBook()) {
         g_usingSampleBook = false;
@@ -421,7 +424,7 @@ static void syncWebModeState(ui::RenderResult& res) {
         const bool weatherChanged = g_web.consumeWeatherChanged();
         if (configChanged) {
             g_bus.setRightKeyPin(g_cfg.rightKeyPin);
-            g_rightAuto.setLockedPin(g_cfg.rightKeyPin);
+            g_inputDriver.setLockedRightPin(g_cfg.rightKeyPin);
             g_refresh.setPolicy({.fullCleanEveryPages = g_cfg.fullCleanEveryPages});
             refreshTelemetry();
         }
@@ -440,7 +443,7 @@ static void syncWebModeState(ui::RenderResult& res) {
 static void syncLocalConfigChanges() {
     if (g_app.consumeConfigChanged()) {
         g_bus.setRightKeyPin(g_cfg.rightKeyPin);
-        g_rightAuto.setLockedPin(g_cfg.rightKeyPin);
+        g_inputDriver.setLockedRightPin(g_cfg.rightKeyPin);
         g_refresh.setPolicy({.fullCleanEveryPages = g_cfg.fullCleanEveryPages});
         refreshSampleBookLocaleIfActive();
         updateClockStrings();
@@ -481,8 +484,8 @@ static void enterSafeDeepSleep(ui::SleepReason reason = ui::SleepReason::kManual
     g_storage.unmountSd();
     g_epd.hibernate();
     g_bus.release();
-    Serial.end();
-    ESP.deepSleep(0, WAKE_RF_DISABLED);
+    platform::endSerial();
+    platform::enterDeepSleep(board::kPinWakeup, board::kKeyActiveLow);
 }
 
 static void flushResult(const ui::RenderResult& res) {
@@ -490,17 +493,17 @@ static void flushResult(const ui::RenderResult& res) {
         if (res.activePage == ui::PageId::kClock ||
             (res.activePage == ui::PageId::kModeSelect && res.dirtyRect.y == 0))
             g_shownBatPct = g_lastBatPct;
-        if (res.refreshMode == hal::RefreshMode::kFullClean) g_lastFullRefreshMs = millis();
-        const uint32_t t0 = millis();
+        if (res.refreshMode == hal::RefreshMode::kFullClean) g_lastFullRefreshMs = platform::millisNow();
+        const uint32_t t0 = platform::millisNow();
         g_epd.flush(g_canvas.data(), g_canvas.width(), g_canvas.height(),
                     res.refreshMode, res.dirtyRect);
-        const uint32_t dt = millis() - t0;
+        const uint32_t dt = platform::millisNow() - t0;
         Serial.printf("[EPD] mode=%u dirty=(%d,%d,%dx%d) cost=%ums heap=%u maxblk=%u\n",
                       static_cast<unsigned>(res.refreshMode),
                       res.dirtyRect.x, res.dirtyRect.y, res.dirtyRect.w, res.dirtyRect.h,
                       static_cast<unsigned>(dt),
-                      static_cast<unsigned>(ESP.getFreeHeap()),
-                      static_cast<unsigned>(ESP.getMaxFreeBlockSize()));
+                      static_cast<unsigned>(platform::freeHeapBytes()),
+                      static_cast<unsigned>(platform::maxAllocBlockBytes()));
     }
 }
 
@@ -508,7 +511,7 @@ static void commitPageTurns() {
     if (!g_refresh.hasPendingPageDelta()) return;
     const int16_t delta = g_refresh.consumePendingPageDelta();
     const uint32_t absDelta = static_cast<uint32_t>(delta < 0 ? -delta : delta);
-    const uint32_t now = millis();
+    const uint32_t now = platform::millisNow();
     g_readingStats.onPageTurn(now, absDelta);
     g_autoTurn.onManualInteraction(now);
     flushResult(g_app.turnPages(delta));
@@ -518,7 +521,7 @@ static void commitPageTurns() {
 static void handleKey(input::InputEvent event) {
     if (g_app.canQueueTurns() &&
         (event == input::InputEvent::kMidShort || event == input::InputEvent::kRightShort)) {
-        g_refresh.enqueuePageDelta(event == input::InputEvent::kMidShort ? -1 : 1, millis());
+        g_refresh.enqueuePageDelta(event == input::InputEvent::kMidShort ? -1 : 1, platform::millisNow());
         return;
     }
     commitPageTurns();
@@ -531,7 +534,7 @@ static void handleKey(input::InputEvent event) {
     }
     syncLocalConfigChanges();
     syncWebModeState(res);
-    if (showsTelemetry(res.activePage) && millis() - g_lastTelemetryMs >= kSensorIntervalMs) {
+    if (showsTelemetry(res.activePage) && platform::millisNow() - g_lastTelemetryMs >= kSensorIntervalMs) {
         refreshTelemetry();
         updateClockStrings();
         pushTelemetryToApp();
@@ -541,41 +544,39 @@ static void handleKey(input::InputEvent event) {
 }
 
 void setup() {
-    ESP.wdtEnable(8000);
-    WiFi.mode(WIFI_OFF);
-    WiFi.forceSleepBegin();
-    delay(1);
-
-    // TX-only serial diagnostics: keeps GPIO3 (RX) free as Right Button on V2.41+
-    Serial.begin(115200, SERIAL_8N1, SERIAL_TX_ONLY);
-    Serial.printf("\n=== %s v%s Boot ===\n", app_info::kName, app_info::kVersion);
+    platform::earlyInit();
+    platform::initSerial(115200, board::kSerialTxOnly);
+    const auto sysInfo = platform::systemInfo();
+    Serial.printf("\n=== %s v%s Boot (%s / %s, %uMHz x%u, heap=%u%s) ===\n",
+                  app_info::kName, app_info::kVersion,
+                  sysInfo.chipName, sysInfo.boardName,
+                  static_cast<unsigned>(sysInfo.cpuMhz),
+                  static_cast<unsigned>(sysInfo.cpuCores),
+                  static_cast<unsigned>(sysInfo.freeHeapBytes),
+                  sysInfo.hasPsram ? ", PSRAM" : "");
 
     g_bus.init(board::kPinKeyRightAuto);
 
     // Sample before switching SD_CS to an output. Remember the boot shortcut
-    // even if the shared button must be released before ADC/SD access.
-    const bool first3 = digitalRead(board::kPinKeyRightGpio3) == LOW;
-    const bool first5 = digitalRead(board::kPinKeyRightGpio5) == LOW;
-    delay(25);
-    const bool key3 = first3 && digitalRead(board::kPinKeyRightGpio3) == LOW;
-    const bool key5 = first5 && digitalRead(board::kPinKeyRightGpio5) == LOW;
-    const uint32_t started = millis();
-    float bootVolts = 0;
-    while (!g_sensors.tryReadBattery(bootVolts)) {
-        if (millis() - started >= 10000u) {
-            Serial.println("[BAT] Shared pin busy, cannot verify boot voltage");
-            ESP.deepSleep(0, WAKE_RF_DISABLED);
-            return;
+    // even if a shared button must be released before ADC/SD access.
+    const auto bootShortcut = g_inputDriver.sampleBootShortcut();
+    float bootVolts = 0.0f;
+    if constexpr (board::kHasBatteryAdc) {
+        const uint32_t started = platform::millisNow();
+        while (!g_sensors.tryReadBattery(bootVolts)) {
+            if (platform::millisNow() - started >= 10000u) {
+                Serial.println("[BAT] Shared pin busy, cannot verify boot voltage");
+                platform::enterDeepSleep(board::kPinWakeup, board::kKeyActiveLow);
+            }
+            platform::delayMs(25);
         }
-        delay(25);
-    }
-    Serial.printf("[BAT] boot=%.3fV (%u%%)\n", bootVolts,
-                  static_cast<unsigned>(drivers::SensorDriver::voltageToPercent(bootVolts)));
-    if (bootVolts > 0.5f && bootVolts <= board::kBatteryBootMinVolt) {
-        Serial.println("[BAT] Low voltage protection -> deepSleep");
-        g_bus.release();
-        ESP.deepSleep(0, WAKE_RF_DISABLED);
-        return;
+        Serial.printf("[BAT] boot=%.3fV (%u%%)\n", bootVolts,
+                      static_cast<unsigned>(drivers::SensorDriver::voltageToPercent(bootVolts)));
+        if (bootVolts > 0.5f && bootVolts <= board::kBatteryBootMinVolt) {
+            Serial.println("[BAT] Low voltage protection -> deepSleep");
+            g_bus.release();
+            platform::enterDeepSleep(board::kPinWakeup, board::kKeyActiveLow);
+        }
     }
 
     if (g_storage.mountLittleFs()) {
@@ -587,13 +588,13 @@ void setup() {
     } else {
         Serial.println("[FS] LittleFS mount failed (autoFormat disabled)");
     }
-    const bool forceModeSelect = (key3 && g_cfg.rightKeyPin != 5) || (key5 && g_cfg.rightKeyPin != 3);
-    if (g_cfg.rightKeyPin == 0 && key3 != key5) {
-        g_cfg.rightKeyPin = key3 ? board::kPinKeyRightGpio3 : board::kPinKeyRightGpio5;
-        if (g_storage.isLittleFsReady()) services::ConfigStore::save(g_cfgStore, g_cfg);
+    const uint8_t prevRightPin = g_cfg.rightKeyPin;
+    const bool forceModeSelect = g_inputDriver.resolveBootShortcut(bootShortcut, g_cfg.rightKeyPin);
+    if (g_cfg.rightKeyPin != prevRightPin && g_storage.isLittleFsReady()) {
+        services::ConfigStore::save(g_cfgStore, g_cfg);
     }
     g_bus.setRightKeyPin(g_cfg.rightKeyPin);
-    g_rightAuto.setLockedPin(g_cfg.rightKeyPin);
+    g_inputDriver.setLockedRightPin(g_cfg.rightKeyPin);
 
     const bool sdOk = g_storage.mountSd();
     Serial.printf("[SD] mount=%s (%s)\n", sdOk ? "ok" : "none", g_storage.sdDiagText());
@@ -602,8 +603,12 @@ void setup() {
 
     g_refresh.setPolicy({.fullCleanEveryPages = g_cfg.fullCleanEveryPages});
 
-    g_sensors.tryReadBattery(bootVolts, g_cfg.batteryCalMv);
-    g_lastBatPct = drivers::SensorDriver::voltageToPercent(bootVolts);
+    if constexpr (board::kHasBatteryAdc) {
+        g_sensors.tryReadBattery(bootVolts, g_cfg.batteryCalMv);
+        g_lastBatPct = drivers::SensorDriver::voltageToPercent(bootVolts);
+    } else {
+        g_lastBatPct = 100u;
+    }
     refreshTelemetry();
     updateClockStrings();
     updateWeatherStrings();
@@ -628,7 +633,7 @@ void setup() {
     const ui::RenderResult bootRes = g_app.init(bootPage);
     flushResult(bootRes);
 
-    g_lastActivityMs = millis();
+    g_lastActivityMs = platform::millisNow();
     g_lastBatteryMs = g_lastActivityMs;
     g_lastClockTickMs = g_lastActivityMs;
 }
@@ -650,7 +655,7 @@ void loop() {
                 flushResult(g_app.forceFullRedraw());
                 break;
             case drivers::WebTransferService::DeviceAction::kExitTransfer:
-                g_lastActivityMs = millis();
+                g_lastActivityMs = platform::millisNow();
                 handleKey(input::InputEvent::kMidHold2s);
                 break;
             case drivers::WebTransferService::DeviceAction::kSleep:
@@ -662,14 +667,14 @@ void loop() {
                 g_library.closeActiveBook();
                 g_fontStream.close();
                 g_storage.unmountSd();
-                delay(50);
-                ESP.restart();
+                platform::delayMs(50);
+                platform::restart();
                 break;
             case drivers::WebTransferService::DeviceAction::kNone:
                 break;
         }
     }
-    const uint32_t now = millis();
+    const uint32_t now = platform::millisNow();
     g_app.tickProgress(now);
     syncLocalConfigChanges();
     if (g_web.isRunning() && g_web.idle(now)) {
@@ -677,17 +682,19 @@ void loop() {
         handleKey(input::InputEvent::kMidHold2s);
     }
     bool batteryChanged = false;
-    float volts = 0;
-    if (now - g_lastBatteryMs >= 3000u && g_sensors.tryReadBattery(volts, g_cfg.batteryCalMv)) {
-        g_lastBatteryMs = now;
-        float average;
-        if (g_batteryFilter.add(volts, average)) {
-            const uint8_t pct = drivers::SensorDriver::voltageToPercent(average);
-            batteryChanged = pct != g_lastBatPct;
-            g_lastBatPct = pct;
-            g_web.setBattery(pct);
-            if (average <= board::kBatteryLowSleepVolt) {
-                enterSafeDeepSleep(ui::SleepReason::kLowBattery);
+    if constexpr (board::kHasBatteryAdc) {
+        float volts = 0;
+        if (now - g_lastBatteryMs >= 3000u && g_sensors.tryReadBattery(volts, g_cfg.batteryCalMv)) {
+            g_lastBatteryMs = now;
+            float average;
+            if (g_batteryFilter.add(volts, average)) {
+                const uint8_t pct = drivers::SensorDriver::voltageToPercent(average);
+                batteryChanged = pct != g_lastBatPct;
+                g_lastBatPct = pct;
+                g_web.setBattery(pct);
+                if (average <= board::kBatteryLowSleepVolt) {
+                    enterSafeDeepSleep(ui::SleepReason::kLowBattery);
+                }
             }
         }
     }
@@ -718,55 +725,34 @@ void loop() {
         }
     }
 
-    bool anyKeyDown = false;
-    if (g_bus.isMiddleKeySafeToRead()) {
-        const bool midPressed = (digitalRead(board::kPinKeyMid) == LOW);
-        if (midPressed) {
-            anyKeyDown = true;
-            g_lastActivityMs = now;
+    const auto keys = g_inputDriver.poll(now);
+    const bool anyKeyDown = keys.anyKeyDown;
+    if (anyKeyDown) g_lastActivityMs = now;
+
+    if (keys.newlyLockedRightPin != 0u) {
+        g_cfg.rightKeyPin = keys.newlyLockedRightPin;
+        g_bus.setRightKeyPin(keys.newlyLockedRightPin);
+        if (g_storage.isLittleFsReady()) {
+            services::ConfigStore::save(g_cfgStore, g_cfg);
         }
-        const input::InputEvent evMid = g_input.update(input::ButtonId::kMid, midPressed, now);
-        if (evMid != input::InputEvent::kNone) {
-            g_lastActivityMs = now;
-            handleKey(evMid);
-        }
+        Serial.printf("[KEY] Auto-detected right key on GPIO%u\n",
+                      static_cast<unsigned>(keys.newlyLockedRightPin));
     }
 
-    if (g_bus.isRightKeySafeToRead()) {
-        const uint8_t locked = g_rightAuto.lockedPin();
-        const bool g3 = (locked == 0u || locked == board::kPinKeyRightGpio3)
-                            ? (digitalRead(board::kPinKeyRightGpio3) == LOW)
-                            : false;
-        const bool g5 = (locked == 0u || locked == board::kPinKeyRightGpio5)
-                            ? (digitalRead(board::kPinKeyRightGpio5) == LOW)
-                            : false;
-        bool rightPressed = false;
-        const uint8_t newlyLocked = g_rightAuto.update(g3, g5, now, rightPressed);
-        if (rightPressed) {
-            anyKeyDown = true;
-            g_lastActivityMs = now;
+    if (keys.midEvent != input::InputEvent::kNone) {
+        g_lastActivityMs = now;
+        handleKey(keys.midEvent);
+    }
+    if (keys.rightEvent != input::InputEvent::kNone) {
+        g_lastActivityMs = now;
+        if (keys.rightEvent == input::InputEvent::kRightHold2s && g_cfg.rightHold2sAction == 0) {
+            commitPageTurns();
+            enterSafeDeepSleep(ui::SleepReason::kManual);
         }
-        if (newlyLocked != 0u) {
-            g_cfg.rightKeyPin = newlyLocked;
-            g_bus.setRightKeyPin(newlyLocked);
-            if (g_storage.isLittleFsReady()) {
-                services::ConfigStore::save(g_cfgStore, g_cfg);
-            }
-            Serial.printf("[KEY] Auto-detected right key on GPIO%u\n",
-                          static_cast<unsigned>(newlyLocked));
-        }
-        const input::InputEvent evRight = g_input.update(input::ButtonId::kRight, rightPressed, now);
-        if (evRight != input::InputEvent::kNone) {
-            g_lastActivityMs = now;
-            if (evRight == input::InputEvent::kRightHold2s && g_cfg.rightHold2sAction == 0) {
-                commitPageTurns();
-                enterSafeDeepSleep(ui::SleepReason::kManual);
-            }
-            handleKey(evRight);
-        }
+        handleKey(keys.rightEvent);
     }
 
-    if (!anyKeyDown && g_refresh.pageTurnDue(millis())) commitPageTurns();
+    if (!anyKeyDown && g_refresh.pageTurnDue(platform::millisNow())) commitPageTurns();
 
     if (!g_web.isRunning() && !anyKeyDown && !g_refresh.hasPendingPageDelta()) {
         const bool inReaderBody = g_app.canQueueTurns();
@@ -790,7 +776,7 @@ void loop() {
                 if (curStream) {
                     const uint16_t prevCount = g_chapters.count();
                     g_chapters.scanStep(*curStream, 32768);
-                    ESP.wdtFeed();
+                    platform::wdtFeed();
                     if ((g_chapters.count() != prevCount || g_chapters.isComplete()) &&
                         g_app.router().current().page == ui::PageId::kToc) {
                         flushResult(g_app.forceFullRedraw());
@@ -798,7 +784,7 @@ void loop() {
                 }
             } else if (!g_reader.isIndexComplete()) {
                 g_reader.backgroundIndexStep(8);
-                ESP.wdtFeed();
+                platform::wdtFeed();
             }
         }
 
@@ -808,7 +794,7 @@ void loop() {
         if (timeout && now - g_lastActivityMs >= timeout) enterSafeDeepSleep(ui::SleepReason::kAutoTimeout);
     }
 
-    delay(10);
+    platform::delayMs(10);
 }
 
 #elif defined(NATIVE_SIM)

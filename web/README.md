@@ -2,9 +2,9 @@
 
 > 返回项目主页：[README.md](../README.md)
 
-Standalone Preact + TypeScript + Vite management console for the InkSlip ESP8266 e-paper reader firmware (`v0.1.0-alpha.1`).
+Standalone Preact + TypeScript + Vite management console for the InkSlip multi-platform e-paper reader firmware (`v0.1.0-alpha.1`).
 
-InkSlip 配套的离线无线传书与设备管理控制台，采用 Preact + TypeScript + Vite 构建，打包为单个无外链的 HTML 文件并经 gzip 压缩后，导出为 `PROGMEM` 头文件 [firmware/src/drivers/web_ui_html.h](../firmware/src/drivers/web_ui_html.h)（当前约 29.3 KB gzip），供 ESP8266 在纯离线 AP 或局域网 STA 模式下直接提供服务。
+InkSlip 配套的平台无关离线无线传书与设备管理控制台，采用 Preact + TypeScript + Vite 构建，打包为单个无外链的 HTML 文件并经 gzip 压缩后，导出为 `PROGMEM` 头文件 [firmware/src/drivers/web_ui_html.h](../firmware/src/drivers/web_ui_html.h)（当前约 44.5 KB gzip），供 ESP8266 及 ESP32 系列设备在纯离线 AP 或局域网 STA 模式下直接提供服务。
 
 ## 功能概览
 
@@ -29,7 +29,7 @@ npm install
 npm run dev
 ```
 
-### 连接局域网真实 ESP8266 调试
+### 连接局域网真实设备调试
 
 通过 `ESP_HOST` 将 `/api/*` 请求代理到设备真实地址：
 

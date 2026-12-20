@@ -1,14 +1,9 @@
 #include "builtin_ui_cjk_font.h"
 
 #include <cstring>
-#if defined(FIRMWARE_TARGET_ESP8266)
-#include <pgmspace.h>
-#define UI_FONT_PROGMEM PROGMEM
-#define UI_FONT_MEMCPY(dst, src, n) memcpy_P((dst), (src), (n))
-#else
-#define UI_FONT_PROGMEM
-#define UI_FONT_MEMCPY(dst, src, n) std::memcpy((dst), (src), (n))
-#endif
+#include "progmem.h"
+#define UI_FONT_PROGMEM INKSLIP_PROGMEM
+#define UI_FONT_MEMCPY(dst, src, n) INKSLIP_PGM_MEMCPY((dst), (src), (n))
 
 namespace gfx {
 

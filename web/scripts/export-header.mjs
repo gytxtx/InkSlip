@@ -25,7 +25,7 @@ const header = `// AUTO-GENERATED FILE — DO NOT EDIT DIRECTLY.
 // Raw HTML: ${raw.length} bytes | Gzip: ${gz.length} bytes (${((gz.length / raw.length) * 100).toFixed(1)}%)
 #pragma once
 
-#if defined(FIRMWARE_TARGET_ESP8266)
+#if !defined(FIRMWARE_TARGET_NATIVE)
 #include <cstddef>
 #include <cstdint>
 #include <pgmspace.h>

@@ -5,7 +5,7 @@
 
 namespace drivers {
 
-#if defined(FIRMWARE_TARGET_ESP8266)
+#if INKSLIP_TARGET_EMBEDDED
 
 // Compact book library & full-disk file manager over MicroSD and LittleFS.
 class FsBookLibrary : public hal::IBookLibrary {
@@ -108,6 +108,6 @@ private:
     LittleFsIndexStore activeBookmarkStore_;
 };
 
-#endif  // FIRMWARE_TARGET_ESP8266
+#endif  // INKSLIP_TARGET_EMBEDDED
 
 }  // namespace drivers

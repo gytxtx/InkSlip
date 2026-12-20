@@ -79,6 +79,9 @@ export interface DeviceStatus {
   ssid: string;
   ntpServer: string;
   version?: string;
+  chip?: string;
+  board?: string;
+  psramFree?: number;
   timeText?: string;
   dateText?: string;
   lunarText?: string;

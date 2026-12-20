@@ -1,16 +1,10 @@
 #include "builtin_full_cjk_font.h"
 
 #include <cstring>
-#if defined(FIRMWARE_TARGET_ESP8266)
-#include <pgmspace.h>
-#define FULL_FONT_PROGMEM PROGMEM
-#define FULL_FONT_MEMCPY(dst, src, n) memcpy_P((dst), (src), (n))
-#define FULL_FONT_READ_U16(ptr) pgm_read_word((ptr))
-#else
-#define FULL_FONT_PROGMEM
-#define FULL_FONT_MEMCPY(dst, src, n) std::memcpy((dst), (src), (n))
-#define FULL_FONT_READ_U16(ptr) (*(ptr))
-#endif
+#include "progmem.h"
+#define FULL_FONT_PROGMEM INKSLIP_PROGMEM
+#define FULL_FONT_MEMCPY(dst, src, n) INKSLIP_PGM_MEMCPY((dst), (src), (n))
+#define FULL_FONT_READ_U16(ptr) INKSLIP_PGM_READ_U16((ptr))
 
 namespace gfx {
 

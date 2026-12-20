@@ -1,15 +1,10 @@
 #include "lunar_calendar.h"
 
 #include <cstdio>
+#include "progmem.h"
 
-#if defined(FIRMWARE_TARGET_ESP8266)
-#include <pgmspace.h>
-#define LUNAR_PROGMEM PROGMEM
-#define LUNAR_READ_U32(addr) pgm_read_dword(addr)
-#else
-#define LUNAR_PROGMEM
-#define LUNAR_READ_U32(addr) (*(addr))
-#endif
+#define LUNAR_PROGMEM INKSLIP_PROGMEM
+#define LUNAR_READ_U32(addr) INKSLIP_PGM_READ_U32((addr))
 
 namespace services {
 

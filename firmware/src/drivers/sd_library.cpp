@@ -1,9 +1,10 @@
 #include "sd_library.h"
 
-#if defined(FIRMWARE_TARGET_ESP8266)
+#if INKSLIP_TARGET_EMBEDDED
 #include <Arduino.h>
 #include <cstdio>
 #include <cstring>
+#include <strings.h>
 
 namespace drivers {
 
@@ -55,27 +56,31 @@ void FsBookLibrary::bookmarkStorePath(bool fromSd, const char* path, char* out, 
 void FsBookLibrary::scanFlatDir(fs::FS& fs, const char* dirPath, bool isSd, uint8_t depth) {
     if (count_ >= kMaxFlatBooks) return;
 
-    Dir dir = fs.openDir(dirPath);
-    while (dir.next() && count_ < kMaxFlatBooks) {
-        const String fname = dir.fileName();
-        if (!fname.length() || fname.length() >= sizeof(CompactEntry::name)) continue;
+    platform::DirIterator dir;
+    if (!dir.open(fs, dirPath)) return;
+    char fname[sizeof(CompactEntry::name) + 1]{};
+    bool isDir = false;
+    uint32_t fsize = 0u;
+    while (count_ < kMaxFlatBooks && dir.next(fname, sizeof(fname), isDir, fsize)) {
+        const size_t fnameLen = std::strlen(fname);
+        if (fnameLen == 0u || fnameLen >= sizeof(CompactEntry::name)) continue;
 
         char fullPath[96];
-        if (std::strlen(dirPath) + (dirPath[1] ? 1u : 0u) + fname.length() >= sizeof(fullPath)) continue;
+        if (std::strlen(dirPath) + (dirPath[1] ? 1u : 0u) + fnameLen >= sizeof(fullPath)) continue;
         if (std::strcmp(dirPath, "/") == 0) {
-            std::snprintf(fullPath, sizeof(fullPath), "/%s", fname.c_str());
+            std::snprintf(fullPath, sizeof(fullPath), "/%s", fname);
         } else {
-            std::snprintf(fullPath, sizeof(fullPath), "%s/%s", dirPath, fname.c_str());
+            std::snprintf(fullPath, sizeof(fullPath), "%s/%s", dirPath, fname);
         }
 
-        if (dir.isDirectory()) {
-            if (depth < kMaxScanDepth && !isSkippedFlatDirName(fname.c_str())) {
+        if (isDir) {
+            if (depth < kMaxScanDepth && !isSkippedFlatDirName(fname)) {
                 scanFlatDir(fs, fullPath, isSd, static_cast<uint8_t>(depth + 1));
             }
             continue;
         }
 
-        if (!hasTxtExt(fname.c_str())) continue;
+        if (!hasTxtExt(fname)) continue;
 
         // Deduplicate by (fromSd, path)
         bool dup = false;
@@ -89,8 +94,9 @@ void FsBookLibrary::scanFlatDir(fs::FS& fs, const char* dirPath, bool isSd, uint
         if (dup) continue;
 
         CompactEntry& e = storageBuf_.flat.entries[count_];
-        std::snprintf(e.name, sizeof(e.name), "%s", fname.c_str());
-        e.fileSize = static_cast<uint32_t>(dir.fileSize());
+        std::snprintf(e.name, sizeof(e.name), "%.*s",
+                      static_cast<int>(sizeof(e.name) - 1), fname);
+        e.fileSize = fsize;
         e.flags = isSd ? kFlagSd : 0u;
         std::snprintf(storageBuf_.flat.paths[count_], sizeof(storageBuf_.flat.paths[count_]), "%s", fullPath);
         ++count_;
@@ -112,10 +118,11 @@ uint16_t FsBookLibrary::refresh() {
         bus_.release();
     }
     if (storage_.isLittleFsReady()) {
-        if (LittleFS.exists("/books")) {
-            scanFlatDir(LittleFS, "/books", false, 0);
+        fs::FS& lfs = storage_.internalFs();
+        if (lfs.exists("/books")) {
+            scanFlatDir(lfs, "/books", false, 0);
         }
-        scanFlatDir(LittleFS, "/", false, 0);
+        scanFlatDir(lfs, "/", false, 0);
     }
     return count_;
 }
@@ -195,21 +202,27 @@ bool FsBookLibrary::browseDirectory(bool isSd, const char* dirPath) {
     }
 
     if (isSd) bus_.acquire(BusMode::kSpiSd);
-    fs::FS& targetFs = isSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
-    Dir dir = targetFs.openDir(currentDir_);
-    while (dir.next() && count_ < kMaxEntries) {
-        const String fname = dir.fileName();
-        if (fname.length() == 0) continue;
-        if (fname[0] == '.' || fname == "System Volume Information" ||
-            (!isSd && std::strcmp(currentDir_, "/") == 0 && (fname == "idx" || fname == "config"))) continue;
+    fs::FS& targetFs = isSd ? storage_.sdFs() : storage_.internalFs();
+    platform::DirIterator dir;
+    if (dir.open(targetFs, currentDir_)) {
+        char fname[sizeof(CompactEntry::name) + 1]{};
+        bool isDir = false;
+        uint32_t fsize = 0u;
+        while (count_ < kMaxEntries && dir.next(fname, sizeof(fname), isDir, fsize)) {
+            const size_t fnameLen = std::strlen(fname);
+            if (fnameLen == 0u) continue;
+            if (fname[0] == '.' || std::strcmp(fname, "System Volume Information") == 0 ||
+                (!isSd && std::strcmp(currentDir_, "/") == 0 &&
+                 (std::strcmp(fname, "idx") == 0 || std::strcmp(fname, "config") == 0))) continue;
 
-        if (fname.length() >= sizeof(CompactEntry::name) ||
-            std::strlen(currentDir_) + (currentDir_[1] ? 1u : 0u) + fname.length() >= sizeof(currentDir_)) continue;
-        CompactEntry& e = storageBuf_.dir[count_++];
-        std::snprintf(e.name, sizeof(e.name), "%.*s",
-                      static_cast<int>(sizeof(e.name) - 1), fname.c_str());
-        e.fileSize = dir.isDirectory() ? 0u : static_cast<uint32_t>(dir.fileSize());
-        e.flags = static_cast<uint8_t>((isSd ? kFlagSd : 0u) | (dir.isDirectory() ? kFlagDir : 0u));
+            if (fnameLen >= sizeof(CompactEntry::name) ||
+                std::strlen(currentDir_) + (currentDir_[1] ? 1u : 0u) + fnameLen >= sizeof(currentDir_)) continue;
+            CompactEntry& e = storageBuf_.dir[count_++];
+            std::snprintf(e.name, sizeof(e.name), "%.*s",
+                          static_cast<int>(sizeof(e.name) - 1), fname);
+            e.fileSize = isDir ? 0u : fsize;
+            e.flags = static_cast<uint8_t>((isSd ? kFlagSd : 0u) | (isDir ? kFlagDir : 0u));
+        }
     }
     if (isSd) bus_.release();
 
@@ -289,7 +302,8 @@ void FsBookLibrary::removeIndexCache(const char* path, bool fromSd) const {
     const uint32_t key = hashBookKey(fromSd, path);
     char cachePath[32];
     std::snprintf(cachePath, sizeof(cachePath), "/idx/%08x.ridx", static_cast<unsigned>(key));
-    if (LittleFS.exists(cachePath)) LittleFS.remove(cachePath);
+    fs::FS& lfs = storage_.internalFs();
+    if (lfs.exists(cachePath)) lfs.remove(cachePath);
 }
 
 bool FsBookLibrary::deleteBookByPath(const char* path, bool fromSd) {
@@ -303,7 +317,7 @@ bool FsBookLibrary::deleteBookByPath(const char* path, bool fromSd) {
     char archived[96];
     std::snprintf(archived, sizeof(archived), "%.91s.del", path);
     if (fromSd) bus_.acquire(BusMode::kSpiSd);
-    auto& fs = fromSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+    auto& fs = fromSd ? storage_.sdFs() : storage_.internalFs();
     const bool ok = !fs.exists(archived) && fs.rename(path, archived);
     if (fromSd) bus_.release();
 
@@ -326,7 +340,7 @@ bool FsBookLibrary::restoreBookByPath(const char* archivedPath, bool fromSd) {
     original[n - 4] = '\0';
     if (!hasTxtExt(original)) return false;
     if (fromSd) bus_.acquire(BusMode::kSpiSd);
-    auto& fs = fromSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+    auto& fs = fromSd ? storage_.sdFs() : storage_.internalFs();
     const bool ok = !fs.exists(original) && fs.rename(archivedPath, original);
     if (fromSd) bus_.release();
     return ok;
@@ -380,7 +394,7 @@ const hal::IReadStream* FsBookLibrary::openBookByPath(const char* path, bool fro
     if (!fromSd && !storage_.isLittleFsReady()) return nullptr;
 
     closeActiveBook();
-    fs::FS& targetFs = fromSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+    fs::FS& targetFs = fromSd ? storage_.sdFs() : storage_.internalFs();
     if (!activeStream_.open(targetFs, path, &bus_, fromSd)) {
         return nullptr;
     }

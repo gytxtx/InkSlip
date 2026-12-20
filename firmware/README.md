@@ -1,25 +1,29 @@
 # InkSlip 固件说明
 
-> 返回项目主页：[README.md](../README.md)
+> 返回项目主页：[README.md](../README.md) | 多平台移植指南：[PORTING.md](PORTING.md)
 
-面向 2.9 寸 GDEM029A01（IL3820 / SSD1608，原生 128x296，逻辑横屏 296x128）ESP8266 墨水屏阅读器（兼容[「甘草酸不酸」2.9 寸阅读器](https://oshwhub.com/jie326513988/SDka-mo-shui-ping-yue-du-qi)）的现代化 C++17 模块化开源固件（当前版本 `v0.1.0-alpha.1`）。核心业务与 UI 零平台依赖，支持在 PC 原生运行模拟器（`native_sim`）与 Unity 单元测试（`native_test`）。
+面向多硬件平台的现代化 C++17 模块化开源墨水屏阅读器固件（当前版本 `v0.1.0-alpha.1`）。现阶段以 2.9 寸 GDEM029A01（IL3820 / SSD1608，原生 128x296，逻辑横屏 296x128）ESP8266 墨水屏阅读器（兼容[「甘草酸不酸」2.9 寸阅读器](https://oshwhub.com/jie326513988/SDka-mo-shui-ping-yue-du-qi)）为主要硬件验证平台，同时提供面向 ESP32 / ESP32-C3 / ESP32-S3 的轻量级平台 HAL 与编译基线。核心业务与 UI 零平台依赖，支持在 PC 原生运行模拟器（`native_sim`）与 Unity 单元测试（`native_test`）。
 
 ## 目录结构
 
 | 路径 | 职责 |
 |---|---|
-| [platformio.ini](platformio.ini) | PlatformIO 多环境构建配置（`esp8266`、`native_test`、`native_sim`） |
-| [src/board_config.h](src/board_config.h) | 引脚定义、电池分压与低电阈值、I2C 地址常量 |
-| [src/main.cpp](src/main.cpp) | ESP8266 启动/主循环调度与 PC `native_sim` 入口 |
-| `src/drivers/` | ESP8266 硬件驱动：`bus_manager`（总线仲裁）、`epd_driver`（墨水屏）、`fs_storage`（LittleFS / SD）、`sd_library`（书库扫描）、`sensor_driver`（RTC / SHT30 / ADC）、`web_service` 与 `web_ui_html.h`（按需 Wi-Fi Web SPA） |
-| `lib/hal_if/` | 零平台依赖纯虚接口（`IDisplay`、`IBookLibrary`、`IReadStream`、`IIndexStore`）与统一版本/品牌常量（[app_info.h](lib/hal_if/app_info.h)） |
-| `lib/gfx/` | 4,736 B 单色 `Canvas`（含 8 px 对齐脏矩形）、UTF-8 解码器、多级回退渲染器（`FontRenderer`）、`.rfnt` 流式点阵字库（36 槽 LRU 缓存）、QR 码生成器（`qr_code`）、构建期自动生成的内置 12 px UI 中文字库与 16 px 完整中英文字库（`PROGMEM`，约 9,048 字形）及 ASCII 字库 |
+| [platformio.ini](platformio.ini) | PlatformIO 多平台公共配置与独立环境（`esp8266`、`esp32`、`esp32c3`、`esp32s3`、`native_test`、`native_sim`） |
+| [PORTING.md](PORTING.md) | 多硬件平台分层架构、验证矩阵与新开发板/墨水屏适配指南 |
+| [partitions/default_4mb_ota_littlefs.csv](partitions/default_4mb_ota_littlefs.csv) | ESP32 系列 4 MB Flash 双 OTA + LittleFS 分区表 |
+| [src/board_config.h](src/board_config.h) | 板型配置兼容转发头（指向 `src/boards/board_select.h`） |
+| `src/boards/` | 独立于芯片的硬件板型配置（`board_esp8266_gdem029a01.h`、`board_esp32_generic.h`、`board_esp32c3_generic.h`、`board_esp32s3_generic.h`、`board_native_sim.h`） |
+| `src/platform/` | 芯片平台 HAL（`platform_hal.h`、`platform_esp8266.cpp`、`platform_esp32.cpp`）：看门狗、系统信息、深睡唤醒、SPI/I2C/ADC、LittleFS/SD、Wi-Fi、SNTP、OTA 与跨平台目录迭代 |
+| [src/main.cpp](src/main.cpp) | 嵌入式主入口（零芯片条件编译）与 PC `native_sim` 入口 |
+| `src/drivers/` | 零芯片 `#ifdef` 的硬件驱动：`bus_manager`（总线仲裁）、`epd_driver`（墨水屏）、`input_driver`（按键采样与开机快捷）、`fs_storage`（LittleFS / SD）、`sd_library`（书库扫描）、`sensor_driver`（RTC / SHT30 / ADC）、`web_service` 与 `web_ui_html.h`（按需 Wi-Fi Web SPA） |
+| `lib/hal_if/` | 零平台依赖纯虚接口（`IDisplay`、`IBookLibrary`、`IReadStream`、`IIndexStore`）、统一 Flash 只读表封装（[progmem.h](lib/hal_if/progmem.h)）、芯片/外设/OTA 校验类型（[platform_types.h](lib/hal_if/platform_types.h)）与版本常量（[app_info.h](lib/hal_if/app_info.h)） |
+| `lib/gfx/` | 4,736 B 单色 `Canvas`（含 8 px 对齐脏矩形）、UTF-8 解码器、多级回退渲染器（`FontRenderer`）、`.rfnt` 流式点阵字库（36 槽 LRU 缓存）、QR 码生成器（`qr_code`）、构建期自动生成的内置 12 px UI 中英文字库与 16 px 完整中英文字库（`PROGMEM`，约 9,048 字形）及 ASCII 字库 |
 | `lib/input/` | 非阻塞三段式按键状态机（`InputStateMachine`）与右键无感自动识别器（`RightKeyAutoDetector`） |
 | `lib/reader/` | 流式 UTF-8 分页排版（变宽测量、标点避头尾、英文整词换行）、`.ridx` 二进制索引（含存储写满回退）、章节扫描、双副本书签与单书进度（`BookmarkStore v2`）及统一会话（`ReadingSession`） |
 | `lib/refresh/` | 局刷/全刷策略调度、连按翻页合并与全刷/局刷统计（`RefreshScheduler`） |
-| `lib/services/` | UTC 时钟与传感器解码（`telemetry`）、离线农历/传统节日（`lunar_calendar`，2020-2099 `PROGMEM`）、室外天气缓存与室内极值（`weather_cache`）、阅读时长统计（`reading_stats`）、自动翻页（`auto_turn`）、字库候选解析（`font_resolver`）、安全上传状态机（`book_upload`）、传书会话（`transfer_session`）与双副本 FNV-1a 配置存储（`ReaderConfig v2`，隔离存于 LittleFS `/config/reader.cfg`，不触碰原厂 EEPROM） |
+| `lib/services/` | UTC 时钟与传感器解码（`telemetry`）、离线农历/传统节日（`lunar_calendar`，2020-2099 `PROGMEM`）、室外天气缓存与室内极值（`weather_cache`）、阅读时长统计（`reading_stats`）、自动翻页（`auto_turn`）、字库候选解析（`font_resolver`）、安全上传状态机（`book_upload`）、传书会话（`transfer_session`）与双副本 FNV-1a 配置存储（`ReaderConfig v4`，隔离存于 LittleFS `/config/reader.cfg`，不触碰原厂 EEPROM） |
 | `lib/ui/` | 按职责拆分的 `AppController`（主调度、`library_page`、`reader_navigation`、`settings_pages`）、防溢出固定深度路由栈 `NavigationRouter`、分模式休眠策略 `power_policy`、直角组件 `widgets`、中英双语 `i18n`、首页 24x24 与阅读菜单 20x20 [Lucide 图标](lib/ui/LUCIDE-LICENSE.txt) |
-| `test/` | `test_core`（25 项）、`test_reader`（14 项）、`test_telemetry`（9 项），共 48 项 PC 原生 Unity 单元测试 |
+| `test/` | `test_core`（25 项）、`test_hal`（4 项）、`test_reader`（14 项）、`test_telemetry`（9 项），共 52 项 PC 原生 Unity 单元测试 |
 
 ## 硬件自动识别与总线安全
 
@@ -85,10 +89,13 @@ RTC、软件时钟、SNTP 和 `POST /api/time` 的年月日时分秒都使用 UT
 ```bash
 cd firmware
 
-# 编译 ESP8266 统一固件（自动识别 GPIO3 / GPIO5 右键）
+# 编译主平台 ESP8266 统一固件（自动识别 GPIO3 / GPIO5 右键）
 pio run -e esp8266
 
-# 运行 47 项 PC 原生单元测试（需本地 g++ 在 PATH 中）
+# 编译验证 ESP32 / ESP32-C3 / ESP32-S3 移植基线（引脚显式未分配，尚未实机验证）
+pio run -e esp32 -e esp32c3 -e esp32s3
+
+# 运行 52 项 PC 原生单元测试（需本地 g++ 在 PATH 中）
 pio test -e native_test
 
 # 编译 PC 原生模拟器并运行自动化回归校验
@@ -96,4 +103,11 @@ pio run -e native_sim
 python ../tools/check_sim.py .pio/build/native_sim/program
 ```
 
-当前编译资源占用（`4M2M`，含内置 16 px 完整字库与 12 px UI 字库）：Flash `861,955 / 1,044,464 B`（82.5%），静态 RAM `64,780 / 81,920 B`（79.1%）。可通过 `INKSLIP_FONT` 指定生成字体，或设置 `INKSLIP_FULL_FONT=0` 编出仅含 12 px UI 字库的精简固件。
+当前编译资源占用（含内置 16 px 完整字库与 12 px UI 字库）：
+
+- **ESP8266（`4M2M`，已完成硬件验证）**：Flash `874,699 / 1,044,464 B`（83.7%），静态 RAM `60,212 / 81,920 B`（73.5%）。
+- **ESP32（`esp32_generic`，仅编译验证）**：Flash `1,373,601 / 1,507,328 B`（91.1%），静态 RAM `65,440 / 327,680 B`（20.0%）。
+- **ESP32-C3（`esp32c3_generic`，仅编译验证）**：Flash `1,364,556 / 1,507,328 B`（90.5%），静态 RAM `59,380 / 327,680 B`（18.1%）。
+- **ESP32-S3（`esp32s3_generic`，仅编译验证）**：Flash `1,333,829 / 1,507,328 B`（88.5%），静态 RAM `65,304 / 327,680 B`（19.9%）。
+
+可通过 `INKSLIP_FONT` 指定生成字体，或设置 `INKSLIP_FULL_FONT=0` 编出仅含 12 px UI 字库的精简固件。新板型与墨水屏移植细节见 [PORTING.md](PORTING.md)。

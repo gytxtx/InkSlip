@@ -1,15 +1,12 @@
 #include "web_service.h"
 
-#if defined(FIRMWARE_TARGET_ESP8266)
+#if INKSLIP_TARGET_EMBEDDED
 #include <Arduino.h>
-#include <ESP8266WebServer.h>
-#include <ESP8266WiFi.h>
-#include <Updater.h>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <cstdlib>
-#include <coredecls.h>
+#include <strings.h>
 #include "builtin_full_cjk_font.h"
 #include "builtin_ui_cjk_font.h"
 #include "font_format.h"
@@ -19,7 +16,12 @@
 namespace drivers {
 
 namespace {
-ESP8266WebServer g_server(80);
+platform::HttpServer g_server(80);
+volatile bool g_sntpNotified = false;
+
+void onPlatformSntpSync() {
+    g_sntpNotified = true;
+}
 
 void formatU64(uint64_t value, char* dst, size_t cap) {
     if (!dst || cap == 0) return;
@@ -123,7 +125,7 @@ template <size_t N>
 void makeRandomChars(char (&out)[N]) {
     constexpr char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     uint8_t bytes[N - 1];
-    ESP.random(bytes, sizeof(bytes));
+    platform::fillRandom(bytes, sizeof(bytes));
     for (size_t i = 0; i < N - 1; ++i) out[i] = alphabet[bytes[i] & 31u];
     out[N - 1] = '\0';
 }
@@ -131,7 +133,7 @@ void makeRandomChars(char (&out)[N]) {
 void makeHotspotKey(char (&out)[13]) {
     constexpr char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     uint8_t bytes[8];
-    ESP.random(bytes, sizeof(bytes));
+    platform::fillRandom(bytes, sizeof(bytes));
     for (size_t i = 0; i < sizeof(bytes); ++i) out[i] = alphabet[bytes[i] & 31u];
     out[8] = '\0';
 }
@@ -140,7 +142,7 @@ void makePin(char (&out)[7]) {
     for (size_t i = 0; i < 6; ++i) {
         uint8_t b = 255;
         while (b >= 250u) {
-            b = static_cast<uint8_t>(ESP.random() & 0xFFu);
+            b = static_cast<uint8_t>(platform::randomU32() & 0xFFu);
         }
         out[i] = static_cast<char>('0' + (b % 10u));
     }
@@ -216,15 +218,12 @@ bool WebTransferService::start(uint8_t batteryPct) {
     pendingAction_ = DeviceAction::kNone;
     pendingActionAtMs_ = 0;
 
-    WiFi.forceSleepWake();
-    delay(1);
-    WiFi.persistent(false);
+    platform::wifiWake();
 
-    session_.start(cfg_.wifiSsid[0] != 0, millis());
+    session_.start(cfg_.wifiSsid[0] != 0, platform::millisNow());
     if (connecting()) {
         std::strcpy(ipBuf_, "...");
-        WiFi.mode(WIFI_STA);
-        WiFi.begin(cfg_.wifiSsid, cfg_.wifiPass);
+        platform::wifiStartSta(cfg_.wifiSsid, cfg_.wifiPass);
         return true;
     }
     return startListener();
@@ -232,28 +231,21 @@ bool WebTransferService::start(uint8_t batteryPct) {
 
 bool WebTransferService::startListener() {
     if (!isApMode()) {
-        const IPAddress ip = WiFi.localIP();
-        std::snprintf(ipBuf_, sizeof(ipBuf_), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+        platform::wifiFormatLocalIp(ipBuf_, sizeof(ipBuf_));
         // A plausible system time may be left over from an earlier session.
         // Only an actual SNTP callback may trigger a write, in the main loop.
-        settimeofday_cb([this](bool fromSntp) {
-            if (fromSntp && session_.state() == State::Station) ntpReady_ = true;
-        });
+        g_sntpNotified = false;
         const char* primaryNtp = cfg_.ntpServer[0] ? cfg_.ntpServer : "ntp.aliyun.com";
-        configTime("UTC0", primaryNtp, "pool.ntp.org");
+        platform::sntpStartUtc(primaryNtp, "pool.ntp.org", onPlatformSntpSync);
     } else {
-        WiFi.disconnect(false);
-        WiFi.mode(WIFI_AP);
         makeHotspotKey(hotspot_);
-        if (!WiFi.softAP(app_info::kApSsid, hotspot_)) {
-            WiFi.mode(WIFI_OFF);
-            WiFi.forceSleepBegin();
+        if (!platform::wifiStartAp(app_info::kApSsid, hotspot_)) {
+            platform::wifiSleep();
             session_.stop();
             ipBuf_[0] = 0;
             return false;
         }
-        const IPAddress ip = WiFi.softAPIP();
-        std::snprintf(ipBuf_, sizeof(ipBuf_), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+        platform::wifiFormatApIp(ipBuf_, sizeof(ipBuf_));
     }
 
     makePin(pin_);
@@ -261,20 +253,23 @@ bool WebTransferService::startListener() {
     authFailures_ = 0;
     authLockUntilMs_ = 0;
     if (!routesRegistered_) {
-        g_server.collectHeaders("X-Reader", "X-Reader-Token", "If-None-Match");
+        static const char* kCollectedHeaders[] = {"X-Reader", "X-Reader-Token", "If-None-Match"};
+        platform::httpCollectHeaders(g_server, kCollectedHeaders, 3u);
         registerRoutes();
         routesRegistered_ = true;
     }
-    session_.activity(millis());
+    session_.activity(platform::millisNow());
     g_server.begin();
     Serial.printf("[WEB] Started (%s:%s) http://%s heap=%u\n",
                   isApMode() ? "AP" : "STA", ssid(), ipBuf_,
-                  static_cast<unsigned>(ESP.getFreeHeap()));
+                  static_cast<unsigned>(platform::freeHeapBytes()));
     return true;
 }
 
 void WebTransferService::stop() {
     if (!isRunning()) return;
+    platform::sntpClearCallback();
+    g_sntpNotified = false;
     g_server.stop();
     cancelUpload();
     cancelOta();
@@ -286,32 +281,32 @@ void WebTransferService::stop() {
     std::memset(hotspot_, 0, sizeof(hotspot_));
     authFailures_ = 0;
     authLockUntilMs_ = 0;
-    WiFi.softAPdisconnect(true);
-    WiFi.disconnect(true);
-    WiFi.mode(WIFI_OFF);
-    WiFi.forceSleepBegin();
-    delay(1);
+    platform::wifiDisconnectAll();
+    platform::wifiSleep();
     session_.stop();
     Serial.printf("[WEB] Stopped, Wi-Fi sleeping, heap=%u\n",
-                  static_cast<unsigned>(ESP.getFreeHeap()));
+                  static_cast<unsigned>(platform::freeHeapBytes()));
 }
 
 void WebTransferService::handleClient() {
     if (!isRunning()) return;
     if (connecting()) {
-        if (session_.poll(WiFi.status() == WL_CONNECTED, millis())) startListener();
+        if (session_.poll(platform::wifiIsConnected(), platform::millisNow())) startListener();
         return;
     }
     g_server.handleClient();
-    if (otaRebootAtMs_ != 0u && static_cast<int32_t>(millis() - otaRebootAtMs_) >= 0) {
+    if (otaRebootAtMs_ != 0u && static_cast<int32_t>(platform::millisNow() - otaRebootAtMs_) >= 0) {
         otaRebootAtMs_ = 0;
         Serial.println("[OTA] Rebooting into updated firmware...");
         g_server.stop();
         storage_.unmountSd();
-        WiFi.mode(WIFI_OFF);
-        delay(50);
-        ESP.restart();
-        return;
+        platform::wifiSleep();
+        platform::delayMs(50);
+        platform::restart();
+    }
+    if (g_sntpNotified && session_.state() == State::Station) {
+        g_sntpNotified = false;
+        ntpReady_ = true;
     }
     if (!isApMode() && ntpReady_ && !ntpSynced_) {
         ntpReady_ = false;
@@ -330,7 +325,7 @@ void WebTransferService::handleClient() {
 }
 
 bool WebTransferService::syncUtc(const telemetry::DateTime& utc) {
-    const uint32_t now = millis();
+    const uint32_t now = platform::millisNow();
     const bool verified = sensors_.writeRtc(utc);
     clock_.sync(utc, verified, now);
     Serial.printf("[UTC] %04u-%02u-%02u %02u:%02u:%02u rtc=%s\n",
@@ -341,7 +336,7 @@ bool WebTransferService::syncUtc(const telemetry::DateTime& utc) {
 
 WebTransferService::DeviceAction WebTransferService::consumeDeviceAction() {
     if (pendingAction_ == DeviceAction::kNone) return DeviceAction::kNone;
-    if (pendingActionAtMs_ != 0u && static_cast<int32_t>(millis() - pendingActionAtMs_) < 0) {
+    if (pendingActionAtMs_ != 0u && static_cast<int32_t>(platform::millisNow() - pendingActionAtMs_) < 0) {
         return DeviceAction::kNone;
     }
     const DeviceAction act = pendingAction_;
@@ -356,7 +351,7 @@ void WebTransferService::registerRoutes() {
             g_server.send(503, "text/plain", "service stopped");
             return;
         }
-        session_.activity(millis());
+        session_.activity(platform::millisNow());
         g_server.sendHeader("ETag", kWebUiEtag);
         g_server.sendHeader("Cache-Control", "private, no-cache");
         if (g_server.header("If-None-Match") == kWebUiEtag) {
@@ -379,7 +374,7 @@ void WebTransferService::registerRoutes() {
             return;
         }
         g_server.sendHeader("Cache-Control", "no-store");
-        const uint32_t now = millis();
+        const uint32_t now = platform::millisNow();
         if (authLockUntilMs_ != 0u && static_cast<int32_t>(authLockUntilMs_ - now) > 0) {
             const uint32_t remSec = (static_cast<uint32_t>(authLockUntilMs_ - now) + 999u) / 1000u;
             char body[48];
@@ -466,7 +461,8 @@ void WebTransferService::registerRoutes() {
 
         g_server.setContentLength(CONTENT_LENGTH_UNKNOWN);
         g_server.send(200, "application/json", "");
-        char chunk[400];
+        char chunk[448];
+        const auto sysInfo = platform::systemInfo();
         std::snprintf(
             chunk, sizeof(chunk),
             "{\"ip\":\"%s\",\"ap\":%s,\"bat\":%u,\"sd\":%s,\"sdDiag\":\"%s\","
@@ -479,9 +475,9 @@ void WebTransferService::registerRoutes() {
             storage_.isSdReady() ? "true" : "false",
             escSdDiag,
             fsTotalStr, fsUsedStr, sdTotalStr, sdUsedStr,
-            static_cast<unsigned>(ESP.getFreeHeap()),
-            static_cast<unsigned>(ESP.getMaxFreeBlockSize()),
-            static_cast<unsigned>(millis() / 1000u),
+            static_cast<unsigned>(sysInfo.freeHeapBytes),
+            static_cast<unsigned>(sysInfo.maxAllocBlockBytes),
+            static_cast<unsigned>(platform::millisNow() / 1000u),
             static_cast<unsigned>(scheduler_ ? scheduler_->totalFullRefreshes() : 0u),
             static_cast<unsigned>(scheduler_ ? scheduler_->totalPartialRefreshes() : 0u),
             static_cast<unsigned>(stats_ ? stats_->activeSeconds() / 60u : 0u));
@@ -532,15 +528,20 @@ void WebTransferService::registerRoutes() {
             escNtp);
         g_server.sendContent(chunk);
 
-        char escVer[32], escTime[24], escDate[36], escLunar[48];
+        char escVer[32], escChip[24], escBoard[40], escTime[24], escDate[36], escLunar[48];
         jsonEscapeTo(app_info::kVersion, escVer, sizeof(escVer));
+        jsonEscapeTo(sysInfo.chipName, escChip, sizeof(escChip));
+        jsonEscapeTo(sysInfo.boardName, escBoard, sizeof(escBoard));
         jsonEscapeTo(timeText_ ? timeText_ : "", escTime, sizeof(escTime));
         jsonEscapeTo(dateText_ ? dateText_ : "", escDate, sizeof(escDate));
         jsonEscapeTo(lunarText_ ? lunarText_ : "", escLunar, sizeof(escLunar));
         std::snprintf(
             chunk, sizeof(chunk),
-            "\"version\":\"%s\",\"timeText\":\"%s\",\"dateText\":\"%s\",\"lunarText\":\"%s\",",
-            escVer, escTime, escDate, escLunar);
+            "\"version\":\"%s\",\"chip\":\"%s\",\"board\":\"%s\",\"psramFree\":%u,"
+            "\"timeText\":\"%s\",\"dateText\":\"%s\",\"lunarText\":\"%s\",",
+            escVer, escChip, escBoard,
+            static_cast<unsigned>(sysInfo.psramFreeBytes),
+            escTime, escDate, escLunar);
         g_server.sendContent(chunk);
 
         // Active book summary
@@ -643,7 +644,7 @@ void WebTransferService::registerRoutes() {
         char itemBuf[384];
         reader::BookmarkStore bmk;
         for (uint16_t i = 0; i < cnt; ++i) {
-            ESP.wdtFeed();
+            platform::wdtFeed();
             hal::BookEntry e{};
             if (!library_.getEntry(i, e)) continue;
             const bool isAct = library_.isActiveBook(e.path, e.fromSd);
@@ -678,49 +679,53 @@ void WebTransferService::registerRoutes() {
         auto emitDeletedDir = [&](fs::FS& fs, const char* dirPath, bool acquireSd) {
             if (acquireSd) bus_.acquire(BusMode::kSpiSd);
             if (fs.exists(dirPath)) {
-                Dir dir = fs.openDir(dirPath);
-                uint8_t delCnt = 0;
-                while (dir.next() && delCnt < 24u) {
-                    ESP.wdtFeed();
-                    if (dir.isDirectory()) continue;
-                    const String fname = dir.fileName();
-                    if (!hasExtIgnoreCase(fname.c_str(), ".txt.del")) continue;
-                    char fullPath[96];
-                    if (std::strcmp(dirPath, "/") == 0) {
-                        if (fname.length() + 2 > sizeof(fullPath)) continue;
-                        std::snprintf(fullPath, sizeof(fullPath), "/%s", fname.c_str());
-                    } else {
-                        if (std::strlen(dirPath) + 1 + fname.length() + 1 > sizeof(fullPath)) continue;
-                        std::snprintf(fullPath, sizeof(fullPath), "%s/%s", dirPath, fname.c_str());
-                    }
-                    const uint32_t fsize = static_cast<uint32_t>(dir.fileSize());
+                platform::DirIterator dir;
+                if (dir.open(fs, dirPath)) {
+                    uint8_t delCnt = 0;
+                    char fname[72]{};
+                    bool isDir = false;
+                    uint32_t fsize = 0u;
+                    while (delCnt < 24u && dir.next(fname, sizeof(fname), isDir, fsize)) {
+                        platform::wdtFeed();
+                        if (isDir) continue;
+                        if (!hasExtIgnoreCase(fname, ".txt.del")) continue;
+                        const size_t fnameLen = std::strlen(fname);
+                        char fullPath[96];
+                        if (std::strcmp(dirPath, "/") == 0) {
+                            if (fnameLen + 2 > sizeof(fullPath)) continue;
+                            std::snprintf(fullPath, sizeof(fullPath), "/%s", fname);
+                        } else {
+                            if (std::strlen(dirPath) + 1 + fnameLen + 1 > sizeof(fullPath)) continue;
+                            std::snprintf(fullPath, sizeof(fullPath), "%s/%s", dirPath, fname);
+                        }
 
-                    char origPath[96];
-                    const size_t plen = std::strlen(fullPath);
-                    std::memcpy(origPath, fullPath, plen - 4);
-                    origPath[plen - 4] = '\0';
-                    uint32_t resumeOff = 0u;
-                    uint8_t bmkCnt = 0u;
-                    if (loadBookmarksForBook(storage_.isLittleFsReady(), acquireSd, origPath, fsize, bmk)) {
-                        resumeOff = bmk.hasResume() ? bmk.resumeOffset() : 0u;
-                        bmkCnt = bmk.count();
+                        char origPath[96];
+                        const size_t plen = std::strlen(fullPath);
+                        std::memcpy(origPath, fullPath, plen - 4);
+                        origPath[plen - 4] = '\0';
+                        uint32_t resumeOff = 0u;
+                        uint8_t bmkCnt = 0u;
+                        if (loadBookmarksForBook(storage_.isLittleFsReady(), acquireSd, origPath, fsize, bmk)) {
+                            resumeOff = bmk.hasResume() ? bmk.resumeOffset() : 0u;
+                            bmkCnt = bmk.count();
+                        }
+                        jsonEscapeTo(fname, escName, sizeof(escName));
+                        jsonEscapeTo(fullPath, escPath, sizeof(escPath));
+                        std::snprintf(itemBuf, sizeof(itemBuf),
+                                      "%s{\"name\":\"%s\",\"path\":\"%s\",\"size\":%u,\"sd\":%s,"
+                                      "\"active\":false,\"deleted\":true,\"resumeOffset\":%u,"
+                                      "\"progressPct\":%u,\"bookmarkCount\":%u}",
+                                      first ? "" : ",",
+                                      escName, escPath,
+                                      static_cast<unsigned>(fsize),
+                                      acquireSd ? "true" : "false",
+                                      static_cast<unsigned>(resumeOff),
+                                      static_cast<unsigned>(calcProgressPct(resumeOff, fsize)),
+                                      static_cast<unsigned>(bmkCnt));
+                        g_server.sendContent(itemBuf);
+                        first = false;
+                        ++delCnt;
                     }
-                    jsonEscapeTo(fname.c_str(), escName, sizeof(escName));
-                    jsonEscapeTo(fullPath, escPath, sizeof(escPath));
-                    std::snprintf(itemBuf, sizeof(itemBuf),
-                                  "%s{\"name\":\"%s\",\"path\":\"%s\",\"size\":%u,\"sd\":%s,"
-                                  "\"active\":false,\"deleted\":true,\"resumeOffset\":%u,"
-                                  "\"progressPct\":%u,\"bookmarkCount\":%u}",
-                                  first ? "" : ",",
-                                  escName, escPath,
-                                  static_cast<unsigned>(fsize),
-                                  acquireSd ? "true" : "false",
-                                  static_cast<unsigned>(resumeOff),
-                                  static_cast<unsigned>(calcProgressPct(resumeOff, fsize)),
-                                  static_cast<unsigned>(bmkCnt));
-                    g_server.sendContent(itemBuf);
-                    first = false;
-                    ++delCnt;
                 }
             }
             if (acquireSd) bus_.release();
@@ -730,8 +735,8 @@ void WebTransferService::registerRoutes() {
             emitDeletedDir(storage_.sdFs(), "/", true);
         }
         if (storage_.isLittleFsReady()) {
-            emitDeletedDir(LittleFS, "/books", false);
-            emitDeletedDir(LittleFS, "/", false);
+            emitDeletedDir(storage_.internalFs(), "/books", false);
+            emitDeletedDir(storage_.internalFs(), "/", false);
         }
 
         g_server.sendContent("]");
@@ -767,59 +772,64 @@ void WebTransferService::registerRoutes() {
         auto emitFontDir = [&](fs::FS& fs, bool acquireSd) {
             if (acquireSd) bus_.acquire(BusMode::kSpiSd);
             if (fs.exists("/fonts")) {
-                Dir dir = fs.openDir("/fonts");
-                while (dir.next()) {
-                    if (dir.isDirectory()) continue;
-                    const String name = dir.fileName();
-                    if (!hasExtIgnoreCase(name.c_str(), ".rfnt") ||
-                        name.length() + 7 >= sizeof(cfg_.activeFontPath)) continue;
-                    char full[48];
-                    std::snprintf(full, sizeof(full), "/fonts/%.*s",
-                                  static_cast<int>(sizeof(full) - 8), name.c_str());
-                    bool dup = false;
-                    for (uint8_t i = 0; i < seenCount; ++i) {
-                        if (std::strcmp(seenFonts[i], full) == 0) {
-                            dup = true;
-                            break;
-                        }
-                    }
-                    if (dup) continue;
-                    if (seenCount < 12) {
-                        std::snprintf(seenFonts[seenCount++], sizeof(seenFonts[0]), "%s", full);
-                    }
-                    uint8_t pxSize = 0;
-                    uint32_t gCount = 0;
-                    {
-                        File ff = fs.open(full, "r");
-                        if (ff) {
-                            gfx::RfntHeader hdr{};
-                            if (ff.read(reinterpret_cast<uint8_t*>(&hdr), sizeof(hdr)) == sizeof(hdr) &&
-                                std::memcmp(hdr.magic, "RFNT", 4) == 0 && hdr.version == 1u) {
-                                pxSize = hdr.pixelSize;
-                                gCount = hdr.glyphCount;
+                platform::DirIterator dir;
+                if (dir.open(fs, "/fonts")) {
+                    char name[64]{};
+                    bool isDir = false;
+                    uint32_t fsize = 0u;
+                    while (dir.next(name, sizeof(name), isDir, fsize)) {
+                        if (isDir) continue;
+                        const size_t nameLen = std::strlen(name);
+                        if (!hasExtIgnoreCase(name, ".rfnt") ||
+                            nameLen + 7 >= sizeof(cfg_.activeFontPath)) continue;
+                        char full[48];
+                        std::snprintf(full, sizeof(full), "/fonts/%.*s",
+                                      static_cast<int>(sizeof(full) - 8), name);
+                        bool dup = false;
+                        for (uint8_t i = 0; i < seenCount; ++i) {
+                            if (std::strcmp(seenFonts[i], full) == 0) {
+                                dup = true;
+                                break;
                             }
-                            ff.close();
                         }
+                        if (dup) continue;
+                        if (seenCount < 12) {
+                            std::snprintf(seenFonts[seenCount++], sizeof(seenFonts[0]), "%s", full);
+                        }
+                        uint8_t pxSize = 0;
+                        uint32_t gCount = 0;
+                        {
+                            File ff = fs.open(full, "r");
+                            if (ff) {
+                                gfx::RfntHeader hdr{};
+                                if (ff.read(reinterpret_cast<uint8_t*>(&hdr), sizeof(hdr)) == sizeof(hdr) &&
+                                    std::memcmp(hdr.magic, "RFNT", 4) == 0 && hdr.version == 1u) {
+                                    pxSize = hdr.pixelSize;
+                                    gCount = hdr.glyphCount;
+                                }
+                                ff.close();
+                            }
+                        }
+                        jsonEscapeTo(name, escName, sizeof(escName));
+                        jsonEscapeTo(full, escPath, sizeof(escPath));
+                        std::snprintf(itemBuf, sizeof(itemBuf),
+                                      "%s{\"name\":\"%s\",\"path\":\"%s\",\"size\":%u,\"sd\":%s,"
+                                      "\"pixelSize\":%u,\"glyphCount\":%u}",
+                                      first ? "" : ",",
+                                      escName, escPath,
+                                      static_cast<unsigned>(fsize),
+                                      acquireSd ? "true" : "false",
+                                      static_cast<unsigned>(pxSize),
+                                      static_cast<unsigned>(gCount));
+                        g_server.sendContent(itemBuf);
+                        first = false;
                     }
-                    jsonEscapeTo(name.c_str(), escName, sizeof(escName));
-                    jsonEscapeTo(full, escPath, sizeof(escPath));
-                    std::snprintf(itemBuf, sizeof(itemBuf),
-                                  "%s{\"name\":\"%s\",\"path\":\"%s\",\"size\":%u,\"sd\":%s,"
-                                  "\"pixelSize\":%u,\"glyphCount\":%u}",
-                                  first ? "" : ",",
-                                  escName, escPath,
-                                  static_cast<unsigned>(dir.fileSize()),
-                                  acquireSd ? "true" : "false",
-                                  static_cast<unsigned>(pxSize),
-                                  static_cast<unsigned>(gCount));
-                    g_server.sendContent(itemBuf);
-                    first = false;
                 }
             }
             if (acquireSd) bus_.release();
         };
         if (storage_.isSdReady()) emitFontDir(storage_.sdFs(), true);
-        if (storage_.isLittleFsReady()) emitFontDir(LittleFS, false);
+        if (storage_.isLittleFsReady()) emitFontDir(storage_.internalFs(), false);
         g_server.sendContent("]");
         g_server.sendContent("");
     });
@@ -852,7 +862,7 @@ void WebTransferService::registerRoutes() {
             exists = storage_.sdFs().exists(p.c_str());
             bus_.release();
         }
-        if (!exists && !(storage_.isLittleFsReady() && LittleFS.exists(p.c_str()))) {
+        if (!exists && !(storage_.isLittleFsReady() && storage_.internalFs().exists(p.c_str()))) {
             g_server.send(404, "text/plain", "font not found");
             return;
         }
@@ -1144,7 +1154,7 @@ void WebTransferService::registerRoutes() {
         jsonEscapeTo(dirPath, escDir, sizeof(escDir));
 
         if (isSd) bus_.acquire(BusMode::kSpiSd);
-        fs::FS& fs = isSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+        fs::FS& fs = isSd ? storage_.sdFs() : storage_.internalFs();
         if (std::strcmp(dirPath, "/") != 0 && !fs.exists(dirPath)) {
             if (isSd) bus_.release();
             g_server.send(404, "text/plain", "directory not found");
@@ -1159,47 +1169,52 @@ void WebTransferService::registerRoutes() {
                       isSd ? "true" : "false", escDir, totalStr, usedStr);
         g_server.sendContent(headBuf);
 
-        Dir dir = fs.openDir(dirPath);
+        platform::DirIterator dir;
         bool first = true;
         uint16_t emitted = 0;
+        char fname[72]{};
+        bool isDir = false;
+        uint32_t fsize = 0u;
         char fullPath[96];
         char escName[96];
         char escPath[144];
         char itemBuf[384];
-        while (dir.next() && emitted < 200u) {
-            ESP.wdtFeed();
-            const String fname = dir.fileName();
-            if (!fname.length() || fname[0] == '.' || fname == "System Volume Information" ||
-                fname == "FOUND.000") continue;
-            if (std::strcmp(dirPath, "/") == 0) {
-                if (fname == "config" || fname == "idx" || fname == "system" || fname == "SYSTEM") continue;
-                if (fname.length() + 2 > sizeof(fullPath)) continue;
-                std::snprintf(fullPath, sizeof(fullPath), "/%s", fname.c_str());
-            } else {
-                if (std::strlen(dirPath) + 1 + fname.length() + 1 > sizeof(fullPath)) continue;
-                std::snprintf(fullPath, sizeof(fullPath), "%s/%s", dirPath, fname.c_str());
+        if (dir.open(fs, dirPath)) {
+            while (emitted < 200u && dir.next(fname, sizeof(fname), isDir, fsize)) {
+                platform::wdtFeed();
+                const size_t fnameLen = std::strlen(fname);
+                if (fnameLen == 0u || fname[0] == '.' ||
+                    std::strcmp(fname, "System Volume Information") == 0 ||
+                    std::strcmp(fname, "FOUND.000") == 0) continue;
+                if (std::strcmp(dirPath, "/") == 0) {
+                    if (std::strcmp(fname, "config") == 0 || std::strcmp(fname, "idx") == 0 ||
+                        std::strcmp(fname, "system") == 0 || std::strcmp(fname, "SYSTEM") == 0) continue;
+                    if (fnameLen + 2 > sizeof(fullPath)) continue;
+                    std::snprintf(fullPath, sizeof(fullPath), "/%s", fname);
+                } else {
+                    if (std::strlen(dirPath) + 1 + fnameLen + 1 > sizeof(fullPath)) continue;
+                    std::snprintf(fullPath, sizeof(fullPath), "%s/%s", dirPath, fname);
+                }
+                const bool isFont = !isDir && hasExtIgnoreCase(fname, ".rfnt");
+                const bool isDeleted = !isDir && hasExtIgnoreCase(fname, ".txt.del");
+                const bool isActive = !isDir && (library_.isActiveBook(fullPath, isSd) ||
+                                                 (isFont && isActiveFontPath(fullPath)));
+                jsonEscapeTo(fname, escName, sizeof(escName));
+                jsonEscapeTo(fullPath, escPath, sizeof(escPath));
+                std::snprintf(itemBuf, sizeof(itemBuf),
+                              "%s{\"name\":\"%s\",\"path\":\"%s\",\"dir\":%s,\"size\":%u,"
+                              "\"active\":%s,\"font\":%s,\"deleted\":%s}",
+                              first ? "" : ",",
+                              escName, escPath,
+                              isDir ? "true" : "false",
+                              static_cast<unsigned>(fsize),
+                              isActive ? "true" : "false",
+                              isFont ? "true" : "false",
+                              isDeleted ? "true" : "false");
+                g_server.sendContent(itemBuf);
+                first = false;
+                ++emitted;
             }
-            const bool isDir = dir.isDirectory();
-            const uint32_t fsize = isDir ? 0u : static_cast<uint32_t>(dir.fileSize());
-            const bool isFont = !isDir && hasExtIgnoreCase(fname.c_str(), ".rfnt");
-            const bool isDeleted = !isDir && hasExtIgnoreCase(fname.c_str(), ".txt.del");
-            const bool isActive = !isDir && (library_.isActiveBook(fullPath, isSd) ||
-                                             (isFont && isActiveFontPath(fullPath)));
-            jsonEscapeTo(fname.c_str(), escName, sizeof(escName));
-            jsonEscapeTo(fullPath, escPath, sizeof(escPath));
-            std::snprintf(itemBuf, sizeof(itemBuf),
-                          "%s{\"name\":\"%s\",\"path\":\"%s\",\"dir\":%s,\"size\":%u,"
-                          "\"active\":%s,\"font\":%s,\"deleted\":%s}",
-                          first ? "" : ",",
-                          escName, escPath,
-                          isDir ? "true" : "false",
-                          static_cast<unsigned>(fsize),
-                          isActive ? "true" : "false",
-                          isFont ? "true" : "false",
-                          isDeleted ? "true" : "false");
-            g_server.sendContent(itemBuf);
-            first = false;
-            ++emitted;
         }
         if (isSd) bus_.release();
         g_server.sendContent("]}");
@@ -1228,7 +1243,7 @@ void WebTransferService::registerRoutes() {
             return;
         }
         if (isSd) bus_.acquire(BusMode::kSpiSd);
-        fs::FS& fs = isSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+        fs::FS& fs = isSd ? storage_.sdFs() : storage_.internalFs();
         File f = fs.open(p.c_str(), "r");
         const bool ok = static_cast<bool>(f) && !f.isDirectory();
         const size_t total = ok ? f.size() : 0u;
@@ -1252,7 +1267,7 @@ void WebTransferService::registerRoutes() {
         uint8_t buf[512];
         size_t sent = 0;
         while (sent < total && client.connected()) {
-            ESP.wdtFeed();
+            platform::wdtFeed();
             if (isSd) bus_.acquire(BusMode::kSpiSd);
             const size_t n = f.read(buf, sizeof(buf));
             if (isSd) bus_.release();
@@ -1261,15 +1276,15 @@ void WebTransferService::registerRoutes() {
             while (off < n && client.connected()) {
                 const size_t w = client.write(buf + off, n - off);
                 if (w == 0) {
-                    delay(1);
+                    platform::delayMs(1);
                     if (!client.connected()) break;
                 } else {
                     off += w;
                 }
             }
             sent += off;
-            session_.activity(millis());
-            yield();
+            session_.activity(platform::millisNow());
+            platform::yieldTask();
         }
         if (isSd) bus_.acquire(BusMode::kSpiSd);
         f.close();
@@ -1291,7 +1306,7 @@ void WebTransferService::registerRoutes() {
             return;
         }
         if (isSd) bus_.acquire(BusMode::kSpiSd);
-        fs::FS& fs = isSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+        fs::FS& fs = isSd ? storage_.sdFs() : storage_.internalFs();
         File f = fs.open(p.c_str(), "r");
         if (!f || f.isDirectory()) {
             if (f) f.close();
@@ -1338,7 +1353,7 @@ void WebTransferService::registerRoutes() {
             return;
         }
         if (isSd) bus_.acquire(BusMode::kSpiSd);
-        fs::FS& fs = isSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+        fs::FS& fs = isSd ? storage_.sdFs() : storage_.internalFs();
         int status = 200;
         if (fs.exists(p.c_str())) {
             status = 409;
@@ -1371,7 +1386,7 @@ void WebTransferService::registerRoutes() {
             return;
         }
         if (isSd) bus_.acquire(BusMode::kSpiSd);
-        fs::FS& fs = isSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+        fs::FS& fs = isSd ? storage_.sdFs() : storage_.internalFs();
         int status = 200;
         if (!fs.exists(from.c_str())) {
             status = 404;
@@ -1414,7 +1429,7 @@ void WebTransferService::registerRoutes() {
         }
 
         if (isSd) bus_.acquire(BusMode::kSpiSd);
-        fs::FS& fs = isSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+        fs::FS& fs = isSd ? storage_.sdFs() : storage_.internalFs();
         int status = 200;
         if (!fs.exists(p.c_str())) {
             status = 404;
@@ -1423,8 +1438,13 @@ void WebTransferService::registerRoutes() {
             const bool isDir = f && f.isDirectory();
             if (f) f.close();
             if (isDir) {
-                Dir d = fs.openDir(p.c_str());
-                if (d.next()) {
+                platform::DirIterator d;
+                char dummy[8]{};
+                bool dummyDir = false;
+                uint32_t dummySz = 0u;
+                const bool hasChild = d.open(fs, p.c_str()) && d.next(dummy, sizeof(dummy), dummyDir, dummySz);
+                d.close();
+                if (hasChild) {
                     status = 409;  // Non-empty directory
                 } else if (!fs.rmdir(p.c_str())) {
                     status = 500;
@@ -1460,8 +1480,7 @@ void WebTransferService::registerRoutes() {
     g_server.on("/api/wifi/scan", HTTP_GET, [this]() {
         if (!authorized()) return;
         if (isApMode()) {
-            WiFi.mode(WIFI_AP_STA);
-            delay(20);
+            platform::wifiPrepareApScan();
         }
         const int n = WiFi.scanNetworks(false, false);
         g_server.setContentLength(CONTENT_LENGTH_UNKNOWN);
@@ -1507,7 +1526,7 @@ void WebTransferService::registerRoutes() {
             for (int i = 0; i < count; ++i) {
                 const int idx = picked[i];
                 jsonEscapeTo(WiFi.SSID(idx).c_str(), escSsid, sizeof(escSsid));
-                const bool enc = (WiFi.encryptionType(idx) != ENC_TYPE_NONE);
+                const bool enc = platform::wifiScanNetworkEncrypted(idx);
                 std::snprintf(itemBuf, sizeof(itemBuf), "%s{\"ssid\":\"%s\",\"rssi\":%d,\"enc\":%s}",
                               i == 0 ? "" : ",", escSsid, static_cast<int>(WiFi.RSSI(idx)),
                               enc ? "true" : "false");
@@ -1542,7 +1561,7 @@ void WebTransferService::registerRoutes() {
         outSize = 0u;
         if ((isSd && !storage_.isSdReady()) || (!isSd && !storage_.isLittleFsReady())) return false;
         if (isSd) bus_.acquire(BusMode::kSpiSd);
-        fs::FS& fs = isSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+        fs::FS& fs = isSd ? storage_.sdFs() : storage_.internalFs();
         File f = fs.open(path, "r");
         const bool ok = static_cast<bool>(f) && !f.isDirectory();
         if (ok) outSize = static_cast<uint32_t>(f.size());
@@ -1721,7 +1740,7 @@ void WebTransferService::registerRoutes() {
             const size_t chunk = rem < 512u ? rem : 512u;
             const size_t w = client.write(ptr, chunk);
             if (w == 0) {
-                delay(1);
+                platform::delayMs(1);
                 if (!client.connected()) break;
             } else {
                 ptr += w;
@@ -1739,13 +1758,13 @@ void WebTransferService::registerRoutes() {
             pendingActionAtMs_ = 0u;
         } else if (act == "exit_transfer") {
             pendingAction_ = DeviceAction::kExitTransfer;
-            pendingActionAtMs_ = millis() + 350u;
+            pendingActionAtMs_ = platform::millisNow() + 350u;
         } else if (act == "sleep") {
             pendingAction_ = DeviceAction::kSleep;
-            pendingActionAtMs_ = millis() + 350u;
+            pendingActionAtMs_ = platform::millisNow() + 350u;
         } else if (act == "reboot") {
             pendingAction_ = DeviceAction::kReboot;
-            pendingActionAtMs_ = millis() + 350u;
+            pendingActionAtMs_ = platform::millisNow() + 350u;
         } else {
             g_server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid_action\"}");
             return;
@@ -1785,7 +1804,7 @@ bool WebTransferService::authorized(bool respond, bool cacheable) {
         if (respond) g_server.send(403, "text/plain", "missing request header");
         return false;
     }
-    session_.activity(millis());
+    session_.activity(platform::millisNow());
     if (respond && !cacheable) g_server.sendHeader("Cache-Control", "no-store");
     return true;
 }
@@ -1794,7 +1813,7 @@ void WebTransferService::cancelUpload() {
     if (uploadToSd_) bus_.acquire(BusMode::kSpiSd);
     if (uploadFile_) uploadFile_.close();
     if (upload_.pending()) {
-        auto& fs = uploadToSd_ ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+        auto& fs = uploadToSd_ ? storage_.sdFs() : storage_.internalFs();
         upload_.cancel(fs);
     }
     if (uploadToSd_) bus_.release();
@@ -1822,9 +1841,9 @@ void WebTransferService::handleUpload(bool fromFileManager) {
     } else if (!upload_.pending()) return;
     if (part.status == UPLOAD_FILE_ABORTED) { cancelUpload(); return; }
 
-    session_.activity(millis());
+    session_.activity(platform::millisNow());
     if (uploadToSd_) bus_.acquire(BusMode::kSpiSd);
-    auto& fs = uploadToSd_ ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+    auto& fs = uploadToSd_ ? storage_.sdFs() : storage_.internalFs();
     if (part.status == UPLOAD_FILE_START) {
         if (fromFileManager) {
             const String dirArg = g_server.hasArg("dir") && g_server.arg("dir").length()
@@ -1837,7 +1856,7 @@ void WebTransferService::handleUpload(bool fromFileManager) {
                 if (std::strcmp(dirPath, "/") != 0 && !fs.exists(dirPath)) {
                     uploadStatus_ = 404;
                 } else {
-                    uploadStatus_ = upload_.prepareInDir(fs, dirPath, part.filename.c_str(), ESP.random());
+                    uploadStatus_ = upload_.prepareInDir(fs, dirPath, part.filename.c_str(), platform::randomU32());
                 }
             }
         } else {
@@ -1847,7 +1866,7 @@ void WebTransferService::handleUpload(bool fromFileManager) {
             } else if (uploadToSd_) {
                 if (!fs.exists("/books")) fs.mkdir("/books");
             }
-            uploadStatus_ = upload_.prepare(fs, part.filename.c_str(), uploadToSd_, ESP.random());
+            uploadStatus_ = upload_.prepare(fs, part.filename.c_str(), uploadToSd_, platform::randomU32());
         }
         if (!uploadStatus_) {
             uploadFile_ = fs.open(upload_.temp(), "w");
@@ -1868,7 +1887,7 @@ void WebTransferService::handleUpload(bool fromFileManager) {
 
 void WebTransferService::cancelOta() {
     if (otaActive_) {
-        Update.end(false);
+        platform::otaEnd(false);
         otaActive_ = false;
     }
     otaSawHeader_ = false;
@@ -1890,8 +1909,8 @@ void WebTransferService::handleOtaUpload() {
             std::snprintf(otaError_, sizeof(otaError_), "expected .bin firmware");
             return;
         }
-        const uint32_t maxSpace = (ESP.getFreeSketchSpace() - 0x1000u) & 0xFFFFF000u;
-        if (maxSpace < 65536u || !Update.begin(maxSpace, U_FLASH)) {
+        const uint32_t maxSpace = platform::otaMaxFirmwareBytes();
+        if (maxSpace < 65536u || !platform::otaBegin(maxSpace)) {
             otaStatus_ = 507;
             std::snprintf(otaError_, sizeof(otaError_), "not enough flash space");
             return;
@@ -1901,18 +1920,18 @@ void WebTransferService::handleOtaUpload() {
         Serial.printf("[OTA] Begin %s (max=%u)\n", part.filename.c_str(), static_cast<unsigned>(maxSpace));
     } else if (part.status == UPLOAD_FILE_WRITE) {
         if (!otaActive_) return;
-        session_.activity(millis());
-        ESP.wdtFeed();
+        session_.activity(platform::millisNow());
+        platform::wdtFeed();
         if (!otaSawHeader_ && part.currentSize > 0) {
             otaSawHeader_ = true;
-            if (part.buf[0] != 0xE9u) {
+            if (!platform::otaValidateHeader(part.buf, part.currentSize)) {
                 cancelOta();
                 otaStatus_ = 400;
-                std::snprintf(otaError_, sizeof(otaError_), "invalid ESP8266 image magic");
+                std::snprintf(otaError_, sizeof(otaError_), "invalid firmware image magic");
                 return;
             }
         }
-        if (Update.write(part.buf, part.currentSize) != part.currentSize) {
+        if (platform::otaWrite(part.buf, part.currentSize) != part.currentSize) {
             cancelOta();
             otaStatus_ = 500;
             std::snprintf(otaError_, sizeof(otaError_), "flash write failed");
@@ -1921,20 +1940,20 @@ void WebTransferService::handleOtaUpload() {
         if (!otaActive_) return;
         otaActive_ = false;
         if (!otaSawHeader_ || part.totalSize < 65536u) {
-            Update.end(false);
+            platform::otaEnd(false);
             otaStatus_ = 400;
             std::snprintf(otaError_, sizeof(otaError_), "firmware file too small");
             return;
         }
-        if (Update.end(true)) {
+        if (platform::otaEnd(true)) {
             otaStatus_ = 200;
             otaError_[0] = '\0';
-            otaRebootAtMs_ = millis() + 800u;
+            otaRebootAtMs_ = platform::millisNow() + 800u;
             Serial.printf("[OTA] Verified %u bytes, reboot scheduled\n", static_cast<unsigned>(part.totalSize));
         } else {
             otaStatus_ = 500;
             std::snprintf(otaError_, sizeof(otaError_), "verify failed (%u)",
-                          static_cast<unsigned>(Update.getError()));
+                          static_cast<unsigned>(platform::otaErrorCode()));
         }
     } else if (part.status == UPLOAD_FILE_ABORTED) {
         cancelOta();

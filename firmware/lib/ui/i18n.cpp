@@ -4,13 +4,9 @@
 
 #include <cctype>
 #include <cstring>
+#include "progmem.h"
 
-#if defined(FIRMWARE_TARGET_ESP8266)
-#include <pgmspace.h>
-#define I18N_PROGMEM PROGMEM
-#else
-#define I18N_PROGMEM
-#endif
+#define I18N_PROGMEM INKSLIP_PROGMEM
 
 namespace ui {
 
@@ -57,18 +53,18 @@ bool startsWithPrimary(const char* locale, const char* primary) {
     return *locale == '\0' || *locale == '-' || *locale == '_';
 }
 
-#if defined(FIRMWARE_TARGET_ESP8266)
+#if INKSLIP_USE_PROGMEM
 constexpr size_t kTrSlotCount = 8u;
 constexpr size_t kTrSlotBytes = 96u;
 char g_trSlots[kTrSlotCount][kTrSlotBytes];
 uint8_t g_trSlotNext = 0u;
 
 const char* readProgmemStr(const char* const* ptrAddr) {
-    const char* pgmPtr = reinterpret_cast<const char*>(pgm_read_ptr(ptrAddr));
+    const char* pgmPtr = reinterpret_cast<const char*>(INKSLIP_PGM_READ_PTR(ptrAddr));
     if (!pgmPtr) return "";
     char* dst = g_trSlots[g_trSlotNext];
     g_trSlotNext = static_cast<uint8_t>((g_trSlotNext + 1u) % kTrSlotCount);
-    strncpy_P(dst, pgmPtr, kTrSlotBytes - 1u);
+    INKSLIP_PGM_STRNCPY(dst, pgmPtr, kTrSlotBytes - 1u);
     dst[kTrSlotBytes - 1u] = '\0';
     return dst;
 }
@@ -921,11 +917,7 @@ size_t readSampleBookBody(Lang lang, uint32_t offset, uint8_t* dst, size_t len) 
     if (!dst || offset >= total || len == 0u) return 0u;
     const size_t avail = total - offset;
     const size_t take = (len < avail) ? len : avail;
-#if defined(FIRMWARE_TARGET_ESP8266)
-    memcpy_P(dst, kSampleBodies[idx] + offset, take);
-#else
-    std::memcpy(dst, kSampleBodies[idx] + offset, take);
-#endif
+    INKSLIP_PGM_MEMCPY(dst, kSampleBodies[idx] + offset, take);
     return take;
 }
 

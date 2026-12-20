@@ -1,9 +1,11 @@
 #include "sensor_driver.h"
 
-#if defined(FIRMWARE_TARGET_ESP8266)
+#include "board_config.h"
+#include "platform/platform_hal.h"
+
+#if INKSLIP_TARGET_EMBEDDED
 #include <Arduino.h>
 #include <Wire.h>
-#include "board_config.h"
 
 namespace drivers {
 
@@ -59,27 +61,27 @@ bool programRtc(const telemetry::DateTime& utc) {
         const uint8_t control = frame[15] & 0xF8;
         if (!writeRegisters(15, &control, 1)) return false;
     }
-    delay(1);
+    platform::delayMs(1);
     return readRegisters(frame) && frame[7] == data[7] &&
            telemetry::matchesWrite(utc, telemetry::decodeRtc(frame, 0));
 }
 }  // namespace
 
 bool SensorDriver::tryReadBattery(float& volts, int16_t calMv) {
-    if (!bus_.trySensor(BusMode::kAdcBattery)) return false;
-    (void)analogRead(A0);
-    delay(5);
-    uint32_t sum = 0;
-    constexpr uint8_t kSamples = 20;
-    for (uint8_t i = 0; i < kSamples; ++i) {
-        sum += static_cast<uint32_t>(analogRead(A0));
+    if constexpr (!board::kHasBatteryAdc) {
+        (void)volts;
+        (void)calMv;
+        return false;
+    } else {
+        if (!bus_.trySensor(BusMode::kAdcBattery)) return false;
+        float raw = 0.0f;
+        const bool ok = platform::readBatteryAdcVolts(board::kPinBatteryAdc, board::kBatteryDividerScale, raw);
+        bus_.release();
+        if (!ok) return false;
+        const float adjusted = raw <= 0.1f ? raw : raw + static_cast<float>(calMv) * 0.001f;
+        volts = adjusted > 0.0f ? adjusted : 0.0f;
+        return true;
     }
-    bus_.release();
-    const float avg = static_cast<float>(sum) / static_cast<float>(kSamples);
-    const float raw = (avg / 1023.0f) * board::kBatteryDividerScale;
-    const float adjusted = raw <= 0.1f ? raw : raw + static_cast<float>(calMv) * 0.001f;
-    volts = adjusted > 0.0f ? adjusted : 0.0f;
-    return true;
 }
 
 uint8_t SensorDriver::voltageToPercent(float volts) {
@@ -98,72 +100,89 @@ uint8_t SensorDriver::voltageToPercent(float volts) {
 }
 
 RtcSample SensorDriver::readRtcReadOnly(uint8_t chipType) {
-    RtcSample sample{};
-    for (unsigned attempt = 0; attempt < 2; ++attempt) {
-        if (!bus_.trySensor(BusMode::kI2cRtc)) return {};
-        uint8_t frame[16]{};
-        if (attempt == 0 && readRegisters(frame)) {
-            sample = telemetry::decodeRtc(frame, 0);
-        } else if (attempt != 0) {
-            Wire.setClock(10000);
-            if (!receive(board::kI2cAddrRtc, frame)) {
-                bus_.release();
-                return {};
+    if constexpr (!board::kHasRtc || board::kRtcKind != hal::RtcKind::kBl8025t ||
+                  board::kPinI2cSda < 0 || board::kPinI2cScl < 0) {
+        (void)chipType;
+        return {};
+    } else {
+        RtcSample sample{};
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            if (!bus_.trySensor(BusMode::kI2cRtc)) return {};
+            uint8_t frame[16]{};
+            if (attempt == 0 && readRegisters(frame)) {
+                sample = telemetry::decodeRtc(frame, 0);
+            } else if (attempt != 0) {
+                platform::i2cSetClock(10000u);
+                if (!receive(board::kI2cAddrRtc, frame)) {
+                    bus_.release();
+                    return {};
+                }
+                // A7's unaddressed protocol. Respect the configured order, including
+                // its flags. Never reinterpret a lost-power calendar as an alarm.
+                const uint8_t first = chipType == 1 ? 8 : 0;
+                sample = telemetry::decodeRtc(frame, first);
+                if (!sample.time.valid()) {
+                    const auto alternative = telemetry::decodeRtc(frame, 8 - first);
+                    if (alternative.time.valid()) sample = alternative;
+                }
             }
-            // A7's unaddressed protocol. Respect the configured order, including
-            // its flags. Never reinterpret a lost-power calendar as an alarm.
-            const uint8_t first = chipType == 1 ? 8 : 0;
-            sample = telemetry::decodeRtc(frame, first);
-            if (!sample.time.valid()) {
-                const auto alternative = telemetry::decodeRtc(frame, 8 - first);
-                if (alternative.time.valid()) sample = alternative;
-            }
+            bus_.release();
+            if (sample.status != RtcStatus::Io && sample.status != RtcStatus::Invalid) break;
+            if (!attempt) platform::delayMs(10);
         }
-        bus_.release();
-        if (sample.status != RtcStatus::Io && sample.status != RtcStatus::Invalid) break;
-        if (!attempt) delay(10);
+        return sample;
     }
-    return sample;
 }
 
 bool SensorDriver::writeRtc(const telemetry::DateTime& utc) {
-    if (!utc.valid() || !bus_.trySensor(BusMode::kI2cRtc)) return false;
-    const bool ok = programRtc(utc);
-    bus_.release();
-    return ok;
+    if constexpr (!board::kHasRtc || board::kRtcKind != hal::RtcKind::kBl8025t ||
+                  board::kPinI2cSda < 0 || board::kPinI2cScl < 0) {
+        (void)utc;
+        return false;
+    } else {
+        if (!utc.valid() || !bus_.trySensor(BusMode::kI2cRtc)) return false;
+        const bool ok = programRtc(utc);
+        bus_.release();
+        return ok;
+    }
 }
 
 telemetry::IndoorEnv SensorDriver::readSht30() {
-    // A7: GPIO12 high, 2 ms, Wire.begin(13,14), 0x44, high precision,
-    // no clock stretching, 50 ms. Retry with a fresh power cycle and V14 command.
-    constexpr uint8_t addresses[] = {board::kI2cAddrSht30, 0x45};
-    constexpr uint16_t commands[] = {0x2400, 0x2C10};
-    for (uint16_t command : commands) {
-        if (!bus_.trySensor(BusMode::kI2cSht)) continue;
-        if (command == 0x2C10) Wire.setClock(10000);
-        for (uint8_t address : addresses) {
-            Wire.beginTransmission(address);
-            Wire.write(static_cast<uint8_t>(command >> 8));
-            Wire.write(static_cast<uint8_t>(command));
-            if (Wire.endTransmission(true) != 0) continue;
-            delay(50);
-            uint8_t data[6]{};
-            const bool complete = receive(address, data);
-            const auto env = complete ? telemetry::decodeSht(data) : telemetry::IndoorEnv{};
-            if (env.valid) {
-                bus_.release();
-                Serial.printf("[SHT] 0x%02X cmd=%04X %.1fC %.1f%%\n",
-                              address, command, env.tempC, env.humiPct);
-                return env;
+    if constexpr (!board::kHasSht30 || board::kEnvSensorKind != hal::EnvSensorKind::kSht3x ||
+                  board::kPinI2cSda < 0 || board::kPinI2cScl < 0) {
+        return {};
+    } else {
+        // A7: power rail high, 2 ms, I2C, 0x44, high precision,
+        // no clock stretching, 50 ms. Retry with a fresh power cycle and V14 command.
+        constexpr uint8_t addresses[] = {board::kI2cAddrSht30, board::kI2cAddrSht30Alt};
+        constexpr uint16_t commands[] = {0x2400, 0x2C10};
+        for (uint16_t command : commands) {
+            if (!bus_.trySensor(BusMode::kI2cSht)) continue;
+            if (command == 0x2C10) platform::i2cSetClock(10000u);
+            for (uint8_t address : addresses) {
+                Wire.beginTransmission(address);
+                Wire.write(static_cast<uint8_t>(command >> 8));
+                Wire.write(static_cast<uint8_t>(command));
+                if (Wire.endTransmission(true) != 0) continue;
+                platform::delayMs(50);
+                uint8_t data[6]{};
+                const bool complete = receive(address, data);
+                const auto env = complete ? telemetry::decodeSht(data) : telemetry::IndoorEnv{};
+                if (env.valid) {
+                    bus_.release();
+                    Serial.printf("[SHT] 0x%02X cmd=%04X %.1fC %.1f%%\n",
+                                  address, command, env.tempC, env.humiPct);
+                    return env;
+                }
+                Serial.printf("[SHT] 0x%02X %s\n", address, complete ? "CRC" : "short read");
             }
-            Serial.printf("[SHT] 0x%02X %s\n", address, complete ? "CRC" : "short read");
+            bus_.release();
+            platform::delayMs(2);
         }
-        bus_.release();
-        delay(2);
+        Serial.println("[SHT] no valid sample");
+        return {};
     }
-    Serial.println("[SHT] no valid sample");
-    return {};
 }
 
 }  // namespace drivers
-#endif
+#endif  // INKSLIP_TARGET_EMBEDDED

@@ -50,6 +50,26 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends fonts-wqy-zenhei
           pip install -U platformio pillow
-      - name: Build ESP8266 firmware
+      - name: Build ESP8266 firmware (primary hardware-verified target)
         working-directory: firmware
         run: pio run -e esp8266
+
+  esp32-family-build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [ esp32, esp32c3, esp32s3 ]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install CJK bitmap font and PlatformIO
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-wqy-zenhei
+          pip install -U platformio pillow
+      - name: Build ${{ matrix.env }} firmware (compile-verification baseline)
+        working-directory: firmware
+        run: pio run -e ${{ matrix.env }}

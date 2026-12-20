@@ -4,7 +4,7 @@
 // Raw HTML: 154027 bytes | Gzip: 44453 bytes (28.9%)
 #pragma once
 
-#if defined(FIRMWARE_TARGET_ESP8266)
+#if !defined(FIRMWARE_TARGET_NATIVE)
 #include <cstddef>
 #include <cstdint>
 #include <pgmspace.h>

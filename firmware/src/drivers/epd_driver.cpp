@@ -1,10 +1,14 @@
 #include "epd_driver.h"
 
-#if defined(FIRMWARE_TARGET_ESP8266)
+#include "board_config.h"
+#include "platform/platform_hal.h"
+
+#if INKSLIP_TARGET_EMBEDDED
+
+#if defined(INKSLIP_PANEL_GDEM029A01)
 #include <Arduino.h>
 #include <SPI.h>
 #include <epd/GxEPD2_290.h>
-#include "board_config.h"
 
 namespace drivers {
 
@@ -183,4 +187,30 @@ void EpdDriver::hibernate() {
 }
 
 }  // namespace drivers
-#endif
+
+#else  // No display panel configured for this board profile (e.g. generic SoC bring-up)
+
+namespace drivers {
+
+EpdDriver::EpdDriver(BusManager& bus) : bus_(bus) {}
+
+void EpdDriver::init() {
+    initialized_ = false;
+}
+
+void EpdDriver::writeRotatedStrip(const uint8_t* /*fb*/, uint16_t /*fbW*/, uint16_t /*fbH*/,
+                                  int16_t /*physX*/, int16_t /*physY*/, int16_t /*physW*/, int16_t /*physH*/) {}
+
+void EpdDriver::flush(const uint8_t* /*framebuffer*/, uint16_t /*width*/, uint16_t /*height*/,
+                      hal::RefreshMode /*mode*/, const hal::Rect& /*dirty*/) {}
+
+void EpdDriver::powerOff() {}
+
+void EpdDriver::hibernate() {
+    initialized_ = false;
+}
+
+}  // namespace drivers
+
+#endif  // INKSLIP_PANEL_GDEM029A01
+#endif  // INKSLIP_TARGET_EMBEDDED

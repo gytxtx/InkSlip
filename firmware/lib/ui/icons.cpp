@@ -1,11 +1,7 @@
 #include "icons.h"
+#include "progmem.h"
 
-#if defined(FIRMWARE_TARGET_ESP8266)
-#include <pgmspace.h>
-#define INKSLIP_ICON_PROGMEM PROGMEM
-#else
-#define INKSLIP_ICON_PROGMEM
-#endif
+#define INKSLIP_ICON_PROGMEM INKSLIP_PROGMEM
 
 namespace ui {
 namespace icons {

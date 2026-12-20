@@ -2,26 +2,18 @@
 
 #include <cstdint>
 #include "bus_manager.h"
+#include "platform/platform_hal.h"
+#include "platform_types.h"
 #include "stream_if.h"
-
-#if defined(FIRMWARE_TARGET_ESP8266)
-#include <FS.h>
-#include <LittleFS.h>
-#include <SDFS.h>
-#endif
 
 namespace drivers {
 
-#if defined(FIRMWARE_TARGET_ESP8266)
+#if INKSLIP_TARGET_EMBEDDED
 
-// Safe LittleFS / SDFS mount manager (never auto-formats user data).
+// Safe LittleFS / SD mount manager (never auto-formats user data).
 class StorageManager {
 public:
-    struct SpaceInfo {
-        bool ready = false;
-        uint64_t totalBytes = 0;
-        uint64_t usedBytes = 0;
-    };
+    using SpaceInfo = hal::StorageSpace;
 
     explicit StorageManager(BusManager& bus);
 
@@ -32,6 +24,7 @@ public:
     bool isLittleFsReady() const { return lfsReady_; }
     bool isSdReady() const { return sdReady_; }
     const char* sdDiagText() const { return sdDiag_; }
+    fs::FS& internalFs();
     fs::FS& sdFs();
     SpaceInfo littleFsSpace() const;
     SpaceInfo sdSpace();
@@ -43,7 +36,7 @@ private:
     char sdDiag_[28] = "None";
 };
 
-// IReadStream adapter over Arduino FS File (works for both LittleFS and SDFS).
+// IReadStream adapter over Arduino FS File (works for both LittleFS and SD).
 class FsReadStream : public hal::IReadStream {
 public:
     bool open(fs::FS& filesystem, const char* path, BusManager* bus = nullptr, bool isSd = false);
@@ -79,6 +72,6 @@ private:
     char path_[48] = {0};
 };
 
-#endif  // FIRMWARE_TARGET_ESP8266
+#endif  // INKSLIP_TARGET_EMBEDDED
 
 }  // namespace drivers

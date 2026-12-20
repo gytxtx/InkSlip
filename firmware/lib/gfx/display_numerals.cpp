@@ -1,15 +1,10 @@
 #include "display_numerals.h"
 
 #include <cstring>
+#include "progmem.h"
 #include "utf8.h"
-#if defined(FIRMWARE_TARGET_ESP8266)
-#include <pgmspace.h>
-#define DISP_NUM_PROGMEM PROGMEM
-#define DISP_NUM_MEMCPY(dst, src, n) memcpy_P((dst), (src), (n))
-#else
-#define DISP_NUM_PROGMEM
-#define DISP_NUM_MEMCPY(dst, src, n) std::memcpy((dst), (src), (n))
-#endif
+#define DISP_NUM_PROGMEM INKSLIP_PROGMEM
+#define DISP_NUM_MEMCPY(dst, src, n) INKSLIP_PGM_MEMCPY((dst), (src), (n))
 
 namespace gfx {
 
