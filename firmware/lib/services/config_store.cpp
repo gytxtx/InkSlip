@@ -188,8 +188,7 @@ ConfigField ConfigField::at(size_t index) {
 
 size_t ConfigField::find(const char* id) {
     for (size_t i = 0; i < kFieldCount; ++i) {
-        const char* fieldId = reinterpret_cast<const char*>(INKSLIP_PGM_READ_PTR(&kFields[i].id));
-        if (std::strcmp(fieldId, id) == 0) return i;
+        if (INKSLIP_PGM_STRCMP(id, kFields[i].id) == 0) return i;
     }
     return kFieldCount;
 }

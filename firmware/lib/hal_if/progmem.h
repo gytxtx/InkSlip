@@ -19,13 +19,21 @@
 #define INKSLIP_PGM_READ_PTR(ptr) pgm_read_ptr((ptr))
 #define INKSLIP_PGM_MEMCPY(dst, src, n) memcpy_P((dst), (src), (n))
 #define INKSLIP_PGM_STRNCPY(dst, src, n) strncpy_P((dst), (src), (n))
+#define INKSLIP_PGM_STRCMP(ramStr, pgmStr) strcmp_P((ramStr), (pgmStr))
 #else
 #define INKSLIP_USE_PROGMEM 0
 #define INKSLIP_PROGMEM
 #define INKSLIP_PGM_READ_U8(ptr) static_cast<uint8_t>(*(ptr))
 #define INKSLIP_PGM_READ_U16(ptr) static_cast<uint16_t>(*(ptr))
 #define INKSLIP_PGM_READ_U32(ptr) static_cast<uint32_t>(*(ptr))
-#define INKSLIP_PGM_READ_PTR(ptr) (*(ptr))
+namespace hal::detail {
+template <typename T>
+inline T* pgmReadPtrChecked(T* const* ptr) {
+    return *ptr;
+}
+}  // namespace hal::detail
+#define INKSLIP_PGM_READ_PTR(ptr) (::hal::detail::pgmReadPtrChecked((ptr)))
 #define INKSLIP_PGM_MEMCPY(dst, src, n) std::memcpy((dst), (src), (n))
 #define INKSLIP_PGM_STRNCPY(dst, src, n) std::strncpy((dst), (src), (n))
+#define INKSLIP_PGM_STRCMP(ramStr, pgmStr) std::strcmp((ramStr), (pgmStr))
 #endif

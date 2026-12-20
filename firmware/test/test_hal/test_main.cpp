@@ -41,6 +41,8 @@ void test_progmem_unified_helpers() {
     char strBuf[16]{};
     INKSLIP_PGM_STRNCPY(strBuf, p, sizeof(strBuf) - 1u);
     TEST_ASSERT_EQUAL_STRING("InkSlip-HAL", strBuf);
+    TEST_ASSERT_EQUAL_INT(0, INKSLIP_PGM_STRCMP("InkSlip-HAL", kMsg));
+    TEST_ASSERT_NOT_EQUAL(0, INKSLIP_PGM_STRCMP("Other", kMsg));
 }
 
 void test_platform_types_and_native_board_contract() {
