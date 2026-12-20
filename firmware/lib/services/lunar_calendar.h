@@ -15,11 +15,30 @@ struct LunarDate {
     bool valid = false;
 };
 
+enum class LunarFestivalId : uint8_t {
+    kNone = 0,
+    kEve = 1,
+    kSpring = 2,
+    kLantern = 3,
+    kDragonBoat = 4,
+    kQixi = 5,
+    kMidAutumn = 6,
+    kDoubleNinth = 7,
+};
+
 // Offline Gregorian-to-Chinese-Lunar conversion for 2020-01-01..2099-12-31.
 // Uses a 324-byte table stored in Flash (PROGMEM on ESP8266, 0 bytes DRAM).
 LunarDate gregorianToLunar(const telemetry::DateTime& localDate);
 
-// Format lunar date or traditional festival (e.g. "冬月十一", "闰二月初五", "中秋节", "L11-11").
+// Identify major traditional lunar festival (kNone if regular day).
+LunarFestivalId lunarFestivalOf(const LunarDate& lunar);
+
+// Format lunar date using caller-supplied localized labels (from unified i18n catalog).
+void formatLunarWith(const LunarDate& lunar, char* out, size_t cap,
+                     const char* leapPrefix, const char* festivalName,
+                     const char* monthName, const char* dayName);
+
+// Legacy convenience formatter (used by standalone service tests).
 void formatLunar(const LunarDate& lunar, char* out, size_t cap, bool english = false);
 
 }  // namespace services

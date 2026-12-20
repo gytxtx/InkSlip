@@ -22,6 +22,7 @@
 #include "navigation_router.h"
 #include "qr_code.h"
 #include "refresh_scheduler.h"
+#include "weather_cache.h"
 #include "widgets.h"
 #include "utf8.h"
 
@@ -418,15 +419,37 @@ void test_config_store_roundtrip_and_corruption_fallback() {
     TEST_ASSERT_EQUAL_STRING("", fallback.ntpServer);
     std::strcpy(fallback.ntpServer, "time.apple.com");
     TEST_ASSERT_TRUE(services::ConfigStore::save(store, fallback));
-    services::ReaderConfig loadedV3{};
-    TEST_ASSERT_TRUE(services::ConfigStore::load(store, loadedV3));
-    TEST_ASSERT_EQUAL_STRING("time.apple.com", loadedV3.ntpServer);
-    std::strcpy(loadedV3.ntpServer, "bad host");
-    TEST_ASSERT_FALSE(services::ConfigStore::save(store, loadedV3));
+    services::ReaderConfig loadedV4{};
+    TEST_ASSERT_TRUE(services::ConfigStore::load(store, loadedV4));
+    TEST_ASSERT_EQUAL_STRING("time.apple.com", loadedV4.ntpServer);
+    TEST_ASSERT_EQUAL_STRING("zh-CN", loadedV4.localeCode());
+    std::strcpy(loadedV4.ntpServer, "bad host");
+    TEST_ASSERT_FALSE(services::ConfigStore::save(store, loadedV4));
 
-    // Verify bitfield helpers & resetDefaults preserving Wi-Fi/book progress
+    // Verify v3 -> v4 binary migration preserves legacy language flag into locale[8]
+    {
+        services::ReaderConfig v3{};
+        v3.version = 3;
+        v3.flags = static_cast<uint8_t>(v3.flags | services::ReaderConfig::kLangMask);
+        std::strcpy(v3.ntpServer, "pool.ntp.org");
+        constexpr size_t v3Prefix = offsetof(services::ReaderConfig, locale);
+        uint8_t rawV3[v3Prefix + 4]{};
+        std::memcpy(rawV3, &v3, v3Prefix);
+        const uint32_t csum = hal::checksum32(rawV3, v3Prefix);
+        std::memcpy(rawV3 + v3Prefix, &csum, sizeof(csum));
+        store.replace(rawV3, sizeof(rawV3));
+
+        services::ReaderConfig migrated{};
+        TEST_ASSERT_TRUE(services::ConfigStore::load(store, migrated));
+        TEST_ASSERT_EQUAL_UINT16(services::ReaderConfig::kCurrentVersion, migrated.version);
+        TEST_ASSERT_EQUAL_STRING("en", migrated.localeCode());
+        TEST_ASSERT_EQUAL_UINT8(1, migrated.language());
+        TEST_ASSERT_EQUAL_STRING("pool.ntp.org", migrated.ntpServer);
+    }
+
+    // Verify bitfield helpers & resetDefaults preserving language/Wi-Fi/book progress
     loaded.setLayoutPreset(2);
-    loaded.setLanguage(1);
+    loaded.setLocale("en");
     loaded.setHideStatusBar(true);
     loaded.setKinsokuEnabled(false);
     loaded.setKeepAsciiWords(false);
@@ -435,6 +458,7 @@ void test_config_store_roundtrip_and_corruption_fallback() {
     loaded.rtcChipType = 1;
     TEST_ASSERT_EQUAL_UINT8(2, loaded.layoutPreset());
     TEST_ASSERT_EQUAL_UINT8(1, loaded.language());
+    TEST_ASSERT_EQUAL_STRING("en", loaded.localeCode());
     TEST_ASSERT_TRUE(loaded.hideStatusBar());
     TEST_ASSERT_FALSE(loaded.kinsokuEnabled());
     TEST_ASSERT_FALSE(loaded.keepAsciiWords());
@@ -444,7 +468,8 @@ void test_config_store_roundtrip_and_corruption_fallback() {
     TEST_ASSERT_EQUAL_UINT16(10, loaded.fullCleanEveryPages);
     TEST_ASSERT_EQUAL_UINT16(10, loaded.autoSleepMinutes);
     TEST_ASSERT_EQUAL_UINT8(0, loaded.layoutPreset());
-    TEST_ASSERT_EQUAL_UINT8(0, loaded.language());
+    TEST_ASSERT_EQUAL_UINT8(1, loaded.language());
+    TEST_ASSERT_EQUAL_STRING("en", loaded.localeCode());
     TEST_ASSERT_FALSE(loaded.hideStatusBar());
     TEST_ASSERT_TRUE(loaded.kinsokuEnabled());
     TEST_ASSERT_TRUE(loaded.keepAsciiWords());
@@ -453,6 +478,12 @@ void test_config_store_roundtrip_and_corruption_fallback() {
     TEST_ASSERT_EQUAL_UINT32(123456u, loaded.lastBookOffset);
     TEST_ASSERT_EQUAL_STRING("", loaded.activeFontPath);
     TEST_ASSERT_EQUAL_STRING("HomeWiFi", loaded.wifiSsid);
+
+    // Full factory reset (keepNetworkAndBook = false) resets locale back to default zh-CN
+    services::ReaderConfig fullReset = loaded;
+    services::ConfigStore::resetDefaults(fullReset, false);
+    TEST_ASSERT_EQUAL_STRING("zh-CN", fullReset.localeCode());
+    TEST_ASSERT_EQUAL_UINT8(0, fullReset.language());
 
     // Verify lastBookFromSd media distinction (SD vs LittleFS) & 96-byte path support
     const char* longPath = "/books/subfolder_long_name_for_utf8_test/volume_01_chapter_all.txt";
@@ -597,10 +628,11 @@ void test_app_controller_settings_edit_and_reset() {
     app.handleEvent(input::InputEvent::kRightShort);
     app.handleEvent(input::InputEvent::kRightLong);
 
-    // 0: Language (0=zh-CN -> 1=en)
+    // 0: Language (zh-CN -> en)
     const auto rLang = app.handleEvent(input::InputEvent::kRightLong);
     TEST_ASSERT_TRUE(rLang.refreshMode != hal::RefreshMode::kNone);
     TEST_ASSERT_EQUAL_UINT8(1, cfg.language());
+    TEST_ASSERT_EQUAL_STRING("en", cfg.localeCode());
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
 
     // 1: Device Info -> full-screen divider view and dismiss
@@ -626,7 +658,8 @@ void test_app_controller_settings_edit_and_reset() {
     TEST_ASSERT_FALSE(cfg.readerPortrait());
     TEST_ASSERT_EQUAL_UINT8(16, cfg.fontPixelSize);
     TEST_ASSERT_EQUAL_UINT8(0, cfg.layoutPreset());
-    TEST_ASSERT_EQUAL_UINT8(0, cfg.language());
+    TEST_ASSERT_EQUAL_UINT8(1, cfg.language());
+    TEST_ASSERT_EQUAL_STRING("en", cfg.localeCode());
     TEST_ASSERT_EQUAL_UINT8(0, cfg.rtcChipType);
     TEST_ASSERT_EQUAL_UINT8(0, cfg.rightKeyPin);
     TEST_ASSERT_EQUAL_INT16(0, cfg.utcOffsetMinutes);
@@ -824,21 +857,14 @@ void test_library_open_persists_index_bookmarks_and_last_book() {
 void test_i18n_strings_and_embedded_ui_cjk_font() {
     gfx::BuiltinUiCjkFont cjkFont(12, 14);
     uint8_t scratch[gfx::FontRenderer::kScratchSize]{};
-    const uint16_t count = static_cast<uint16_t>(ui::StrId::kCount);
-    for (uint16_t i = 0; i < count; ++i) {
-        const auto id = static_cast<ui::StrId>(i);
-        const char* zh = ui::tr(ui::Lang::kZhCn, id);
-        const char* en = ui::tr(ui::Lang::kEn, id);
-        TEST_ASSERT_NOT_NULL(zh);
-        TEST_ASSERT_NOT_NULL(en);
-        TEST_ASSERT_TRUE(zh[0] != '\0');
-        TEST_ASSERT_TRUE(en[0] != '\0');
 
-        // Verify every non-ASCII codepoint in zh UI string exists in BuiltinUiCjkFont when generated
-        const size_t len = std::strlen(zh);
+    auto assertUiGlyphsCovered = [&](const char* str) {
+        TEST_ASSERT_NOT_NULL(str);
+        TEST_ASSERT_TRUE(str[0] != '\0');
+        const size_t len = std::strlen(str);
         size_t pos = 0;
         while (pos < len) {
-            const auto dec = gfx::decodeUtf8(zh + pos, len - pos);
+            const auto dec = gfx::decodeUtf8(str + pos, len - pos);
             TEST_ASSERT_TRUE(dec.valid);
             if (dec.codepoint >= 0x80u && gfx::BuiltinUiCjkFont::isAvailable()) {
                 gfx::GlyphMetrics m{};
@@ -846,7 +872,61 @@ void test_i18n_strings_and_embedded_ui_cjk_font() {
             }
             pos += dec.bytesConsumed;
         }
+    };
+
+    // Locale resolution and metadata
+    ui::Lang matched = ui::Lang::kZhCn;
+    TEST_ASSERT_TRUE(ui::isSupportedLocale("zh-CN", &matched));
+    TEST_ASSERT_TRUE(matched == ui::Lang::kZhCn);
+    TEST_ASSERT_TRUE(ui::isSupportedLocale("en-US", &matched));
+    TEST_ASSERT_TRUE(matched == ui::Lang::kEn);
+    TEST_ASSERT_FALSE(ui::isSupportedLocale("xx-ZZ", &matched));
+    TEST_ASSERT_TRUE(ui::localeShowLunar(ui::Lang::kZhCn));
+    TEST_ASSERT_FALSE(ui::localeShowLunar(ui::Lang::kEn));
+    TEST_ASSERT_EQUAL_STRING("zh-CN", ui::localeCode(ui::Lang::kZhCn));
+    TEST_ASSERT_EQUAL_STRING("en", ui::localeCode(ui::Lang::kEn));
+    assertUiGlyphsCovered(ui::localeNativeName(ui::Lang::kZhCn));
+    TEST_ASSERT_EQUAL_STRING("English", ui::localeNativeName(ui::Lang::kEn));
+
+    const uint16_t count = static_cast<uint16_t>(ui::StrId::kCount);
+    for (uint16_t i = 0; i < count; ++i) {
+        const auto id = static_cast<ui::StrId>(i);
+        const char* zh = ui::tr(ui::Lang::kZhCn, id);
+        const char* en = ui::tr(ui::Lang::kEn, id);
+        assertUiGlyphsCovered(zh);
+        TEST_ASSERT_NOT_NULL(en);
+        TEST_ASSERT_TRUE(en[0] != '\0');
     }
+
+    // Weekdays, weather conditions/day slots, lunar labels, duration, and sample book
+    for (uint8_t d = 0; d < 7; ++d) {
+        assertUiGlyphsCovered(ui::weekdayName(ui::Lang::kZhCn, d));
+        TEST_ASSERT_TRUE(ui::weekdayName(ui::Lang::kEn, d)[0] != '\0');
+    }
+    for (uint8_t c = 1; c < static_cast<uint8_t>(services::WeatherCondCode::kCount); ++c) {
+        assertUiGlyphsCovered(ui::weatherConditionName(ui::Lang::kZhCn, c));
+        TEST_ASSERT_TRUE(ui::weatherConditionName(ui::Lang::kEn, c)[0] != '\0');
+        TEST_ASSERT_NOT_NULL(ui::weatherIcon16ByCode(c));
+        TEST_ASSERT_NOT_NULL(ui::weatherIcon24ByCode(c));
+    }
+    for (uint8_t s = 1; s < static_cast<uint8_t>(services::WeatherDaySlot::kCount); ++s) {
+        assertUiGlyphsCovered(ui::weatherDaySlotName(ui::Lang::kZhCn, s));
+        TEST_ASSERT_TRUE(ui::weatherDaySlotName(ui::Lang::kEn, s)[0] != '\0');
+    }
+    assertUiGlyphsCovered(ui::sampleBookTitle(ui::Lang::kZhCn));
+    TEST_ASSERT_EQUAL_STRING("Guide", ui::sampleBookTitle(ui::Lang::kEn));
+    for (uint8_t i = 0; i < 5; ++i) {
+        assertUiGlyphsCovered(ui::sampleFallbackLine(ui::Lang::kZhCn, i));
+        TEST_ASSERT_TRUE(ui::sampleFallbackLine(ui::Lang::kEn, i)[0] != '\0');
+    }
+    size_t zhBodyLen = 0, enBodyLen = 0;
+    (void)ui::sampleBookBodyRaw(ui::Lang::kZhCn, &zhBodyLen);
+    (void)ui::sampleBookBodyRaw(ui::Lang::kEn, &enBodyLen);
+    TEST_ASSERT_TRUE(zhBodyLen > 100u);
+    TEST_ASSERT_TRUE(enBodyLen > 100u);
+    uint8_t head[16]{};
+    TEST_ASSERT_EQUAL_UINT32(16u, static_cast<uint32_t>(ui::readSampleBookBody(ui::Lang::kEn, 0, head, 16)));
+    TEST_ASSERT_EQUAL_INT(0, std::memcmp(head, "InkSlip - 2.9-in", 16));
 }
 
 void test_builtin_full_cjk_font_and_multilevel_fallback() {

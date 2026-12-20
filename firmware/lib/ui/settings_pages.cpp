@@ -323,9 +323,7 @@ void AppController::renderReaderLayoutRowAt(uint16_t visibleRow, uint16_t itemIn
 void AppController::formatSettingValue(uint16_t itemIndex, char* out, size_t outCap) const {
     switch (itemIndex) {
         case kSetLanguage:
-            std::snprintf(out, outCap, "%s",
-                          (currentLang() == Lang::kEn) ? text(StrId::kValLangEn)
-                                                       : text(StrId::kValLangZh));
+            std::snprintf(out, outCap, "%s", localeNativeName(currentLang()));
             break;
         case kSetOrientation:
             std::snprintf(out, outCap, "%s",
@@ -454,11 +452,13 @@ void AppController::formatSettingsGroupSummary(uint8_t group, char* out, size_t 
 RenderResult AppController::activateSettingItem(uint16_t itemIndex) {
     bool modified = false;
     switch (itemIndex) {
-        case kSetLanguage:
-            config_->setLanguage((config_->language() == 0) ? 1u : 0u);
+        case kSetLanguage: {
+            const Lang next = nextLang(currentLang());
+            config_->setLocale(localeCode(next));
             configChanged_ = true;
             renderSettingsFull();
             return commit(display_sched::RefreshHint::kRegionPartial);
+        }
         case kSetOrientation:
             config_->setReaderPortrait(!config_->readerPortrait());
             readerLayoutDirty_ = true;
@@ -702,17 +702,17 @@ void AppController::renderDeviceInfoOverlay() {
                   static_cast<unsigned>(scheduler_.totalPartialRefreshes()));
 
     // Left column (x=8..164)
-    drawTagPair(8, 28, 38, "FW", fwVal, 110);
+    drawTagPair(8, 28, 38, text(StrId::kDevTagFw), fwVal, 110);
     drawTagPair(8, 52, 38, "SD", sdVal, 110);
-    drawTagPair(8, 76, 38, "FONT", fontName, 110);
+    drawTagPair(8, 76, 38, text(StrId::kDevTagFont), fontName, 110);
 
     // Center vertical divider
     canvas_.drawVLine(166, 26, 70, true);
 
     // Right column (x=174..290)
-    drawTagPair(174, 28, 38, "BAT", batVal, 72);
-    drawTagPair(174, 52, 38, "HEAP", heapVal, 72);
-    drawTagPair(174, 76, 38, "EPD", epdVal, 72);
+    drawTagPair(174, 28, 38, text(StrId::kDevTagBat), batVal, 72);
+    drawTagPair(174, 52, 38, text(StrId::kDevTagHeap), heapVal, 72);
+    drawTagPair(174, 76, 38, text(StrId::kDevTagEpd), epdVal, 72);
 
     canvas_.drawDottedHLine(8, 102, static_cast<int16_t>(gfx::Canvas::kWidth - 16), 2, true);
     const char* hint = text(StrId::kDevInfoCloseHint);

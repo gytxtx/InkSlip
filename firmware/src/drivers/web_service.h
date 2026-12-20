@@ -90,6 +90,11 @@ public:
         weatherChanged_ = false;
         return v;
     }
+    bool consumeLiveRefreshNeeded() {
+        const bool v = liveRefreshNeeded_;
+        liveRefreshNeeded_ = false;
+        return v;
+    }
 
     const char* ipString() const { return ipBuf_; }
     bool isApMode() const { return session_.state() == State::Hotspot; }
@@ -124,6 +129,7 @@ private:
     bool fontChanged_ = false;
     bool configChanged_ = false;
     bool weatherChanged_ = false;
+    bool liveRefreshNeeded_ = false;
     bool routesRegistered_ = false;
     services::WeatherSnapshot* weather_ = nullptr;
     hal::IIndexStore* weatherStore_ = nullptr;

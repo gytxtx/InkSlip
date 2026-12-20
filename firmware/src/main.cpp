@@ -21,18 +21,47 @@
 #include "telemetry.h"
 #include "weather_cache.h"
 
-static const char kBuiltInSampleBook[] =
-    "InkSlip - 2.9-inch E-Ink Reader\n\n"
-    "This firmware uses a streaming UTF-8 paginator with a 512-byte sliding read window, "
-    "32-bit binary page indexing (.ridx), and a fixed 4736-byte monochrome framebuffer.\n\n"
-    "Chapter 1: Reading First\n"
-    "Pages are laid out on demand without loading the entire book into RAM. "
-    "Consecutive button presses coalesce smoothly while partial and full waveform refreshes "
-    "balance crispness and ghosting control.\n\n"
-    "Chapter 2: Hardware Respect\n"
-    "HSPI, Soft-I2C, GPIO12 battery/SHT30 enable, and GPIO0 middle-key sharing are isolated "
-    "behind a dedicated hardware abstraction layer so core UI and reading logic run identically "
-    "on both ESP8266 and the PC simulator.\n";
+namespace {
+
+class LocalizedSampleStream : public hal::IReadStream {
+public:
+    void setLang(ui::Lang lang) { lang_ = lang; }
+    ui::Lang lang() const { return lang_; }
+
+    uint32_t size() const override {
+        size_t len = 0u;
+        (void)ui::sampleBookBodyRaw(lang_, &len);
+        return static_cast<uint32_t>(len);
+    }
+
+    size_t readAt(uint32_t offset, uint8_t* dst, size_t len) const override {
+        return ui::readSampleBookBody(lang_, offset, dst, len);
+    }
+
+private:
+    ui::Lang lang_ = ui::Lang::kZhCn;
+};
+
+void formatLunarLocalized(ui::Lang lang, const services::LunarDate& lunar, char* out, size_t cap) {
+    if (!out || cap == 0u) return;
+    if (!ui::localeShowLunar(lang) || !lunar.valid) {
+        out[0] = '\0';
+        return;
+    }
+    const auto festId = services::lunarFestivalOf(lunar);
+    const char* festName = nullptr;
+    if (festId != services::LunarFestivalId::kNone) {
+        const auto festEnum = static_cast<ui::LunarFestival>(static_cast<uint8_t>(festId) - 1u);
+        festName = ui::lunarFestivalName(lang, festEnum);
+    }
+    services::formatLunarWith(lunar, out, cap,
+                              ui::lunarLeapPrefix(lang),
+                              festName,
+                              ui::lunarMonthName(lang, lunar.month),
+                              ui::lunarDayName(lang, lunar.day));
+}
+
+}  // namespace
 
 #if defined(FIRMWARE_TARGET_ESP8266)
 #include <Arduino.h>
@@ -59,7 +88,8 @@ static char g_loadedFontName[32] = "";
 static input::InputStateMachine g_input;
 static input::RightKeyAutoDetector g_rightAuto;
 static display_sched::RefreshScheduler g_refresh;
-static hal::MemoryReadStream g_sampleStream(kBuiltInSampleBook);
+static LocalizedSampleStream g_sampleStream;
+static bool g_usingSampleBook = false;
 static reader::ReaderEngine g_reader(g_font);
 static reader::ChapterScanner g_chapters;
 static reader::BookmarkStore g_bookmarks;
@@ -98,17 +128,34 @@ static char g_indoorRangeStr[40] = "";
 static char g_outdoorSummary[32] = "--";
 static char g_outdoorDetail[64] = "";
 static char g_outdoorTempStr[12] = "";
+static char g_outdoorCondStr[24] = "";
 static char g_outdoorExtraStr[28] = "";
-static char g_forecastStr[3][40]{};
+static char g_forecastStr[3][56]{};
+static char g_forecastLabelStr[3][16]{};
+static char g_forecastCondStr[3][20]{};
 static char g_forecastRangeStr[3][16]{};
 static char g_sessionDurStr[16] = "";
+static char g_clockSourceStr[12] = "--";
+
+static ui::Lang activeLang() {
+    return ui::langFromLocale(g_cfg.localeCode());
+}
 
 static void updateWeatherStrings() {
+    const ui::Lang lang = activeLang();
     const uint32_t nowUtc = g_clock.valid() ? g_clock.now().seconds() : 0u;
     const bool stale = g_weather.isStale(nowUtc);
-    services::WeatherStore::formatSummary(g_weather, g_outdoorSummary, sizeof(g_outdoorSummary), stale);
+    const char* resolvedCond = (g_weather.condCode != 0u)
+                                   ? ui::weatherConditionName(lang, g_weather.condCode)
+                                   : g_weather.condition;
+    if (!resolvedCond || resolvedCond[0] == '\0') resolvedCond = g_weather.condition;
+    std::snprintf(g_outdoorCondStr, sizeof(g_outdoorCondStr), "%s",
+                  g_weather.hasData() ? resolvedCond : "");
+    services::WeatherStore::formatSummary(g_weather, g_outdoorSummary, sizeof(g_outdoorSummary),
+                                          stale, g_outdoorCondStr);
     if (g_weather.hasData()) {
-        services::WeatherStore::formatDetail(g_weather, g_outdoorDetail, sizeof(g_outdoorDetail), stale);
+        services::WeatherStore::formatDetail(g_weather, g_outdoorDetail, sizeof(g_outdoorDetail),
+                                             stale, g_outdoorCondStr);
         const int whole = static_cast<int>(g_weather.tempTenths / 10);
         const int frac = static_cast<int>(g_weather.tempTenths >= 0 ? (g_weather.tempTenths % 10)
                                                                     : (-(g_weather.tempTenths % 10)));
@@ -130,7 +177,8 @@ static void updateWeatherStrings() {
                               static_cast<int>(g_weather.maxTenths / 10));
             }
         } else if (g_weather.humidityPct <= 100u) {
-            std::snprintf(g_outdoorExtraStr, sizeof(g_outdoorExtraStr), "RH %u%%",
+            std::snprintf(g_outdoorExtraStr, sizeof(g_outdoorExtraStr),
+                          ui::tr(lang, ui::StrId::kWeatherHumiFmt),
                           static_cast<unsigned>(g_weather.humidityPct));
         } else {
             g_outdoorExtraStr[0] = '\0';
@@ -138,12 +186,25 @@ static void updateWeatherStrings() {
     } else {
         g_outdoorDetail[0] = '\0';
         g_outdoorTempStr[0] = '\0';
+        g_outdoorCondStr[0] = '\0';
         g_outdoorExtraStr[0] = '\0';
     }
     for (uint8_t i = 0; i < 3; ++i) {
-        if (i < g_weather.forecastCount && g_weather.days[i].label[0] != '\0') {
-            std::snprintf(g_forecastStr[i], sizeof(g_forecastStr[i]), "%s  %s  %d~%dC",
-                          g_weather.days[i].label, g_weather.days[i].cond,
+        const bool hasDay = i < g_weather.forecastCount &&
+                            (g_weather.days[i].label[0] != '\0' || g_weather.dayLabelSlots[i] != 0u);
+        if (hasDay) {
+            const char* lbl = (g_weather.dayLabelSlots[i] != 0u)
+                                  ? ui::weatherDaySlotName(lang, g_weather.dayLabelSlots[i])
+                                  : g_weather.days[i].label;
+            if (!lbl || lbl[0] == '\0') lbl = g_weather.days[i].label;
+            const char* cnd = (g_weather.dayCondCodes[i] != 0u)
+                                  ? ui::weatherConditionName(lang, g_weather.dayCondCodes[i])
+                                  : g_weather.days[i].cond;
+            if (!cnd || cnd[0] == '\0') cnd = g_weather.days[i].cond;
+            std::snprintf(g_forecastLabelStr[i], sizeof(g_forecastLabelStr[i]), "%s", lbl);
+            std::snprintf(g_forecastCondStr[i], sizeof(g_forecastCondStr[i]), "%s", cnd);
+            std::snprintf(g_forecastStr[i], sizeof(g_forecastStr[i]), "%.15s  %.19s  %d~%dC",
+                          g_forecastLabelStr[i], g_forecastCondStr[i],
                           static_cast<int>(g_weather.days[i].lowC),
                           static_cast<int>(g_weather.days[i].highC));
             std::snprintf(g_forecastRangeStr[i], sizeof(g_forecastRangeStr[i]), "%d/%dC",
@@ -151,6 +212,8 @@ static void updateWeatherStrings() {
                           static_cast<int>(g_weather.days[i].highC));
         } else {
             g_forecastStr[i][0] = '\0';
+            g_forecastLabelStr[i][0] = '\0';
+            g_forecastCondStr[i][0] = '\0';
             g_forecastRangeStr[i][0] = '\0';
         }
     }
@@ -158,36 +221,46 @@ static void updateWeatherStrings() {
 
 static bool updateClockStrings() {
     g_clock.advance(millis());
-    const bool changed = g_clockText.update(g_clock.now(), g_cfg.utcOffsetMinutes);
+    const ui::Lang lang = activeLang();
+    const char* wdLabel = nullptr;
     char nextLunar[sizeof(g_lunarStr)] = "";
     if (g_clock.valid()) {
         const auto local = telemetry::shifted(g_clock.now(), g_cfg.utcOffsetMinutes);
+        wdLabel = ui::weekdayName(lang, local.weekday());
         const auto lunar = services::gregorianToLunar(local);
-        services::formatLunar(lunar, nextLunar, sizeof(nextLunar), g_cfg.language() == 1);
+        formatLunarLocalized(lang, lunar, nextLunar, sizeof(nextLunar));
     }
+    const bool changed = g_clockText.update(g_clock.now(), g_cfg.utcOffsetMinutes, wdLabel);
     const bool lunarChanged = std::strcmp(nextLunar, g_lunarStr) != 0;
     if (lunarChanged) std::strcpy(g_lunarStr, nextLunar);
     return changed || lunarChanged;
 }
 
 static void pushTelemetryToApp() {
-    g_readingStats.formatDuration(g_sessionDurStr, sizeof(g_sessionDurStr), g_cfg.language() == 1);
+    const ui::Lang lang = activeLang();
+    g_readingStats.formatDurationWith(g_sessionDurStr, sizeof(g_sessionDurStr),
+                                      ui::durationMinutesFmt(lang),
+                                      ui::durationHoursMinutesFmt(lang));
+    std::snprintf(g_clockSourceStr, sizeof(g_clockSourceStr), "%s",
+                  g_clock.onRtc() ? "RTC" : (g_clock.valid() ? ui::tr(lang, ui::StrId::kClockSourceSw) : "--"));
     ui::SystemTelemetry tel{};
     tel.batteryPct = g_lastBatPct;
     tel.timeText = g_clockText.time;
     tel.dateText = g_clockText.date;
     tel.lunarText = g_lunarStr;
-    tel.clockSource = g_clock.onRtc() ? "RTC" : (g_clock.valid() ? "SW" : "--");
+    tel.clockSource = g_clockSourceStr;
     tel.outdoorWeather = g_outdoorSummary;
     tel.outdoorDetail = g_outdoorDetail;
     tel.outdoorTemp = g_outdoorTempStr;
-    tel.outdoorCond = g_weather.hasData() ? g_weather.condition : "";
+    tel.outdoorCond = g_outdoorCondStr;
+    tel.outdoorCondCode = g_weather.hasData() ? g_weather.condCode : 0u;
     tel.outdoorCity = g_weather.hasData() ? g_weather.city : "";
     tel.outdoorExtra = g_outdoorExtraStr;
     for (int i = 0; i < 3; ++i) {
         tel.forecastLines[i] = g_forecastStr[i];
-        if (i < g_weather.forecastCount && g_weather.days[i].label[0] != '\0') {
-            tel.forecastDays[i] = {g_weather.days[i].label, g_weather.days[i].cond, g_forecastRangeStr[i]};
+        if (i < g_weather.forecastCount && g_forecastLabelStr[i][0] != '\0') {
+            tel.forecastDays[i] = {g_forecastLabelStr[i], g_forecastCondStr[i],
+                                   g_forecastRangeStr[i], g_weather.dayCondCodes[i]};
         }
     }
     tel.indoorTemp = g_tempStr;
@@ -308,14 +381,31 @@ static bool showsTelemetry(ui::PageId page) {
            page == ui::PageId::kModeSelect;
 }
 
+static void bindLocalizedSampleBook() {
+    const ui::Lang lang = activeLang();
+    g_sampleStream.setLang(lang);
+    g_reader.open(&g_sampleStream);
+    g_chapters.scanAll(g_sampleStream);
+    g_app.bindReader(&g_reader, ui::sampleBookTitle(lang));
+    g_usingSampleBook = true;
+}
+
+static void refreshSampleBookLocaleIfActive() {
+    if (!g_usingSampleBook || g_library.hasActiveBook()) return;
+    if (g_sampleStream.lang() != activeLang()) {
+        bindLocalizedSampleBook();
+    }
+}
+
 static void restoreReadingSession() {
     g_reader.setYieldHook([] { ESP.wdtFeed(); yield(); });
     g_app.bindReader(&g_reader);
-    if (g_app.resumeLastBook()) return;
+    if (g_app.resumeLastBook()) {
+        g_usingSampleBook = false;
+        return;
+    }
     // The last book may live on a removed SD card. Do not replace its identity.
-    g_reader.open(&g_sampleStream);
-    g_chapters.scanAll(g_sampleStream);
-    g_app.bindReader(&g_reader, "Guide");
+    bindLocalizedSampleBook();
 }
 
 static void syncWebModeState(ui::RenderResult& res) {
@@ -336,8 +426,11 @@ static void syncWebModeState(ui::RenderResult& res) {
             refreshTelemetry();
         }
         if (fontChanged) loadActiveFont();
-        if (fontChanged || configChanged) g_app.applyConfigToReader();
-        if (weatherChanged) updateWeatherStrings();
+        if (fontChanged || configChanged) {
+            refreshSampleBookLocaleIfActive();
+            g_app.applyConfigToReader();
+        }
+        if (weatherChanged || configChanged) updateWeatherStrings();
         updateClockStrings();
         pushTelemetryToApp();
         res = g_app.forceFullRedraw();
@@ -349,7 +442,9 @@ static void syncLocalConfigChanges() {
         g_bus.setRightKeyPin(g_cfg.rightKeyPin);
         g_rightAuto.setLockedPin(g_cfg.rightKeyPin);
         g_refresh.setPolicy({.fullCleanEveryPages = g_cfg.fullCleanEveryPages});
+        refreshSampleBookLocaleIfActive();
         updateClockStrings();
+        updateWeatherStrings();
         pushTelemetryToApp();
         if (g_storage.isLittleFsReady()) {
             const bool ok = services::ConfigStore::save(g_cfgStore, g_cfg);
@@ -542,7 +637,10 @@ void loop() {
     if (g_web.isRunning()) {
         const bool connecting = g_web.connecting();
         g_web.handleClient();
-        if (connecting && !g_web.connecting()) {
+        if ((connecting && !g_web.connecting()) || g_web.consumeLiveRefreshNeeded()) {
+            refreshSampleBookLocaleIfActive();
+            updateClockStrings();
+            updateWeatherStrings();
             pushTelemetryToApp();
             flushResult(g_app.forceFullRedraw());
         }
@@ -788,25 +886,43 @@ static void emitJsonFrame(const ui::RenderResult& res, const gfx::Canvas& canvas
     std::fflush(stdout);
 }
 
-static int runInteractive(ui::AppController& app, reader::ReaderEngine& engine,
-                          const gfx::Canvas& canvas, const services::ReaderConfig& config) {
-    // Keep the simulator deterministic while exercising the same display conversion.
+struct SimClockFixture {
     telemetry::ClockText clock;
-    ui::SystemTelemetry demo{};
-    demo.timeText = clock.time;
-    demo.dateText = clock.date;
-    demo.wifiSsid = app_info::kApSsid;
-    demo.hotspotKey = "K7M3P9W2";
-    demo.webPassword = "482916";
-    app.setTelemetry(demo);
-    const telemetry::DateTime fixture{2026, 12, 19, 17, 45};
-    clock.update(fixture, config.utcOffsetMinutes);
+    char lunar[24] = "";
+    const telemetry::DateTime utc{2026, 12, 19, 17, 45};
+
+    void update(const services::ReaderConfig& config) {
+        const ui::Lang lang = ui::langFromLocale(config.localeCode());
+        const auto local = telemetry::shifted(utc, config.utcOffsetMinutes);
+        clock.update(utc, config.utcOffsetMinutes, ui::weekdayName(lang, local.weekday()));
+        const auto l = services::gregorianToLunar(local);
+        formatLunarLocalized(lang, l, lunar, sizeof(lunar));
+    }
+
+    ui::SystemTelemetry buildTelemetry() const {
+        ui::SystemTelemetry demo{};
+        demo.timeText = clock.time;
+        demo.dateText = clock.date;
+        demo.lunarText = lunar;
+        demo.wifiSsid = app_info::kApSsid;
+        demo.hotspotKey = "K7M3P9W2";
+        demo.webPassword = "482916";
+        return demo;
+    }
+};
+
+static int runInteractive(ui::AppController& app, reader::ReaderEngine& engine,
+                          const gfx::Canvas& canvas, const services::ReaderConfig& config,
+                          SimClockFixture& fixture) {
+    fixture.update(config);
+    app.setTelemetry(fixture.buildTelemetry());
     ui::RenderResult last = app.init(ui::PageId::kModeSelect);
     emitJsonFrame(last, canvas);
 
     char line[64];
     while (std::fgets(line, sizeof(line), stdin)) {
-        clock.update(fixture, config.utcOffsetMinutes);
+        fixture.update(config);
+        line[std::strcspn(line, "\r\n")] = '\0';
         line[std::strcspn(line, "\r\n")] = '\0';
         if (std::strcmp(line, "QUIT") == 0) {
             break;
@@ -882,7 +998,10 @@ int main(int argc, char** argv) {
     reader::ReaderEngine engine(font);
     reader::ChapterScanner chapters;
     reader::BookmarkStore bookmarks;
-    hal::MemoryReadStream sampleStream(kBuiltInSampleBook);
+    services::ReaderConfig simCfg{};
+    const ui::Lang simLang = ui::langFromLocale(simCfg.localeCode());
+    LocalizedSampleStream sampleStream;
+    sampleStream.setLang(simLang);
     FileReadStream fileStream;
 
     if (bookPath && fileStream.open(bookPath)) {
@@ -893,15 +1012,18 @@ int main(int argc, char** argv) {
         chapters.scanAll(sampleStream);
     }
 
-    services::ReaderConfig simCfg{};
     ui::AppController app(canvas, font, scheduler, &uiFont);
     app.bindConfig(&simCfg);
-    app.bindReader(&engine, bookPath ? bookPath : "Guide");
+    app.bindReader(&engine, bookPath ? bookPath : ui::sampleBookTitle(simLang));
     app.bindChapters(&chapters);
     app.bindBookmarks(&bookmarks);
 
+    SimClockFixture simClock;
+    simClock.update(simCfg);
+    app.setTelemetry(simClock.buildTelemetry());
+
     if (interactive) {
-        return runInteractive(app, engine, canvas, simCfg);
+        return runInteractive(app, engine, canvas, simCfg, simClock);
     }
 
     // Snapshot mode for CI & regression (Home starts on Focus 5 = Resume bar since sample/book is bound)

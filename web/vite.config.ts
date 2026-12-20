@@ -141,6 +141,7 @@ function mockDeviceApi(): Plugin {
     rightKeyPin: 0,
     batCalMv: 0,
     lang: 0,
+    locale: 'zh-CN',
     timeValid: true,
     utcOffsetMinutes: 480,
     rtcVerified: true,
@@ -154,14 +155,15 @@ function mockDeviceApi(): Plugin {
       hasData: true,
       city: '上海',
       cond: '晴',
+      condCode: 1,
       temp: '18',
       min: '10',
       max: '22',
       humi: '48',
       forecast: [
-        { label: '今天', cond: '晴', low: '10', high: '22' },
-        { label: '明天', cond: '多云', low: '11', high: '20' },
-        { label: '后天', cond: '小雨', low: '9', high: '17' },
+        { label: '今天', cond: '晴', low: '10', high: '22', labelSlot: 1, condCode: 1 },
+        { label: '明天', cond: '多云', low: '11', high: '20', labelSlot: 2, condCode: 2 },
+        { label: '后天', cond: '小雨', low: '9', high: '17', labelSlot: 3, condCode: 6 },
       ],
     },
   };
@@ -721,24 +723,42 @@ function mockDeviceApi(): Plugin {
           const params = new URLSearchParams(await readBody(req));
           const city = params.get('city') || '';
           const cond = params.get('cond') || '';
+          const condCode = Number(params.get('condCode') || 0) || 0;
           const temp = params.get('temp') || '';
-          if (!cond || !temp) {
+          if ((!cond && !condCode) || !temp) {
             res.statusCode = 400;
             res.end('invalid weather');
             return;
           }
-          const forecast: Array<{ label: string; cond: string; low: string; high: string }> = [];
+          const forecast: Array<{
+            label: string;
+            cond: string;
+            low: string;
+            high: string;
+            labelSlot: number;
+            condCode: number;
+          }> = [];
           for (let i = 0; i < 3; i++) {
             const row = params.get(`f${i}`);
             if (!row) continue;
-            const [label, fcCond, low, high] = row.split('|');
-            if (label && fcCond && low && high) forecast.push({ label, cond: fcCond, low, high });
+            const [label, fcCond, low, high, slotStr, codeStr] = row.split('|');
+            if (label && fcCond && low && high) {
+              forecast.push({
+                label,
+                cond: fcCond,
+                low,
+                high,
+                labelSlot: Number(slotStr || 0) || 0,
+                condCode: Number(codeStr || 0) || 0,
+              });
+            }
           }
           state.weather = `${cond} ${temp}C`;
           state.weatherData = {
             hasData: true,
             city,
             cond,
+            condCode,
             temp,
             min: params.get('min') || '',
             max: params.get('max') || '',
@@ -773,6 +793,17 @@ function mockDeviceApi(): Plugin {
               const v = Number(params.get(k));
               if (!Number.isNaN(v)) (state as Record<string, unknown>)[k] = v;
             }
+          }
+          if (params.has('locale')) {
+            const loc = params.get('locale') || 'zh-CN';
+            state.locale = loc;
+            state.lang = loc.toLowerCase().startsWith('en') ? 1 : 0;
+            state.dateText = state.lang === 1 ? '2026-12-20 Sun' : '2026-12-20 周日';
+            state.lunarText = state.lang === 1 ? '' : '冬月十二';
+          } else if (params.has('lang')) {
+            state.locale = state.lang === 1 ? 'en' : 'zh-CN';
+            state.dateText = state.lang === 1 ? '2026-12-20 Sun' : '2026-12-20 周日';
+            state.lunarText = state.lang === 1 ? '' : '冬月十二';
           }
           if (params.has('ssid')) state.ssid = params.get('ssid') || '';
           if (params.has('ntpServer')) state.ntpServer = params.get('ntpServer') || '';

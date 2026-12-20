@@ -375,10 +375,11 @@ export function InkCheckbox({ checked, label, disabled, onChange }: InkCheckboxP
 interface InkSearchInputProps {
   value: string;
   placeholder: string;
+  clearLabel?: string;
   onInput: (value: string) => void;
 }
 
-export function InkSearchInput({ value, placeholder, onInput }: InkSearchInputProps) {
+export function InkSearchInput({ value, placeholder, clearLabel, onInput }: InkSearchInputProps) {
   return (
     <div class="search-wrap">
       <span class="search-icon" aria-hidden="true">
@@ -394,7 +395,7 @@ export function InkSearchInput({ value, placeholder, onInput }: InkSearchInputPr
         <button
           type="button"
           class="search-clear-btn"
-          aria-label="Clear"
+          aria-label={clearLabel || 'Clear'}
           onClick={() => onInput('')}
         >
           <IconX size={13} />

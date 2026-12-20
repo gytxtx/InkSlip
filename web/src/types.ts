@@ -1,4 +1,6 @@
-export type Lang = 'zh' | 'en';
+import type { LocaleCode } from './i18n_generated';
+
+export type Lang = LocaleCode;
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type TabId = 'overview' | 'library' | 'files' | 'settings';
 export type DeviceActionName = 'full_refresh' | 'exit_transfer' | 'sleep' | 'reboot';
@@ -18,12 +20,15 @@ export interface ForecastDayForm {
   cond: string;
   low: string;
   high: string;
+  labelSlot?: number;
+  condCode?: number;
 }
 
 export interface WeatherData {
   hasData: boolean;
   city: string;
   cond: string;
+  condCode?: number;
   temp: string;
   min: string;
   max: string;
@@ -67,6 +72,7 @@ export interface DeviceStatus {
   rightKeyPin: number;
   batCalMv: number;
   lang: number;
+  locale?: LocaleCode;
   timeValid: boolean;
   utcOffsetMinutes: number;
   rtcVerified: boolean;
@@ -143,6 +149,7 @@ export interface WifiNetwork {
 export interface WeatherForm {
   city: string;
   cond: string;
+  condCode?: number;
   temp: string;
   min: string;
   max: string;
@@ -151,6 +158,7 @@ export interface WeatherForm {
 }
 
 export interface ConfigForm {
+  locale: LocaleCode;
   lang: number;
   portrait: number;
   fontSize: number;

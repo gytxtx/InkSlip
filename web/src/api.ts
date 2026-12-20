@@ -1,3 +1,4 @@
+import { getLocaleInfo } from './i18n';
 import type {
   BookBookmarksResult,
   BookItem,
@@ -6,6 +7,7 @@ import type {
   DeviceStatus,
   FontItem,
   FsListResult,
+  Lang,
   ScreenSnapshot,
   TimeSyncResult,
   WeatherForm,
@@ -423,6 +425,9 @@ export async function syncWeather(form: WeatherForm): Promise<boolean> {
     min: form.min.trim(),
     max: form.max.trim(),
   });
+  if (typeof form.condCode === 'number' && form.condCode > 0) {
+    params.set('condCode', String(form.condCode));
+  }
   if (form.humi.trim()) params.set('humi', form.humi.trim());
   for (let i = 0; i < Math.min(3, form.forecast.length); i++) {
     const d = form.forecast[i];
@@ -431,7 +436,9 @@ export async function syncWeather(form: WeatherForm): Promise<boolean> {
     const lo = d.low.trim();
     const hi = d.high.trim();
     if (lbl && cond && lo && hi) {
-      params.set(`f${i}`, `${lbl}|${cond}|${lo}|${hi}`);
+      const slot = typeof d.labelSlot === 'number' && d.labelSlot > 0 ? d.labelSlot : 0;
+      const code = typeof d.condCode === 'number' && d.condCode > 0 ? d.condCode : 0;
+      params.set(`f${i}`, `${lbl}|${cond}|${lo}|${hi}|${slot}|${code}`);
     }
   }
   try {
@@ -442,11 +449,12 @@ export async function syncWeather(form: WeatherForm): Promise<boolean> {
   }
 }
 
-export async function saveLanguage(lang: 0 | 1): Promise<boolean> {
+export async function saveLanguage(locale: Lang): Promise<boolean> {
   try {
+    const info = getLocaleInfo(locale);
     const res = await request('/api/config', {
       method: 'POST',
-      body: new URLSearchParams({ lang: String(lang) }),
+      body: new URLSearchParams({ locale: info.code, lang: String(info.legacyId) }),
     });
     return res.ok;
   } catch {
@@ -455,8 +463,10 @@ export async function saveLanguage(lang: 0 | 1): Promise<boolean> {
 }
 
 export async function saveConfig(cfg: ConfigForm): Promise<boolean> {
+  const info = getLocaleInfo(cfg.locale);
   const body = new URLSearchParams({
-    lang: String(cfg.lang),
+    locale: info.code,
+    lang: String(info.legacyId),
     portrait: String(cfg.portrait),
     fontSize: String(cfg.fontSize),
     fullClean: String(cfg.fullClean),

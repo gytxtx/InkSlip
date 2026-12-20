@@ -482,7 +482,12 @@ export function FileManagerTab({
           </div>
         )}
 
-        <InkSearchInput value={query} placeholder={t.fmSearch} onInput={setQuery} />
+        <InkSearchInput
+          value={query}
+          placeholder={t.fmSearch}
+          clearLabel={t.ariaClearSearch}
+          onInput={setQuery}
+        />
 
         <div class="seg-row seg-4">
           {(

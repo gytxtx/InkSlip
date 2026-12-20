@@ -6,6 +6,31 @@
 
 namespace services {
 
+enum class WeatherCondCode : uint8_t {
+    kCustom = 0,
+    kClear = 1,
+    kCloudy = 2,
+    kOvercast = 3,
+    kFog = 4,
+    kDrizzle = 5,
+    kRain = 6,
+    kHeavyRain = 7,
+    kSnow = 8,
+    kShowers = 9,
+    kSnowShowers = 10,
+    kStorm = 11,
+    kWindy = 12,
+    kCount = 13,
+};
+
+enum class WeatherDaySlot : uint8_t {
+    kCustom = 0,
+    kToday = 1,
+    kTomorrow = 2,
+    kDay3 = 3,
+    kCount = 4,
+};
+
 #pragma pack(push, 1)
 struct WeatherForecastDay {
     char label[8] = {0};     // e.g. "Mon", "明天", "12/20"
@@ -15,7 +40,7 @@ struct WeatherForecastDay {
 };
 
 struct WeatherSnapshot {
-    static constexpr uint16_t kVersion = 1;
+    static constexpr uint16_t kVersion = 2;
     static constexpr int16_t kTempUnset = -32768;
 
     char magic[4] = {'R', 'W', 'T', 'H'};
@@ -29,9 +54,15 @@ struct WeatherSnapshot {
     char city[24] = {0};
     char condition[20] = {0};
     WeatherForecastDay days[3]{};
+    // v2 structured codes (keep v1 prefix intact for seamless migration)
+    uint8_t condCode = 0;             // WeatherCondCode (0 = custom text)
+    uint8_t dayCondCodes[3] = {0, 0, 0};
+    uint8_t dayLabelSlots[3] = {0, 0, 0};  // WeatherDaySlot (0 = custom label)
     uint32_t checksum = 0;
 
-    bool hasData() const { return tempTenths != kTempUnset && condition[0] != '\0'; }
+    bool hasData() const {
+        return tempTenths != kTempUnset && (condition[0] != '\0' || condCode != 0u);
+    }
     bool isStale(uint32_t nowUtcSec, uint32_t maxAgeSec = 21600u) const {
         if (!hasData() || updatedUtcSec == 0 || nowUtcSec < updatedUtcSec) return false;
         return (nowUtcSec - updatedUtcSec) >= maxAgeSec;
@@ -47,8 +78,10 @@ public:
     static bool load(const hal::IIndexStore& store, WeatherSnapshot& out);
     static bool save(hal::IIndexStore& store, WeatherSnapshot snap);
 
-    static void formatSummary(const WeatherSnapshot& snap, char* out, size_t cap, bool stale = false);
-    static void formatDetail(const WeatherSnapshot& snap, char* out, size_t cap, bool stale = false);
+    static void formatSummary(const WeatherSnapshot& snap, char* out, size_t cap,
+                              bool stale = false, const char* condOverride = nullptr);
+    static void formatDetail(const WeatherSnapshot& snap, char* out, size_t cap,
+                             bool stale = false, const char* condOverride = nullptr);
 };
 
 // Tracks daily indoor temperature & humidity extremes, resetting automatically on local day rollover.

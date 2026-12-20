@@ -19,6 +19,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends fonts-wqy-zenhei
           pip install -U platformio pillow
+      - name: Check unified localization catalogs & generated outputs
+        run: python tools/gen_i18n.py --check
       - name: Run native unit tests
         working-directory: firmware
         run: pio test -e native_test

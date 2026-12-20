@@ -11,7 +11,7 @@ namespace services {
 // never touches original A7 EEPROM sectors at 0x3FA000 / 0x3FB000).
 #pragma pack(push, 1)
 struct ReaderConfig {
-    static constexpr uint16_t kCurrentVersion = 3;
+    static constexpr uint16_t kCurrentVersion = 4;
 
     char magic[4] = {'R', 'C', 'F', 'G'};
     uint16_t version = kCurrentVersion;
@@ -24,7 +24,7 @@ struct ReaderConfig {
     uint8_t fontPixelSize = 16;          // 14, 16, 18, 20, 24
     uint8_t flags = 0x03;                // bit0=kinsoku, bit1=keepAsciiWords, bit2=hideStatusBar,
                                          // bit3=bootToReader, bit4..5=layoutPreset(0=Std,1=Cmp,2=Cmf,3=Lrg),
-                                         // bit6=language(0=zh-CN,1=en), bit7=readerPortrait
+                                         // bit6=legacyLanguage(0=zh-CN,1=en), bit7=readerPortrait
     uint32_t lastBookOffset = 0;
     char lastBookPath[96] = {0};
     char activeFontPath[48] = {0};       // Empty = built-in full/UI font; non-empty = external .rfnt path
@@ -33,6 +33,7 @@ struct ReaderConfig {
     uint8_t lastBookFromSd = 0;          // 0=LittleFS, 1=SD
     int16_t utcOffsetMinutes = 0;        // Display only. Keep the v1 prefix intact.
     char ntpServer[33] = {0};            // Optional custom NTP host (empty = default). Keep v2 prefix intact.
+    char locale[8] = {'z', 'h', '-', 'C', 'N', '\0', '\0', '\0'};  // BCP-47 locale tag. Keep v3 prefix intact.
     uint32_t checksum = 0;
 
     static constexpr uint8_t kFlagKinsoku       = 0x01u;
@@ -77,12 +78,35 @@ struct ReaderConfig {
         flags = static_cast<uint8_t>((flags & ~kLayoutMask) | ((preset & 0x03u) << kLayoutShift));
     }
 
-    // 0=zh-CN (default), 1=en
+    // BCP-47 locale tag (e.g. "zh-CN", "en") with legacy bit6 kept in sync.
+    const char* localeCode() const {
+        if (locale[0] != '\0') return locale;
+        return ((flags & kLangMask) != 0u) ? "en" : "zh-CN";
+    }
+    void setLocale(const char* code) {
+        const char* src = (code && code[0] != '\0') ? code : "zh-CN";
+        std::memset(locale, 0, sizeof(locale));
+        std::snprintf(locale, sizeof(locale), "%.*s",
+                      static_cast<int>(sizeof(locale) - 1), src);
+        const bool isEn = (locale[0] == 'e' || locale[0] == 'E') &&
+                          (locale[1] == 'n' || locale[1] == 'N') &&
+                          (locale[2] == '\0' || locale[2] == '-');
+        flags = static_cast<uint8_t>((flags & ~kLangMask) | ((isEn ? 1u : 0u) << kLangShift));
+    }
+
+    // Legacy 0=zh-CN / 1=en accessors (preserved for compatibility).
     uint8_t language() const {
+        if (locale[0] != '\0') {
+            return ((locale[0] == 'e' || locale[0] == 'E') &&
+                    (locale[1] == 'n' || locale[1] == 'N') &&
+                    (locale[2] == '\0' || locale[2] == '-'))
+                       ? 1u
+                       : 0u;
+        }
         return static_cast<uint8_t>((flags & kLangMask) >> kLangShift);
     }
     void setLanguage(uint8_t lang) {
-        flags = static_cast<uint8_t>((flags & ~kLangMask) | ((lang & 0x01u) << kLangShift));
+        setLocale((lang == 1u) ? "en" : "zh-CN");
     }
 
     // false=Landscape 296x128 (default), true=Portrait 128x296 (Reader page only)

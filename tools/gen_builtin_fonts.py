@@ -24,11 +24,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import pathlib
 import sys
 
-GENERATOR_VERSION = "v1"
+GENERATOR_VERSION = "v2"
 
 UI_EXTRA_CHARS = (
     "°±晴阴多云雨雪雾霾风雷阵小中大暴转冻冰雹沙尘扬浮微轻度冷热温今明后天昨日时分"
@@ -134,8 +135,41 @@ def collect_extra_chars(extra_file: pathlib.Path) -> set[int]:
     return cps
 
 
-def collect_ui_chars(ui_sources: list[pathlib.Path]) -> list[int]:
+def collect_locale_ui_strings(locale_files: list[pathlib.Path]) -> list[str]:
+    """Collect every firmware-facing UI string (excluding long sampleBook.body and web copy)."""
+    parts: list[str] = []
+
+    def walk(obj) -> None:
+        if isinstance(obj, str):
+            parts.append(obj)
+        elif isinstance(obj, list):
+            for item in obj:
+                walk(item)
+        elif isinstance(obj, dict):
+            for v in obj.values():
+                walk(v)
+
+    for lf in locale_files:
+        if not lf.is_file():
+            continue
+        data = json.loads(lf.read_text(encoding="utf-8"))
+        meta = data.get("_meta", {})
+        walk(meta.get("nativeName", ""))
+        walk(meta.get("shortLabel", ""))
+        walk(data.get("shared", {}))
+        fw = data.get("firmware", {})
+        for key, val in fw.items():
+            if key == "sampleBook" and isinstance(val, dict):
+                walk(val.get("title", ""))
+                walk(val.get("fallbackLines", []))
+            else:
+                walk(val)
+    return parts
+
+
+def collect_ui_chars(ui_sources: list[pathlib.Path], locale_files: list[pathlib.Path]) -> list[int]:
     parts = [UI_EXTRA_CHARS]
+    parts.extend(collect_locale_ui_strings(locale_files))
     for src in ui_sources:
         if src.is_file():
             parts.append(src.read_text(encoding="utf-8"))
@@ -489,7 +523,9 @@ def run_generation(
     cli_no_full: bool = False,
     force: bool = False,
 ) -> int:
-    ui_sources = [
+    locales_dir = repo_root / "locales"
+    locale_files = sorted(locales_dir.glob("*.json")) if locales_dir.is_dir() else []
+    ui_sources = [] if locale_files else [
         repo_root / "firmware" / "lib" / "ui" / "i18n.cpp",
         repo_root / "firmware" / "lib" / "services" / "lunar_calendar.cpp",
     ]
@@ -506,7 +542,8 @@ def run_generation(
     enable_full = (not cli_no_full) and env_bool_enabled("INKSLIP_FULL_FONT", True)
 
     stamp = compute_stamp(
-        font_path, explicitly_disabled, face_index, mode, threshold, enable_full, ui_sources, extra_file
+        font_path, explicitly_disabled, face_index, mode, threshold, enable_full,
+        [*locale_files, *ui_sources], extra_file,
     )
 
     if not force and read_existing_stamp(ui_out) == stamp and read_existing_stamp(full_out) == stamp:
@@ -543,7 +580,7 @@ def run_generation(
         write_full_stub(full_out, stamp, "pillow missing")
         return 0
 
-    ui_cps = collect_ui_chars(ui_sources)
+    ui_cps = collect_ui_chars(ui_sources, locale_files)
     ui_count, ui_bytes = generate_ui_data(
         font_path, face_index, mode, threshold, ui_cps, ui_out, stamp, Image, ImageDraw, ImageFont
     )

@@ -116,6 +116,38 @@ LunarDate gregorianToLunar(const telemetry::DateTime& localDate) {
     return out;
 }
 
+LunarFestivalId lunarFestivalOf(const LunarDate& lunar) {
+    if (!lunar.valid) return LunarFestivalId::kNone;
+    if (lunar.isEve) return LunarFestivalId::kEve;
+    if (!lunar.isLeap) {
+        if (lunar.month == 1 && lunar.day == 1) return LunarFestivalId::kSpring;
+        if (lunar.month == 1 && lunar.day == 15) return LunarFestivalId::kLantern;
+        if (lunar.month == 5 && lunar.day == 5) return LunarFestivalId::kDragonBoat;
+        if (lunar.month == 7 && lunar.day == 7) return LunarFestivalId::kQixi;
+        if (lunar.month == 8 && lunar.day == 15) return LunarFestivalId::kMidAutumn;
+        if (lunar.month == 9 && lunar.day == 9) return LunarFestivalId::kDoubleNinth;
+    }
+    return LunarFestivalId::kNone;
+}
+
+void formatLunarWith(const LunarDate& lunar, char* out, size_t cap,
+                     const char* leapPrefix, const char* festivalName,
+                     const char* monthName, const char* dayName) {
+    if (!out || cap == 0) return;
+    if (!lunar.valid) {
+        out[0] = '\0';
+        return;
+    }
+    if (festivalName && festivalName[0] != '\0') {
+        std::snprintf(out, cap, "%s", festivalName);
+        return;
+    }
+    std::snprintf(out, cap, "%s%s%s",
+                  (lunar.isLeap && leapPrefix) ? leapPrefix : "",
+                  monthName ? monthName : "",
+                  dayName ? dayName : "");
+}
+
 void formatLunar(const LunarDate& lunar, char* out, size_t cap, bool english) {
     if (!out || cap == 0) return;
     if (!lunar.valid) {
@@ -130,19 +162,13 @@ void formatLunar(const LunarDate& lunar, char* out, size_t cap, bool english) {
         return;
     }
 
-    // Prioritize major traditional Chinese festivals (V1.4).
-    if (lunar.isEve) {
-        std::snprintf(out, cap, "除夕");
-        return;
-    }
-    if (!lunar.isLeap) {
-        if (lunar.month == 1 && lunar.day == 1) { std::snprintf(out, cap, "春节"); return; }
-        if (lunar.month == 1 && lunar.day == 15) { std::snprintf(out, cap, "元宵节"); return; }
-        if (lunar.month == 5 && lunar.day == 5) { std::snprintf(out, cap, "端午节"); return; }
-        if (lunar.month == 7 && lunar.day == 7) { std::snprintf(out, cap, "七夕"); return; }
-        if (lunar.month == 8 && lunar.day == 15) { std::snprintf(out, cap, "中秋节"); return; }
-        if (lunar.month == 9 && lunar.day == 9) { std::snprintf(out, cap, "重阳节"); return; }
-    }
+    static const char* const kFestivals[7] = {
+        "除夕", "春节", "元宵节", "端午节", "七夕", "中秋节", "重阳节",
+    };
+    const auto fest = lunarFestivalOf(lunar);
+    const char* festName = (fest != LunarFestivalId::kNone)
+                               ? kFestivals[static_cast<size_t>(fest) - 1u]
+                               : nullptr;
 
     static const char* const kMonths[12] = {
         "正月", "二月", "三月", "四月", "五月", "六月",
@@ -155,7 +181,7 @@ void formatLunar(const LunarDate& lunar, char* out, size_t cap, bool english) {
     };
     const char* mStr = (lunar.month >= 1 && lunar.month <= 12) ? kMonths[lunar.month - 1] : "";
     const char* dStr = (lunar.day >= 1 && lunar.day <= 30) ? kDays[lunar.day - 1] : "";
-    std::snprintf(out, cap, "%s%s%s", lunar.isLeap ? "闰" : "", mStr, dStr);
+    formatLunarWith(lunar, out, cap, "闰", festName, mStr, dStr);
 }
 
 }  // namespace services

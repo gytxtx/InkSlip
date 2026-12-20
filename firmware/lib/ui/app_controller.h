@@ -27,6 +27,7 @@ struct ForecastDayTelemetry {
     const char* label = "";
     const char* cond = "";
     const char* tempRange = "";
+    uint8_t condCode = 0;
 };
 
 struct SystemTelemetry {
@@ -42,6 +43,7 @@ struct SystemTelemetry {
     const char* outdoorDetail = "";
     const char* outdoorTemp = "";
     const char* outdoorCond = "";
+    uint8_t outdoorCondCode = 0;
     const char* outdoorCity = "";
     const char* outdoorExtra = "";
     const char* forecastLines[3] = {"", "", ""};
@@ -181,7 +183,7 @@ private:
     void flushPendingLayoutIfNeeded();
     bool attachBook(const char* path, const char* name, bool fromSd);
     void recordReaderProgress(bool forceSave, uint32_t turns = 1);
-    Lang currentLang() const { return langFromConfig(config_->language()); }
+    Lang currentLang() const { return langFromLocale(config_->localeCode()); }
     const char* text(StrId id) const { return tr(currentLang(), id); }
 
     RenderResult commit(display_sched::RefreshHint hint);

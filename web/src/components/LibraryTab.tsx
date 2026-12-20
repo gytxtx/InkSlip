@@ -447,6 +447,7 @@ export function LibraryTab({
           <InkSearchInput
             value={query}
             placeholder={t.libSearchBooks}
+            clearLabel={t.ariaClearSearch}
             onInput={setQuery}
           />
 

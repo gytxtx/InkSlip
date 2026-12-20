@@ -13,6 +13,7 @@
 #include "builtin_full_cjk_font.h"
 #include "builtin_ui_cjk_font.h"
 #include "font_format.h"
+#include "i18n.h"
 #include "web_ui_html.h"
 
 namespace drivers {
@@ -441,11 +442,15 @@ void WebTransferService::registerRoutes() {
         jsonEscapeTo(cfg_.activeFontPath, escFont, sizeof(escFont));
         jsonEscapeTo(cfg_.wifiSsid, escSsid, sizeof(escSsid));
         jsonEscapeTo(cfg_.ntpServer, escNtp, sizeof(escNtp));
+        const ui::Lang curLang = ui::langFromLocale(cfg_.localeCode());
         char weatherSummary[32] = "--";
         if (weather_ && weather_->hasData()) {
             const uint32_t nowUtc = clock_.valid() ? clock_.now().seconds() : 0u;
+            const char* resolvedCond = (weather_->condCode != 0u)
+                                           ? ui::weatherConditionName(curLang, weather_->condCode)
+                                           : nullptr;
             services::WeatherStore::formatSummary(*weather_, weatherSummary, sizeof(weatherSummary),
-                                                  weather_->isStale(nowUtc));
+                                                  weather_->isStale(nowUtc), resolvedCond);
         }
         jsonEscapeTo(weatherSummary, escWeather, sizeof(escWeather));
         jsonEscapeTo(indoorTemp_ ? indoorTemp_ : "--", escTemp, sizeof(escTemp));
@@ -506,17 +511,20 @@ void WebTransferService::registerRoutes() {
             static_cast<unsigned>(cfg_.kinsokuEnabled() ? 1 : 0));
         g_server.sendContent(chunk);
 
+        char escLocale[16];
+        jsonEscapeTo(ui::localeCode(curLang), escLocale, sizeof(escLocale));
         std::snprintf(
             chunk, sizeof(chunk),
             "\"wordWrap\":%u,\"bootPage\":%u,\"rtcChip\":%u,\"rightKeyPin\":%u,"
-            "\"batCalMv\":%d,\"lang\":%u,\"timeValid\":%s,\"utcOffsetMinutes\":%d,"
+            "\"batCalMv\":%d,\"lang\":%u,\"locale\":\"%s\",\"timeValid\":%s,\"utcOffsetMinutes\":%d,"
             "\"rtcVerified\":%s,\"ssid\":\"%s\",\"ntpServer\":\"%s\",",
             static_cast<unsigned>(cfg_.keepAsciiWords() ? 1 : 0),
             static_cast<unsigned>(cfg_.bootToReader() ? 1 : 0),
             static_cast<unsigned>(cfg_.rtcChipType),
             static_cast<unsigned>(cfg_.rightKeyPin),
             static_cast<int>(cfg_.batteryCalMv),
-            static_cast<unsigned>(cfg_.language()),
+            static_cast<unsigned>(ui::localeLegacyId(curLang)),
+            escLocale,
             clock_.valid() ? "true" : "false",
             static_cast<int>(cfg_.utcOffsetMinutes),
             clock_.onRtc() ? "true" : "false",
@@ -570,8 +578,12 @@ void WebTransferService::registerRoutes() {
         // Detailed cached weather snapshot
         if (weather_ && weather_->hasData()) {
             char escCity[48], escCond[40], tmpS[12], minS[12], maxS[12], humS[8];
+            const char* curCond = (weather_->condCode != 0u)
+                                      ? ui::weatherConditionName(curLang, weather_->condCode)
+                                      : weather_->condition;
+            if (!curCond || curCond[0] == '\0') curCond = weather_->condition;
             jsonEscapeTo(weather_->city, escCity, sizeof(escCity));
-            jsonEscapeTo(weather_->condition, escCond, sizeof(escCond));
+            jsonEscapeTo(curCond, escCond, sizeof(escCond));
             formatTenths(weather_->tempTenths, tmpS, sizeof(tmpS));
             formatTenths(weather_->minTenths, minS, sizeof(minS));
             formatTenths(weather_->maxTenths, maxS, sizeof(maxS));
@@ -582,26 +594,38 @@ void WebTransferService::registerRoutes() {
             }
             std::snprintf(
                 chunk, sizeof(chunk),
-                "\"weatherData\":{\"hasData\":true,\"city\":\"%s\",\"cond\":\"%s\","
+                "\"weatherData\":{\"hasData\":true,\"city\":\"%s\",\"cond\":\"%s\",\"condCode\":%u,"
                 "\"temp\":\"%s\",\"min\":\"%s\",\"max\":\"%s\",\"humi\":\"%s\",\"forecast\":[",
-                escCity, escCond, tmpS, minS, maxS, humS);
+                escCity, escCond, static_cast<unsigned>(weather_->condCode),
+                tmpS, minS, maxS, humS);
             g_server.sendContent(chunk);
             const uint8_t fCnt = weather_->forecastCount > 3u ? 3u : weather_->forecastCount;
             for (uint8_t i = 0; i < fCnt; ++i) {
                 char escLbl[20], escFCond[28];
-                jsonEscapeTo(weather_->days[i].label, escLbl, sizeof(escLbl));
-                jsonEscapeTo(weather_->days[i].cond, escFCond, sizeof(escFCond));
+                const char* dLbl = (weather_->dayLabelSlots[i] != 0u)
+                                       ? ui::weatherDaySlotName(curLang, weather_->dayLabelSlots[i])
+                                       : weather_->days[i].label;
+                if (!dLbl || dLbl[0] == '\0') dLbl = weather_->days[i].label;
+                const char* dCond = (weather_->dayCondCodes[i] != 0u)
+                                        ? ui::weatherConditionName(curLang, weather_->dayCondCodes[i])
+                                        : weather_->days[i].cond;
+                if (!dCond || dCond[0] == '\0') dCond = weather_->days[i].cond;
+                jsonEscapeTo(dLbl, escLbl, sizeof(escLbl));
+                jsonEscapeTo(dCond, escFCond, sizeof(escFCond));
                 std::snprintf(
                     chunk, sizeof(chunk),
-                    "%s{\"label\":\"%s\",\"cond\":\"%s\",\"low\":\"%d\",\"high\":\"%d\"}",
+                    "%s{\"label\":\"%s\",\"cond\":\"%s\",\"low\":\"%d\",\"high\":\"%d\","
+                    "\"labelSlot\":%u,\"condCode\":%u}",
                     i == 0 ? "" : ",", escLbl, escFCond,
                     static_cast<int>(weather_->days[i].lowC),
-                    static_cast<int>(weather_->days[i].highC));
+                    static_cast<int>(weather_->days[i].highC),
+                    static_cast<unsigned>(weather_->dayLabelSlots[i]),
+                    static_cast<unsigned>(weather_->dayCondCodes[i]));
                 g_server.sendContent(chunk);
             }
             g_server.sendContent("]}}");
         } else {
-            g_server.sendContent("\"weatherData\":{\"hasData\":false,\"city\":\"\",\"cond\":\"\",\"temp\":\"\",\"min\":\"\",\"max\":\"\",\"humi\":\"\",\"forecast\":[]}}");
+            g_server.sendContent("\"weatherData\":{\"hasData\":false,\"city\":\"\",\"cond\":\"\",\"condCode\":0,\"temp\":\"\",\"min\":\"\",\"max\":\"\",\"humi\":\"\",\"forecast\":[]}}");
         }
         g_server.sendContent("");
     });
@@ -884,7 +908,16 @@ void WebTransferService::registerRoutes() {
         const String city = g_server.arg("city");
         const String cond = g_server.arg("cond");
         const String tempStr = g_server.arg("temp");
-        if (!cond.length() || !tempStr.length() ||
+        uint8_t condCode = 0u;
+        if (g_server.hasArg("condCode") && g_server.arg("condCode").length()) {
+            char* end = nullptr;
+            const long cc = std::strtol(g_server.arg("condCode").c_str(), &end, 10);
+            if (end != g_server.arg("condCode").c_str() && *end == '\0' &&
+                cc >= 0 && cc < static_cast<long>(services::WeatherCondCode::kCount)) {
+                condCode = static_cast<uint8_t>(cc);
+            }
+        }
+        if ((!cond.length() && condCode == 0u) || !tempStr.length() ||
             city.length() >= sizeof(weather_->city) ||
             cond.length() >= sizeof(weather_->condition)) {
             g_server.send(400, "text/plain", "invalid weather");
@@ -925,8 +958,15 @@ void WebTransferService::registerRoutes() {
             }
             next.humidityPct = static_cast<uint8_t>(h);
         }
+        const ui::Lang wxLang = ui::langFromLocale(cfg_.localeCode());
         std::snprintf(next.city, sizeof(next.city), "%s", city.c_str());
-        std::snprintf(next.condition, sizeof(next.condition), "%s", cond.c_str());
+        if (cond.length()) {
+            std::snprintf(next.condition, sizeof(next.condition), "%s", cond.c_str());
+        } else {
+            std::snprintf(next.condition, sizeof(next.condition), "%s",
+                          ui::weatherConditionName(wxLang, condCode));
+        }
+        next.condCode = condCode;
         next.updatedUtcSec = clock_.valid() ? clock_.now().seconds() : 0u;
         next.forecastCount = 0;
         const char* fKeys[3] = {"f0", "f1", "f2"};
@@ -938,23 +978,46 @@ void WebTransferService::registerRoutes() {
             const int p2 = (p1 > 0) ? row.indexOf('|', p1 + 1) : -1;
             const int p3 = (p2 > 0) ? row.indexOf('|', p2 + 1) : -1;
             if (p1 <= 0 || p2 <= p1 + 1 || p3 <= p2 + 1) continue;
+            const int p4 = row.indexOf('|', p3 + 1);
+            const int p5 = (p4 > p3) ? row.indexOf('|', p4 + 1) : -1;
             const String lbl = row.substring(0, p1);
             const String cnd = row.substring(p1 + 1, p2);
             const String loS = row.substring(p2 + 1, p3);
-            const String hiS = row.substring(p3 + 1);
+            const String hiS = (p4 > p3) ? row.substring(p3 + 1, p4) : row.substring(p3 + 1);
             char* e1 = nullptr;
             char* e2 = nullptr;
             const long lo = std::strtol(loS.c_str(), &e1, 10);
             const long hi = std::strtol(hiS.c_str(), &e2, 10);
             if (e1 == loS.c_str() || *e1 || e2 == hiS.c_str() || *e2 ||
                 lo < -60 || lo > 70 || hi < -60 || hi > 70) continue;
-            auto& dst = next.days[next.forecastCount++];
+            uint8_t slot = 0u;
+            uint8_t dCode = 0u;
+            if (p4 > p3 && p5 > p4) {
+                const String slotS = row.substring(p4 + 1, p5);
+                const String codeS = row.substring(p5 + 1);
+                char* e3 = nullptr;
+                char* e4 = nullptr;
+                const long sl = std::strtol(slotS.c_str(), &e3, 10);
+                const long dc = std::strtol(codeS.c_str(), &e4, 10);
+                if (e3 != slotS.c_str() && *e3 == '\0' && sl >= 0 &&
+                    sl < static_cast<long>(services::WeatherDaySlot::kCount)) {
+                    slot = static_cast<uint8_t>(sl);
+                }
+                if (e4 != codeS.c_str() && *e4 == '\0' && dc >= 0 &&
+                    dc < static_cast<long>(services::WeatherCondCode::kCount)) {
+                    dCode = static_cast<uint8_t>(dc);
+                }
+            }
+            const uint8_t dstIdx = next.forecastCount++;
+            auto& dst = next.days[dstIdx];
             std::snprintf(dst.label, sizeof(dst.label), "%.*s",
                           static_cast<int>(sizeof(dst.label) - 1), lbl.c_str());
             std::snprintf(dst.cond, sizeof(dst.cond), "%.*s",
                           static_cast<int>(sizeof(dst.cond) - 1), cnd.c_str());
             dst.lowC = static_cast<int8_t>(lo);
             dst.highC = static_cast<int8_t>(hi);
+            next.dayLabelSlots[dstIdx] = slot;
+            next.dayCondCodes[dstIdx] = dCode;
         }
         if (!services::WeatherStore::save(*weatherStore_, next)) {
             g_server.send(500, "text/plain", "save failed");
@@ -962,6 +1025,7 @@ void WebTransferService::registerRoutes() {
         }
         *weather_ = next;
         weatherChanged_ = true;
+        liveRefreshNeeded_ = true;
         g_server.send(200, "text/plain", "ok");
     });
 
@@ -995,7 +1059,19 @@ void WebTransferService::registerRoutes() {
         next.rtcChipType = number("rtcChip", 0, 1, next.rtcChipType);
         next.rightKeyPin = number("rightKeyPin", 0, 5, next.rightKeyPin);
         next.batteryCalMv = number("batCalMv", -200, 200, next.batteryCalMv);
-        next.setLanguage(number("lang", 0, 1, next.language()));
+        if (g_server.hasArg("locale")) {
+            const String locArg = g_server.arg("locale");
+            ui::Lang matched = ui::Lang::kZhCn;
+            if (!ui::isSupportedLocale(locArg.c_str(), &matched)) {
+                ok = false;
+            } else {
+                next.setLocale(ui::localeCode(matched));
+            }
+        } else if (g_server.hasArg("lang")) {
+            const int langId = number("lang", 0, static_cast<int>(ui::Lang::kCount) - 1,
+                                      static_cast<int>(next.language()));
+            next.setLocale(ui::localeCode(ui::langFromConfig(static_cast<uint8_t>(langId))));
+        }
         if (!ok || !telemetry::validOffset(next.utcOffsetMinutes) ||
             (next.rightKeyPin != 0 && next.rightKeyPin != 3 && next.rightKeyPin != 5) ||
             g_server.arg("ssid").length() >= sizeof(next.wifiSsid) ||
@@ -1875,6 +1951,10 @@ void WebTransferService::commitConfig(const services::ReaderConfig& next, bool f
     if (font || next.fontPixelSize != cfg_.fontPixelSize ||
         std::strcmp(next.activeFontPath, cfg_.activeFontPath) != 0) {
         fontChanged_ = true;
+    }
+    if (std::strcmp(next.localeCode(), cfg_.localeCode()) != 0 ||
+        next.utcOffsetMinutes != cfg_.utcOffsetMinutes) {
+        liveRefreshNeeded_ = true;
     }
     if (!font) configChanged_ = true;
     cfg_ = next;

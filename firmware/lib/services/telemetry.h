@@ -25,8 +25,8 @@ bool parseOffset(const char* text, int16_t& result);
 
 struct ClockText {
     char time[8] = "--:--";
-    char date[20] = "----/--/--";
-    bool update(DateTime utc, int offsetMinutes);
+    char date[24] = "----/--/--";
+    bool update(DateTime utc, int offsetMinutes, const char* weekdayLabel = nullptr);
 };
 
 enum class RtcStatus : uint8_t { Ok, Io, LostPower, Stopped, Invalid };

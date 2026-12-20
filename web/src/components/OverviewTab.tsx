@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Messages } from '../i18n';
-import { formatBytes, formatUptime } from '../i18n';
+import { formatBytes, formatUptime, weatherCondText, weatherDaySlotText } from '../i18n';
 import type {
   ConfirmOptions,
   DeviceActionName,
@@ -55,27 +55,31 @@ interface OverviewTabProps {
 
 function emptyForecast() {
   return [
-    { label: '', cond: '', low: '', high: '' },
-    { label: '', cond: '', low: '', high: '' },
-    { label: '', cond: '', low: '', high: '' },
+    { label: '', cond: '', low: '', high: '', labelSlot: 0, condCode: 0 },
+    { label: '', cond: '', low: '', high: '', labelSlot: 0, condCode: 0 },
+    { label: '', cond: '', low: '', high: '', labelSlot: 0, condCode: 0 },
   ];
 }
 
-function weatherDataToForm(wd?: WeatherData): WeatherForm {
+function weatherDataToForm(wd?: WeatherData, lang?: Lang): WeatherForm {
   const fc = emptyForecast();
   if (wd?.forecast) {
     for (let i = 0; i < Math.min(3, wd.forecast.length); i++) {
+      const d = wd.forecast[i];
       fc[i] = {
-        label: wd.forecast[i].label || '',
-        cond: wd.forecast[i].cond || '',
-        low: wd.forecast[i].low || '',
-        high: wd.forecast[i].high || '',
+        label: lang ? weatherDaySlotText(lang, d.labelSlot, d.label || '') : d.label || '',
+        cond: lang ? weatherCondText(lang, d.condCode, d.cond || '') : d.cond || '',
+        low: d.low || '',
+        high: d.high || '',
+        labelSlot: d.labelSlot ?? 0,
+        condCode: d.condCode ?? 0,
       };
     }
   }
   return {
     city: wd?.city || '',
-    cond: wd?.cond || '',
+    cond: lang ? weatherCondText(lang, wd?.condCode, wd?.cond || '') : wd?.cond || '',
+    condCode: wd?.condCode ?? 0,
     temp: wd?.temp || '',
     min: wd?.min || '',
     max: wd?.max || '',
@@ -113,13 +117,13 @@ export function OverviewTab({
   const [wxModalOpen, setWxModalOpen] = useState(false);
   const [wxBusy, setWxBusy] = useState(false);
   const [wxFetching, setWxFetching] = useState(false);
-  const [wx, setWx] = useState<WeatherForm>(() => weatherDataToForm(status?.weatherData));
+  const [wx, setWx] = useState<WeatherForm>(() => weatherDataToForm(status?.weatherData, lang));
 
   useEffect(() => {
     if (!wxModalOpen && status?.weatherData) {
-      setWx(weatherDataToForm(status.weatherData));
+      setWx(weatherDataToForm(status.weatherData, lang));
     }
-  }, [status?.weatherData, wxModalOpen]);
+  }, [status?.weatherData, wxModalOpen, lang]);
 
   function addFiles(list: FileList | null) {
     if (!list || !list.length) return;
@@ -251,7 +255,13 @@ export function OverviewTab({
   function updateForecast(idx: number, field: 'label' | 'cond' | 'low' | 'high', val: string) {
     setWx((prev) => ({
       ...prev,
-      forecast: prev.forecast.map((d, i) => (i === idx ? { ...d, [field]: val } : d)),
+      forecast: prev.forecast.map((d, i) => {
+        if (i !== idx) return d;
+        const next = { ...d, [field]: val };
+        if (field === 'label') next.labelSlot = 0;
+        if (field === 'cond') next.condCode = 0;
+        return next;
+      }),
     }));
   }
 
@@ -259,7 +269,7 @@ export function OverviewTab({
     ? `${Math.round(status.heap / 1024)}K${status.maxBlock ? ` / ${Math.round(status.maxBlock / 1024)}K` : ''}`
     : '--';
   const diagText = status
-    ? `F${status.fullRefreshes || 0} / P${status.partialRefreshes || 0} | ${status.sessionMin || 0}m`
+    ? t.diagSummary(status.fullRefreshes || 0, status.partialRefreshes || 0, status.sessionMin || 0)
     : '--';
   const sdPct =
     status && status.sdTotal > 0 ? Math.min(100, Math.round((status.sdUsed * 100) / status.sdTotal)) : 0;
@@ -402,7 +412,7 @@ export function OverviewTab({
                 </div>
                 <div class="reading-meta">
                   <span class="row-meta">
-                    <span class="pill">{activeBook.sd ? 'SD' : 'Flash'}</span>
+                    <span class="pill">{activeBook.sd ? t.badgeSd : t.badgeFlash}</span>
                     <span class="mono">{formatBytes(activeBook.size)}</span>
                     <span class="mono">{activeBook.path}</span>
                   </span>
@@ -438,7 +448,7 @@ export function OverviewTab({
                   type="button"
                   class="btn-sm btn-outline"
                   onClick={() => {
-                    setWx(weatherDataToForm(status?.weatherData));
+                    setWx(weatherDataToForm(status?.weatherData, lang));
                     setWxModalOpen(true);
                   }}
                 >
@@ -453,11 +463,11 @@ export function OverviewTab({
                 <div class="wx-hero">
                   <div>
                     <div style="font-weight:800;font-size:15px;">
-                      {wd.city || '--'} | {wd.cond || '--'}
+                      {wd.city || '--'} | {weatherCondText(lang, wd.condCode, wd.cond) || '--'}
                     </div>
                     <div class="mono muted small" style="margin-top:3px;">
                       {wd.min && wd.max ? `${wd.min}° ~ ${wd.max}°C` : '--'}
-                      {wd.humi ? ` | RH ${wd.humi}%` : ''}
+                      {wd.humi ? ` | ${t.wxHumiShort(wd.humi)}` : ''}
                     </div>
                   </div>
                   <div class="wx-temp-big mono">{wd.temp ? `${wd.temp}°C` : '--'}</div>
@@ -466,8 +476,8 @@ export function OverviewTab({
                   <div class="wx-forecast-strip">
                     {wd.forecast.slice(0, 3).map((d, idx) => (
                       <div class="wx-day-chip" key={idx}>
-                        <span style="font-weight:700;">{d.label}</span>
-                        <span class="muted">{d.cond}</span>
+                        <span style="font-weight:700;">{weatherDaySlotText(lang, d.labelSlot, d.label)}</span>
+                        <span class="muted">{weatherCondText(lang, d.condCode, d.cond)}</span>
                         <span class="mono">
                           {d.low}°~{d.high}°
                         </span>
@@ -487,7 +497,7 @@ export function OverviewTab({
           <section class="card">
             <div class="card-head">
               <h2>{t.devStatus}</h2>
-              {status && <span class="mono muted small">{formatUptime(status.uptimeSec)}</span>}
+              {status && <span class="mono muted small">{formatUptime(status.uptimeSec, lang)}</span>}
             </div>
 
             <div class="kpi-grid">
@@ -639,7 +649,7 @@ export function OverviewTab({
                     <button
                       type="button"
                       class="btn-icon btn-subtle"
-                      aria-label="Remove"
+                      aria-label={t.ariaRemoveFile}
                       onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
                     >
                       <IconX size={13} />
@@ -685,6 +695,7 @@ export function OverviewTab({
               <button
                 type="button"
                 class="btn-icon btn-outline"
+                aria-label={t.ariaClose}
                 onClick={() => setWxModalOpen(false)}
               >
                 <IconX size={14} />
@@ -698,7 +709,7 @@ export function OverviewTab({
                     id="wxCity"
                     type="text"
                     maxLength={20}
-                    placeholder="Shanghai / 上海"
+                    placeholder={t.phCity}
                     value={wx.city}
                     onInput={(e) => setWx({ ...wx, city: e.currentTarget.value })}
                   />
@@ -720,9 +731,9 @@ export function OverviewTab({
                     id="wxCond"
                     type="text"
                     maxLength={16}
-                    placeholder="晴 / Clear"
+                    placeholder={t.phCond}
                     value={wx.cond}
-                    onInput={(e) => setWx({ ...wx, cond: e.currentTarget.value })}
+                    onInput={(e) => setWx({ ...wx, cond: e.currentTarget.value, condCode: 0 })}
                   />
                 </div>
                 <div class="field">
@@ -781,14 +792,20 @@ export function OverviewTab({
                       <input
                         type="text"
                         maxLength={7}
-                        placeholder={idx === 0 ? '今天' : idx === 1 ? '明天' : '后天'}
+                        placeholder={
+                          idx === 0
+                            ? t.weather.day.today
+                            : idx === 1
+                              ? t.weather.day.tomorrow
+                              : t.weather.day.day3
+                        }
                         value={d.label}
                         onInput={(e) => updateForecast(idx, 'label', e.currentTarget.value)}
                       />
                       <input
                         type="text"
                         maxLength={11}
-                        placeholder="晴"
+                        placeholder={t.weather.cond.clear}
                         value={d.cond}
                         onInput={(e) => updateForecast(idx, 'cond', e.currentTarget.value)}
                       />

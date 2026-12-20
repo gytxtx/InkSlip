@@ -55,17 +55,24 @@ public:
     uint32_t sessionPages() const { return pagesTurned_; }
     bool inReader() const { return inReader_; }
 
-    void formatDuration(char* out, size_t cap, bool english) const {
+    void formatDurationWith(char* out, size_t cap,
+                            const char* minutesFmt, const char* hoursMinutesFmt) const {
         if (!out || cap == 0) return;
         const uint32_t totalMin = activeSeconds() / 60u;
         if (totalMin < 60u) {
-            std::snprintf(out, cap, english ? "%um" : "%u分",
+            std::snprintf(out, cap, (minutesFmt && minutesFmt[0]) ? minutesFmt : "%um",
                           static_cast<unsigned>(totalMin));
         } else {
-            std::snprintf(out, cap, english ? "%uh%02um" : "%u时%02u分",
+            std::snprintf(out, cap,
+                          (hoursMinutesFmt && hoursMinutesFmt[0]) ? hoursMinutesFmt : "%uh%02um",
                           static_cast<unsigned>(totalMin / 60u),
                           static_cast<unsigned>(totalMin % 60u));
         }
+    }
+
+    void formatDuration(char* out, size_t cap, bool english) const {
+        formatDurationWith(out, cap, english ? "%um" : "%u分",
+                           english ? "%uh%02um" : "%u时%02u分");
     }
 
     void reset() {

@@ -777,25 +777,18 @@ void AppController::renderReaderFull() {
 
     // Fallback sample text when no ReaderEngine is bound
     char headerLine[48];
-    std::snprintf(headerLine, sizeof(headerLine), "[%s] Page %u / %u",
+    std::snprintf(headerLine, sizeof(headerLine), "[%s] %u / %u",
                   kLibraryTitles[activeBookIndex_ % kLibraryCount],
                   static_cast<unsigned>(readerPage_),
                   static_cast<unsigned>(readerTotalPages_));
 
-    const char* lines[6] = {
-        headerLine,
-        "Native 296x128 monochrome E-Ink UI.",
-        "Crisp 0px layout, Lucide icons.",
-        "MID<0.5s:Prev  RIGHT<0.5s:Next",
-        "MID 0.5-2s:Library  RIGHT 0.5-2s:Menu",
-        "Hold MID 2s:Home  Hold RIGHT 2s:Sleep",
-    };
-
+    const Lang lang = currentLang();
     for (int i = 0; i < 6; ++i) {
         const int16_t y = static_cast<int16_t>(4 + i * layout::kReaderLineStep);
+        const char* lineTxt = (i == 0) ? headerLine : sampleFallbackLine(lang, static_cast<uint8_t>(i - 1));
         font_.drawTextEllipsis(canvas_, layout::kReaderMarginX, y,
                                static_cast<uint16_t>(canvas_.width() - layout::kReaderMarginX * 2),
-                               lines[i], true);
+                               lineTxt, true);
     }
 
     const uint8_t pct = static_cast<uint8_t>(
@@ -916,7 +909,7 @@ void AppController::renderClockFull() {
     const char* condSrc = (telemetry_.outdoorCond && telemetry_.outdoorCond[0] != '\0')
                               ? telemetry_.outdoorCond
                               : telemetry_.outdoorWeather;
-    canvas_.drawBitmap1BppProgmem(178, 78, weatherIcon16(condSrc), 16, 16, true);
+    canvas_.drawBitmap1BppProgmem(178, 78, weatherIcon16ByCode(telemetry_.outdoorCondCode, condSrc), 16, 16, true);
     uiFont_.drawText(canvas_, 196, 80, text(StrId::kClockOutdoor), true);
 
     const bool hasOut = telemetry_.outdoorWeather && telemetry_.outdoorWeather[0] != '\0' &&
@@ -964,7 +957,7 @@ void AppController::renderWeatherFull() {
         const char* condSrc = (telemetry_.outdoorCond && telemetry_.outdoorCond[0] != '\0')
                                   ? telemetry_.outdoorCond
                                   : (hasDetail ? telemetry_.outdoorDetail : telemetry_.outdoorWeather);
-        canvas_.drawBitmap1BppProgmem(8, 28, weatherIcon24(condSrc), 24, 24, true);
+        canvas_.drawBitmap1BppProgmem(8, 28, weatherIcon24ByCode(telemetry_.outdoorCondCode, condSrc), 24, 24, true);
 
         char tempNum[16];
         extractTempDigits(hasStructured ? telemetry_.outdoorTemp
@@ -1011,7 +1004,7 @@ void AppController::renderWeatherFull() {
                 const bool hasLine = telemetry_.forecastLines[i] && telemetry_.forecastLines[i][0] != '\0';
                 if (hasDay) {
                     uiFont_.drawTextEllipsis(canvas_, 138, static_cast<int16_t>(ry + 2), 34, d.label, true);
-                    canvas_.drawBitmap1BppProgmem(173, ry, weatherIcon16(d.cond), 16, 16, true);
+                    canvas_.drawBitmap1BppProgmem(173, ry, weatherIcon16ByCode(d.condCode, d.cond), 16, 16, true);
                     int16_t rightEdge = 289;
                     if (d.tempRange && d.tempRange[0] != '\0') {
                         const uint16_t rw = uiFont_.measureText(d.tempRange);
@@ -1066,7 +1059,7 @@ void AppController::renderTransferFull() {
     const bool ready = pin[0] != '\0';
     const char* ssid = (telemetry_.wifiSsid && telemetry_.wifiSsid[0] != '\0')
                            ? telemetry_.wifiSsid
-                           : (ap ? app_info::kApSsid : "LAN");
+                           : (ap ? app_info::kApSsid : text(StrId::kTransferLanLabel));
 
     const char* badge = "...";
     if (ready) {

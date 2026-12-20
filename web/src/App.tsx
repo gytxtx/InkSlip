@@ -31,7 +31,14 @@ import { LibraryTab } from './components/LibraryTab';
 import { OverviewTab } from './components/OverviewTab';
 import { SettingsTab } from './components/SettingsTab';
 import { ConfirmDialog, PinInput6 } from './components/UiPrimitives';
-import { I18N } from './i18n';
+import {
+  I18N,
+  cacheLocale,
+  detectInitialLocale,
+  getLocaleInfo,
+  nextLocale,
+  resolveLocale,
+} from './i18n';
 import type {
   ConfigForm,
   ConfirmOptions,
@@ -59,7 +66,7 @@ function loadSavedTheme(): ThemeMode {
 
 export function App() {
   const [tab, setTab] = useState<TabId>('overview');
-  const [lang, setLang] = useState<Lang>('zh');
+  const [lang, setLang] = useState<Lang>(detectInitialLocale);
   const [theme, setTheme] = useState<ThemeMode>(loadSavedTheme);
   const [status, setStatus] = useState<DeviceStatus | null>(null);
   const [fonts, setFonts] = useState<FontItem[]>([]);
@@ -105,7 +112,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+    document.documentElement.lang = lang;
     document.title = I18N[lang].appTitle;
   }, [lang]);
 
@@ -158,9 +165,10 @@ export function App() {
       const s = await fetchStatus();
       setAuthState('authenticated');
       setStatus(s);
-      const nextLang: Lang = s.lang === 1 ? 'en' : 'zh';
+      const nextLang = resolveLocale(s.locale ?? s.lang);
       setLang(nextLang);
       langRef.current = nextLang;
+      cacheLocale(nextLang);
 
       const f = await fetchFonts();
       setFonts(f);
@@ -233,20 +241,22 @@ export function App() {
     setAuthState('locked');
   }
 
-  async function handleLanguageChange(val: 0 | 1) {
+  async function handleLanguageChange(next: Lang) {
+    const resolved = resolveLocale(next);
+    cacheLocale(resolved);
     if (authState !== 'authenticated') {
-      const next: Lang = val === 1 ? 'en' : 'zh';
-      setLang(next);
-      langRef.current = next;
+      setLang(resolved);
+      langRef.current = resolved;
       return;
     }
-    const ok = await saveLanguage(val);
+    const ok = await saveLanguage(resolved);
     if (ok) {
-      const next: Lang = val === 1 ? 'en' : 'zh';
-      setLang(next);
-      langRef.current = next;
-      setStatus((prev) => (prev ? { ...prev, lang: val } : prev));
-      showToast(I18N[next].saved);
+      const info = getLocaleInfo(resolved);
+      setLang(resolved);
+      langRef.current = resolved;
+      setStatus((prev) => (prev ? { ...prev, locale: resolved, lang: info.legacyId } : prev));
+      showToast(I18N[resolved].saved);
+      window.setTimeout(() => void loadAll(), 350);
     } else {
       showToast(t.saveFail);
     }
@@ -334,6 +344,8 @@ export function App() {
   ];
 
   const isLocked = authState === 'locked';
+  const nextLangCode = nextLocale(lang);
+  const nextLangLabel = getLocaleInfo(nextLangCode).shortLabel;
 
   return (
     <>
@@ -353,7 +365,7 @@ export function App() {
       <div class={`app-shell${!isLocked ? ' with-sidebar' : ''}`}>
         {/* Desktop Left Sidebar */}
         {!isLocked && (
-          <aside class="sidebar" aria-label="Sidebar">
+          <aside class="sidebar" aria-label={t.ariaSidebar}>
             <div class="sidebar-top">
               <div class="brand">
                 <div class="brand-mark mono">IS</div>
@@ -365,7 +377,7 @@ export function App() {
                 </div>
               </div>
 
-              <nav class="sidebar-nav" aria-label="Primary">
+              <nav class="sidebar-nav" aria-label={t.ariaPrimaryNav}>
                 {navItems.map((item) => (
                   <button
                     key={item.id}
@@ -415,9 +427,9 @@ export function App() {
                   type="button"
                   class="btn-sm btn-outline"
                   style="flex:1;"
-                  onClick={() => handleLanguageChange(lang === 'zh' ? 1 : 0)}
+                  onClick={() => void handleLanguageChange(nextLangCode)}
                 >
-                  {lang === 'en' ? '中文' : 'EN'}
+                  {nextLangLabel}
                 </button>
               </div>
               <div class="small muted" style="font-size:11px;line-height:1.3;">
@@ -462,9 +474,9 @@ export function App() {
                 <button
                   type="button"
                   class="btn-sm btn-outline"
-                  onClick={() => handleLanguageChange(lang === 'zh' ? 1 : 0)}
+                  onClick={() => void handleLanguageChange(nextLangCode)}
                 >
-                  {lang === 'en' ? '中文' : 'EN'}
+                  {nextLangLabel}
                 </button>
               </div>
             </div>
@@ -478,7 +490,7 @@ export function App() {
                     <IconLock size={16} />
                     <h2>{t.pinTitle}</h2>
                   </div>
-                  <span class="pill mono">6-DIGIT</span>
+                  <span class="pill mono">{t.pinBadge}</span>
                 </div>
                 <p class="desc">{t.pinDesc}</p>
                 <form onSubmit={handlePinSubmit}>
@@ -567,7 +579,7 @@ export function App() {
 
         {/* Mobile Bottom Navigation */}
         {!isLocked && (
-          <nav class="bottom-nav" aria-label="Primary Mobile">
+          <nav class="bottom-nav" aria-label={t.ariaMobileNav}>
             <div class="bottom-nav-inner">
               {navItems.map((item) => (
                 <button

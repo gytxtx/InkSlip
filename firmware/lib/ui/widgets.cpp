@@ -88,6 +88,43 @@ const uint8_t* weatherIcon16(const char* cond) {
     return icons::kCloudSun16;
 }
 
+const uint8_t* weatherIcon24ByCode(uint8_t condCode, const char* fallbackCondition) {
+    // Matches services::WeatherCondCode (1..12); 0 = custom text fallback.
+    switch (condCode) {
+        case 1u:  return icons::kSun24;             // clear
+        case 2u:  return icons::kWeather24;         // cloudy
+        case 3u:  return icons::kCloud24;           // overcast
+        case 4u:  return icons::kCloud24;           // fog
+        case 5u:                                    // drizzle
+        case 6u:                                    // rain
+        case 7u:                                    // heavyRain
+        case 9u:  return icons::kCloudRain24;       // showers
+        case 8u:                                    // snow
+        case 10u: return icons::kCloudSnow24;       // snowShowers
+        case 11u: return icons::kCloudLightning24;  // storm
+        case 12u: return icons::kWind24;            // windy
+        default:  return weatherIcon24(fallbackCondition);
+    }
+}
+
+const uint8_t* weatherIcon16ByCode(uint8_t condCode, const char* fallbackCondition) {
+    switch (condCode) {
+        case 1u:  return icons::kSun16;             // clear
+        case 2u:  return icons::kCloudSun16;        // cloudy
+        case 3u:  return icons::kCloud16;           // overcast
+        case 4u:  return icons::kCloud16;           // fog
+        case 5u:                                    // drizzle
+        case 6u:                                    // rain
+        case 7u:                                    // heavyRain
+        case 9u:  return icons::kCloudRain16;       // showers
+        case 8u:                                    // snow
+        case 10u: return icons::kCloudSnow16;       // snowShowers
+        case 11u: return icons::kCloudLightning16;  // storm
+        case 12u: return icons::kWind16;            // windy
+        default:  return weatherIcon16(fallbackCondition);
+    }
+}
+
 void drawHeaderBar(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                    const char* title, const char* rightText, int16_t batteryPct) {
     const int16_t cw = static_cast<int16_t>(canvas.width());

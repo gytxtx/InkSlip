@@ -36,6 +36,9 @@ void utc_offsets_are_display_only() {
     TEST_ASSERT_TRUE(display.update(utc, 480));
     TEST_ASSERT_EQUAL_STRING("00:00", display.time);
     TEST_ASSERT_EQUAL_STRING("2026-12-20 Sun", display.date);
+    TEST_ASSERT_TRUE(display.update(utc, 480, "周日"));
+    TEST_ASSERT_EQUAL_STRING("2026-12-20 周日", display.date);
+    TEST_ASSERT_TRUE(display.update(utc, 480));
     TEST_ASSERT_FALSE(display.update({2026,12,19,16,0,59}, 480));
     TEST_ASSERT_TRUE(display.update(utc, 0));
     TEST_ASSERT_EQUAL_STRING("16:00", display.time);
@@ -246,6 +249,7 @@ void weather_cache_persistence_backup_and_indoor_range() {
     services::WeatherSnapshot s{};
     std::strcpy(s.city, "Shanghai");
     std::strcpy(s.condition, "Clear");
+    s.condCode = static_cast<uint8_t>(services::WeatherCondCode::kClear);
     s.tempTenths = 146;
     s.minTenths = 82;
     s.maxTenths = 174;
@@ -256,10 +260,14 @@ void weather_cache_persistence_backup_and_indoor_range() {
     std::strcpy(s.days[0].cond, "Sunny");
     s.days[0].lowC = 8;
     s.days[0].highC = 17;
+    s.dayLabelSlots[0] = static_cast<uint8_t>(services::WeatherDaySlot::kToday);
+    s.dayCondCodes[0] = static_cast<uint8_t>(services::WeatherCondCode::kClear);
     std::strcpy(s.days[1].label, "Tue");
     std::strcpy(s.days[1].cond, "Rain");
     s.days[1].lowC = 6;
     s.days[1].highC = 12;
+    s.dayLabelSlots[1] = static_cast<uint8_t>(services::WeatherDaySlot::kTomorrow);
+    s.dayCondCodes[1] = static_cast<uint8_t>(services::WeatherCondCode::kRain);
 
     TEST_ASSERT_TRUE(services::WeatherStore::save(store, s));
     services::WeatherSnapshot loaded{};
@@ -267,6 +275,9 @@ void weather_cache_persistence_backup_and_indoor_range() {
     TEST_ASSERT_EQUAL_STRING("Shanghai", loaded.city);
     TEST_ASSERT_EQUAL_INT16(146, loaded.tempTenths);
     TEST_ASSERT_EQUAL_UINT8(2, loaded.forecastCount);
+    TEST_ASSERT_EQUAL_UINT8(1, loaded.condCode);
+    TEST_ASSERT_EQUAL_UINT8(1, loaded.dayLabelSlots[0]);
+    TEST_ASSERT_EQUAL_UINT8(6, loaded.dayCondCodes[1]);
     TEST_ASSERT_FALSE(loaded.isStale(120000u));
     TEST_ASSERT_TRUE(loaded.isStale(121600u));
 
@@ -280,8 +291,33 @@ void weather_cache_persistence_backup_and_indoor_range() {
     char text[64]{};
     services::WeatherStore::formatSummary(loaded, text, sizeof(text), false);
     TEST_ASSERT_EQUAL_STRING("Clear 15C", text);
+    services::WeatherStore::formatSummary(loaded, text, sizeof(text), false, "晴");
+    TEST_ASSERT_EQUAL_STRING("晴 15C", text);
     services::WeatherStore::formatDetail(loaded, text, sizeof(text), true);
     TEST_ASSERT_EQUAL_STRING("Shanghai Clear 15C (8~17C) *", text);
+    services::WeatherStore::formatDetail(loaded, text, sizeof(text), false, "晴");
+    TEST_ASSERT_EQUAL_STRING("Shanghai 晴 15C (8~17C)", text);
+
+    // Verify v1 -> v2 WeatherSnapshot migration preserves data with custom codes = 0
+    {
+        services::WeatherSnapshot v1{};
+        v1.version = 1;
+        std::strcpy(v1.city, "Nanjing");
+        std::strcpy(v1.condition, "Cloudy");
+        v1.tempTenths = 200;
+        constexpr size_t v1Prefix = offsetof(services::WeatherSnapshot, condCode);
+        uint8_t rawV1[v1Prefix + 4]{};
+        std::memcpy(rawV1, &v1, v1Prefix);
+        const uint32_t csum = hal::checksum32(rawV1, v1Prefix);
+        std::memcpy(rawV1 + v1Prefix, &csum, sizeof(csum));
+        store.replace(rawV1, sizeof(rawV1));
+
+        services::WeatherSnapshot migrated{};
+        TEST_ASSERT_TRUE(services::WeatherStore::load(store, migrated));
+        TEST_ASSERT_EQUAL_UINT16(services::WeatherSnapshot::kVersion, migrated.version);
+        TEST_ASSERT_EQUAL_STRING("Nanjing", migrated.city);
+        TEST_ASSERT_EQUAL_UINT8(0, migrated.condCode);
+    }
 
     services::IndoorRangeTracker indoor;
     indoor.observe(100, 22.5f, 45.0f);

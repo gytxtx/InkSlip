@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { scanWifi, uploadOtaFirmware } from '../api';
 import type { Messages } from '../i18n';
-import { formatBytes } from '../i18n';
-import type { ConfirmOptions, ConfigForm, DeviceStatus, ThemeMode, WifiNetwork } from '../types';
+import { SUPPORTED_LOCALES, formatBytes, getLocaleInfo, resolveLocale } from '../i18n';
+import type { ConfirmOptions, ConfigForm, DeviceStatus, Lang, ThemeMode, WifiNetwork } from '../types';
 import { IconCpu, IconDownload, IconLock, IconRotateCcw, IconUpload, IconWifi } from './Icons';
 import { InkSelect } from './UiPrimitives';
 
@@ -11,7 +11,7 @@ interface SettingsTabProps {
   status: DeviceStatus | null;
   theme: ThemeMode;
   onThemeChange: (mode: ThemeMode) => void;
-  onLanguageChange: (lang: 0 | 1) => Promise<void>;
+  onLanguageChange: (locale: Lang) => Promise<void>;
   onSave: (cfg: ConfigForm) => Promise<boolean>;
   onReset: () => Promise<void>;
   onNotify: (msg: string) => void;
@@ -21,7 +21,7 @@ interface SettingsTabProps {
 type SettingsSubTab = 'reading' | 'hardware' | 'network' | 'system';
 
 const FORM_KEYS: Array<keyof ConfigForm> = [
-  'lang',
+  'locale',
   'portrait',
   'fontSize',
   'fullClean',
@@ -42,8 +42,10 @@ const FORM_KEYS: Array<keyof ConfigForm> = [
 ];
 
 function statusToForm(s: DeviceStatus | null): ConfigForm {
+  const locale = resolveLocale(s?.locale ?? s?.lang);
   return {
-    lang: s?.lang ?? 0,
+    locale,
+    lang: getLocaleInfo(locale).legacyId,
     portrait: s?.portrait ?? 0,
     fontSize: s?.fontSize ?? 16,
     fullClean: s?.fullClean ?? 10,
@@ -175,7 +177,8 @@ export function SettingsTab({
       exportedAt: new Date().toISOString(),
       firmwareVersion: status?.version || '',
       config: {
-        lang: form.lang,
+        locale: form.locale,
+        lang: getLocaleInfo(form.locale).legacyId,
         portrait: form.portrait,
         fontSize: form.fontSize,
         fullClean: form.fullClean,
@@ -219,8 +222,16 @@ export function SettingsTab({
       const tzRaw = clampInt(src.utcOffsetMinutes, -720, 840, form.utcOffsetMinutes);
       const utcOffsetMinutes = tzRaw % 15 === 0 ? tzRaw : form.utcOffsetMinutes;
 
+      const nextLocale = resolveLocale(
+        typeof src.locale === 'string'
+          ? src.locale
+          : typeof src.lang === 'number' || typeof src.lang === 'string'
+            ? Number(src.lang)
+            : form.locale,
+      );
       const next: ConfigForm = {
-        lang: clampInt(src.lang, 0, 1, form.lang),
+        locale: nextLocale,
+        lang: getLocaleInfo(nextLocale).legacyId,
         portrait: clampInt(src.portrait, 0, 1, form.portrait),
         fontSize: clampInt(src.fontSize, 12, 24, form.fontSize),
         fullClean: clampInt(src.fullClean, 1, 50, form.fullClean),
@@ -291,15 +302,15 @@ export function SettingsTab({
             <label for="cfgLang">{t.lblLang}</label>
             <InkSelect
               id="cfgLang"
-              value={form.lang}
-              options={[
-                { value: 0, label: '简体中文' },
-                { value: 1, label: 'English' },
-              ]}
+              value={form.locale}
+              options={SUPPORTED_LOCALES.map((loc) => ({
+                value: loc.code,
+                label: loc.nativeName,
+              }))}
               onChange={(raw) => {
-                const v = (raw === 1 ? 1 : 0) as 0 | 1;
-                setForm((prev) => ({ ...prev, lang: v }));
-                void onLanguageChange(v);
+                const loc = resolveLocale(raw);
+                setForm((prev) => ({ ...prev, locale: loc, lang: getLocaleInfo(loc).legacyId }));
+                void onLanguageChange(loc);
               }}
             />
           </div>
@@ -537,7 +548,7 @@ export function SettingsTab({
               id="cfgSsid"
               type="text"
               maxLength={32}
-              placeholder="SSID"
+              placeholder={t.phSsid}
               value={form.ssid}
               onInput={(e) => setForm({ ...form, ssid: e.currentTarget.value })}
             />

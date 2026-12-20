@@ -102,14 +102,17 @@ DateTime shifted(DateTime date, int minutes) {
     return date;
 }
 
-bool ClockText::update(DateTime utc, int offsetMinutes) {
+bool ClockText::update(DateTime utc, int offsetMinutes, const char* weekdayLabel) {
     ClockText next;
     if (utc.valid() && validOffset(offsetMinutes)) {
         static const char* const days[] = {"Sun","Mon","Tue","Wed","Thu","Fri","Sat"};
         const auto local = shifted(utc, offsetMinutes);
+        const char* wd = (weekdayLabel && weekdayLabel[0] != '\0')
+                             ? weekdayLabel
+                             : days[local.weekday()];
         std::snprintf(next.time, sizeof(next.time), "%02u:%02u", local.hour, local.minute);
         std::snprintf(next.date, sizeof(next.date), "%04u-%02u-%02u %s",
-                      local.year, local.month, local.day, days[local.weekday()]);
+                      local.year, local.month, local.day, wd);
     }
     if (!std::strcmp(time, next.time) && !std::strcmp(date, next.date)) return false;
     *this = next;

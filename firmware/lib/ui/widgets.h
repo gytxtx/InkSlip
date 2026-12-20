@@ -120,8 +120,10 @@ void drawSleepScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 void drawQrCode(gfx::Canvas& canvas, int16_t boxX, int16_t boxY,
                 int16_t boxW, int16_t boxH, const gfx::QrCode& qr);
 
-// Weather condition text -> Lucide PROGMEM icon helpers.
+// Weather condition code / text -> Lucide PROGMEM icon helpers.
 const uint8_t* weatherIcon24(const char* condition);
 const uint8_t* weatherIcon16(const char* condition);
+const uint8_t* weatherIcon24ByCode(uint8_t condCode, const char* fallbackCondition = nullptr);
+const uint8_t* weatherIcon16ByCode(uint8_t condCode, const char* fallbackCondition = nullptr);
 
 }  // namespace ui
