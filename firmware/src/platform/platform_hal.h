@@ -106,6 +106,7 @@ private:
 
 // --- Network (Wi-Fi / HTTP / SNTP / OTA) ---
 void httpCollectHeaders(HttpServer& server, const char* keys[], size_t count);
+void httpOptimizeServer(HttpServer& server);
 void wifiSleep();
 void wifiWake();
 void wifiStartSta(const char* ssid, const char* pass);

@@ -46,6 +46,85 @@ public:
     uint8_t lastErrCode = 0;
     uint8_t lastErrData = 0;
 
+    bool info64(fs::FSInfo64& info) override {
+        if (!_mounted) return false;
+        const auto* vol = _fs.vol();
+        if (!vol) return false;
+        const uint32_t clusters = vol->clusterCount();
+        const uint32_t blockSize = vol->bytesPerCluster();
+        info.maxOpenFiles = 999;
+        info.blockSize = blockSize;
+        info.pageSize = 0;
+        info.maxPathLength = 255;
+        info.totalBytes = static_cast<uint64_t>(clusters) * static_cast<uint64_t>(blockSize);
+
+        // Fast path: read FAT32 FSInfo sector (~0.5ms) instead of scanning the entire FAT table
+        // over SPI (which can take 5-30s because MAINTAIN_FREE_CLUSTER_COUNT is 0 in ESP8266SdFat).
+        uint32_t freeCl = 0u;
+        bool hasFree = false;
+        if (vol->fatType() == 32 && _fs.card()) {
+            uint8_t sec[512];
+            auto le16 = [](const uint8_t* p) -> uint16_t {
+                return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
+            };
+            auto le32 = [](const uint8_t* p) -> uint32_t {
+                return static_cast<uint32_t>(p[0]) |
+                       (static_cast<uint32_t>(p[1]) << 8) |
+                       (static_cast<uint32_t>(p[2]) << 16) |
+                       (static_cast<uint32_t>(p[3]) << 24);
+            };
+            if (_fs.card()->readSector(0u, sec) && sec[510] == 0x55u && sec[511] == 0xAAu) {
+                uint32_t volStart = 0u;
+                bool haveVbr = (std::memcmp(sec + 82, "FAT32   ", 8) == 0);
+                if (!haveVbr) {
+                    const uint8_t partHint = _cfg._part;
+                    for (uint8_t p = 0; p < 4; ++p) {
+                        const uint8_t idx = (partHint >= 1 && partHint <= 4 && p == 0)
+                                                ? static_cast<uint8_t>(partHint - 1)
+                                                : p;
+                        const uint8_t* ent = sec + 446 + static_cast<size_t>(idx) * 16u;
+                        const uint8_t ptype = ent[4];
+                        const uint32_t lba = le32(ent + 8);
+                        if ((ptype == 0x0Bu || ptype == 0x0Cu) && lba > 0u) {
+                            volStart = lba;
+                            haveVbr = _fs.card()->readSector(volStart, sec) &&
+                                      sec[510] == 0x55u && sec[511] == 0xAAu &&
+                                      std::memcmp(sec + 82, "FAT32   ", 8) == 0;
+                            break;
+                        }
+                    }
+                }
+                if (haveVbr) {
+                    const uint16_t rsvd = le16(sec + 14);
+                    const uint16_t fsInfoRel = le16(sec + 48);
+                    if (fsInfoRel > 0u && fsInfoRel < rsvd &&
+                        _fs.card()->readSector(volStart + fsInfoRel, sec)) {
+                        if (le32(sec + 0) == 0x41615252u &&
+                            le32(sec + 484) == 0x61417272u &&
+                            le32(sec + 508) == 0xAA550000u) {
+                            const uint32_t fc = le32(sec + 488);
+                            if (fc != 0xFFFFFFFFu && fc <= clusters) {
+                                freeCl = fc;
+                                hasFree = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (!hasFree) {
+            // Fallback for FAT16 or cards with unset FSInfo; suspend WDT during full FAT scan.
+            wdtSuspend();
+            const int32_t fc = _fs.vol()->freeClusterCount();
+            wdtResume(8000);
+            if (fc >= 0 && static_cast<uint32_t>(fc) <= clusters) {
+                freeCl = static_cast<uint32_t>(fc);
+            }
+        }
+        info.usedBytes = static_cast<uint64_t>(clusters - freeCl) * static_cast<uint64_t>(blockSize);
+        return true;
+    }
+
     bool begin() override {
         if (_mounted) return true;
         lastCardOk = false;
@@ -295,6 +374,11 @@ bool DirIterator::next(char* nameOut, size_t nameCap, bool& isDirOut, uint32_t& 
 void DirIterator::close() {
     dir_ = fs::Dir{};
     open_ = false;
+}
+
+void httpOptimizeServer(HttpServer& server) {
+    // Disable Nagle's algorithm so chunked JSON and binary streams avoid TCP delayed-ACK stalls.
+    server.getServer().setNoDelay(true);
 }
 
 void wifiSleep() {

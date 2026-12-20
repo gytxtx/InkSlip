@@ -361,7 +361,9 @@ bool WebTransferService::startListener() {
         routesRegistered_ = true;
     }
     session_.activity(platform::millisNow());
+    storage_.invalidateLittleFsSpace();
     g_server.begin();
+    platform::httpOptimizeServer(g_server);
     Serial.printf_P(PSTR("[WEB] Started (%s:%s) http://%s heap=%u\n"),
                     isApMode() ? "AP" : "STA", ssid(), ipBuf_,
                     static_cast<unsigned>(platform::freeHeapBytes()));
@@ -490,6 +492,7 @@ void WebTransferService::registerRoutes() {
     };
     const RouteDef routes[] = {
         {PSTR("/"), HTTP_GET, &WebTransferService::routeIndex, nullptr},
+        {PSTR("/favicon.ico"), HTTP_GET, &WebTransferService::routeFavicon, nullptr},
         {PSTR("/api/auth"), HTTP_POST, &WebTransferService::routeAuth, nullptr},
         {PSTR("/api/status"), HTTP_GET, &WebTransferService::routeStatus, nullptr},
         {PSTR("/api/books"), HTTP_GET, &WebTransferService::routeBooks, nullptr},
@@ -540,7 +543,8 @@ void WebTransferService::routeIndex() {
     session_.activity(platform::millisNow());
     g_server.sendHeader(F("ETag"), kWebUiEtag);
     g_server.sendHeader(F("Cache-Control"), F("private, no-cache"));
-    if (g_server.header(F("If-None-Match")) == kWebUiEtag) {
+    g_server.sendHeader(F("Vary"), F("Accept-Encoding"));
+    if (g_server.header(F("If-None-Match")).indexOf(kWebUiEtag) >= 0) {
         sendTextP(304, PSTR(""));
         return;
     }
@@ -548,12 +552,19 @@ void WebTransferService::routeIndex() {
     g_server.send_P(200, kMimeHtmlP, reinterpret_cast<const char*>(kWebUiHtmlGz), kWebUiHtmlGzLen);
 }
 
+void WebTransferService::routeFavicon() {
+    g_server.sendHeader(F("Cache-Control"), F("public, max-age=86400"));
+    sendTextP(204, PSTR(""));
+}
+
 void WebTransferService::routeAuth() {
     if (!isRunning() || pin_[0] == '\0') {
         sendJsonP(503, PSTR("{\"ok\":false}"));
         return;
     }
-    if (g_server.header(F("X-Reader")) != "1") {
+    String readerHdr = g_server.header(F("X-Reader"));
+    readerHdr.trim();
+    if (readerHdr != "1") {
         sendTextP(403, PSTR("missing request header"));
         return;
     }
@@ -990,6 +1001,7 @@ void WebTransferService::routeDeleteBook() {
     char path[96];
     if (!parseStorageAndPath(isSd, path, sizeof(path), ".txt", false)) return;
     const bool ok = library_.deleteBookByPath(path, isSd);
+    if (ok) storage_.invalidateLittleFsSpace();
     sendTextP(ok ? 200 : 500, ok ? PSTR("ok") : PSTR("fail"));
 }
 
@@ -1112,6 +1124,7 @@ void WebTransferService::routeWeather() {
         sendTextP(500, PSTR("save failed"));
         return;
     }
+    storage_.invalidateLittleFsSpace();
     *weather_ = next;
     weatherChanged_ = true;
     liveRefreshNeeded_ = true;
@@ -1380,6 +1393,7 @@ void WebTransferService::routeFsMkdir() {
         status = 500;
     }
     if (isSd) bus_.release();
+    if (status == 200 && !isSd) storage_.invalidateLittleFsSpace();
     sendTextP(status, status == 200 ? PSTR("ok") : (status == 409 ? PSTR("already exists") : PSTR("mkdir failed")));
 }
 
@@ -1411,6 +1425,9 @@ void WebTransferService::routeFsRename() {
     if (isSd) bus_.release();
     if (status == 200 && services::PathUtil::hasExtIgnoreCase(from, ".txt")) {
         library_.removeIndexCache(from, isSd);
+        storage_.invalidateLittleFsSpace();
+    } else if (status == 200 && !isSd) {
+        storage_.invalidateLittleFsSpace();
     }
     sendTextP(status, status == 200 ? PSTR("ok") :
               (status == 404 ? PSTR("not found") : (status == 409 ? PSTR("conflict") : PSTR("rename failed"))));
@@ -1428,6 +1445,7 @@ void WebTransferService::routeFsDelete() {
     }
     if (!permanent && services::PathUtil::hasExtIgnoreCase(path, ".txt")) {
         const bool ok = library_.deleteBookByPath(path, isSd);
+        if (ok) storage_.invalidateLittleFsSpace();
         sendTextP(ok ? 200 : 500, ok ? PSTR("ok") : PSTR("delete failed"));
         return;
     }
@@ -1435,11 +1453,13 @@ void WebTransferService::routeFsDelete() {
     if (isSd) bus_.acquire(BusMode::kSpiSd);
     fs::FS& fs = isSd ? storage_.sdFs() : storage_.internalFs();
     int status = 200;
+    uint32_t removedSize = 0u;
     if (!fs.exists(path)) {
         status = 404;
     } else {
         File f = fs.open(path, "r");
         const bool isDir = f && f.isDirectory();
+        if (f && !isDir) removedSize = static_cast<uint32_t>(f.size());
         if (f) f.close();
         if (isDir) {
             platform::DirIterator d;
@@ -1458,8 +1478,16 @@ void WebTransferService::routeFsDelete() {
         }
     }
     if (isSd) bus_.release();
-    if (status == 200 && services::PathUtil::hasExtIgnoreCase(path, ".txt")) {
-        library_.removeIndexCache(path, isSd);
+    if (status == 200) {
+        if (isSd) {
+            if (removedSize > 0u) storage_.adjustSdUsedBytes(-static_cast<int64_t>(removedSize));
+        } else {
+            storage_.invalidateLittleFsSpace();
+        }
+        if (services::PathUtil::hasExtIgnoreCase(path, ".txt")) {
+            library_.removeIndexCache(path, isSd);
+            storage_.invalidateLittleFsSpace();
+        }
     }
     sendTextP(status, status == 200 ? PSTR("ok") :
               (status == 404 ? PSTR("not found") : (status == 409 ? PSTR("not empty") : PSTR("delete failed"))));
@@ -1653,6 +1681,7 @@ void WebTransferService::routeDeleteBookmarks() {
         sendTextP(500, PSTR("save failed"));
         return;
     }
+    storage_.invalidateLittleFsSpace();
     if (isAct && activeBookmarks_) {
         *activeBookmarks_ = bmk;
     }
@@ -1688,6 +1717,7 @@ void WebTransferService::routeResetProgress() {
         sendTextP(500, PSTR("save failed"));
         return;
     }
+    storage_.invalidateLittleFsSpace();
     if (isAct && activeBookmarks_) {
         *activeBookmarks_ = bmk;
     }
@@ -1783,6 +1813,7 @@ void WebTransferService::routeSaveSleepNote() {
         sendTextP(500, PSTR("save failed"));
         return;
     }
+    storage_.invalidateLittleFsSpace();
     *sleepNote_ = next;
     sendTextP(200, PSTR("ok"));
 }
@@ -1803,6 +1834,7 @@ void WebTransferService::routeDeleteWallpaper() {
     auto& fs = storage_.internalFs();
     if (fs.exists("/config/sleep.bin")) {
         fs.remove("/config/sleep.bin");
+        storage_.invalidateLittleFsSpace();
     }
     sendTextP(200, PSTR("ok"));
 }
@@ -1821,7 +1853,8 @@ bool WebTransferService::authorized(bool respond, bool cacheable) {
         }
         return false;
     }
-    const String tok = g_server.header(F("X-Reader-Token"));
+    String tok = g_server.header(F("X-Reader-Token"));
+    tok.trim();
     const bool tokenOk = constantTimeEquals(tok.c_str(), sessionToken_);
     const bool basicOk = !tokenOk && g_server.authenticate("admin", pin_);
     if (!tokenOk && !basicOk) {
@@ -1831,9 +1864,13 @@ bool WebTransferService::authorized(bool respond, bool cacheable) {
         }
         return false;
     }
-    if (g_server.method() != HTTP_GET && g_server.header(F("X-Reader")) != "1") {
-        if (respond) sendTextP(403, PSTR("missing request header"));
-        return false;
+    if (g_server.method() != HTTP_GET) {
+        String readerHdr = g_server.header(F("X-Reader"));
+        readerHdr.trim();
+        if (readerHdr != "1") {
+            if (respond) sendTextP(403, PSTR("missing request header"));
+            return false;
+        }
     }
     session_.activity(platform::millisNow());
     if (respond && !cacheable) g_server.sendHeader(F("Cache-Control"), F("no-store"));
@@ -1856,7 +1893,10 @@ void WebTransferService::handleUpload(bool fromFileManager) {
     auto& part = g_server.upload();
     if (part.status == UPLOAD_FILE_START) {
         cancelUpload();
-        if (!authorized(false)) return;
+        if (!authorized(false)) {
+            uploadStatus_ = 401;
+            return;
+        }
         const String sdArg = g_server.arg("sd");
         if (fromFileManager || sdArg.length()) {
             if (sdArg.length()) {
@@ -1908,6 +1948,13 @@ void WebTransferService::handleUpload(bool fromFileManager) {
     } else if (part.status == UPLOAD_FILE_END) {
         uploadFile_.close();
         uploadStatus_ = upload_.finish(fs, part.totalSize) ? 200 : 500;
+        if (uploadStatus_ == 200) {
+            if (uploadToSd_) {
+                storage_.adjustSdUsedBytes(static_cast<int64_t>(part.totalSize));
+            } else {
+                storage_.invalidateLittleFsSpace();
+            }
+        }
     }
     if (uploadStatus_ >= 400 && upload_.pending()) {
         if (uploadFile_) uploadFile_.close();
@@ -1974,6 +2021,7 @@ void WebTransferService::handleWallpaperUpload() {
         if (fs.exists("/config/sleep.bin")) fs.remove("/config/sleep.bin");
         if (fs.rename("/config/sleep.bin.part", "/config/sleep.bin")) {
             wallStatus_ = 200;
+            storage_.invalidateLittleFsSpace();
         } else {
             fs.remove("/config/sleep.bin.part");
             wallStatus_ = 500;
@@ -2067,6 +2115,7 @@ void WebTransferService::commitConfig(const services::ReaderConfig& next, bool f
         sendTextP(500, PSTR("not persisted"));
         return;
     }
+    storage_.invalidateLittleFsSpace();
     if (font || next.fontPixelSize != cfg_.fontPixelSize ||
         std::strcmp(next.activeFontPath, cfg_.activeFontPath) != 0) {
         fontChanged_ = true;

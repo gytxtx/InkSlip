@@ -120,6 +120,7 @@ private:
 
     // Route handlers (dispatched via single MemberCallback functor to avoid 30 std::function instantiations)
     void routeIndex();
+    void routeFavicon();
     void routeAuth();
     void routeStatus();
     void routeBooks();

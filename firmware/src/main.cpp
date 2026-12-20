@@ -814,7 +814,7 @@ void loop() {
         static_cast<uint32_t>(platform::millisNow() - g_lastActivityMs),
         g_cfg.lowPowerIdle, g_web.isRunning(), bgWorkPending, anyKeyDown);
     platform::setCpuLowPower(loopPlan.cpuLowPower);
-    platform::delayMs(loopPlan.pollDelayMs);
+    platform::delayMs((g_web.isRunning() && !g_web.connecting()) ? 1u : loopPlan.pollDelayMs);
 }
 
 #elif defined(NATIVE_SIM)

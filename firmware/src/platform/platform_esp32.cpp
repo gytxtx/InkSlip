@@ -301,6 +301,10 @@ void DirIterator::close() {
     if (dir_) dir_.close();
 }
 
+void httpOptimizeServer(HttpServer& /*server*/) {
+    // Arduino-ESP32 WebServer::begin() enables TCP_NODELAY internally.
+}
+
 void wifiSleep() {
     WiFi.mode(WIFI_OFF);
 }

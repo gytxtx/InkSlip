@@ -58,6 +58,7 @@ fs::FS& StorageManager::sdFs() {
 bool StorageManager::mountLittleFs() {
     if (lfsReady_) return true;
     lfsReady_ = platform::mountLittleFsNoFormat();
+    lfsSpaceValid_ = false;
     return lfsReady_;
 }
 
@@ -90,11 +91,13 @@ bool StorageManager::mountSd() {
             sdDiag_, sizeof(sdDiag_));
         platform::wdtResume(8000);
         bus_.release();
+        sdSpaceValid_ = false;
         return sdReady_;
     }
 }
 
 void StorageManager::unmountSd() {
+    sdSpaceValid_ = false;
     if (!sdReady_) return;
     bus_.acquire(BusMode::kSpiSd);
     platform::sdUnmount();
@@ -104,16 +107,37 @@ void StorageManager::unmountSd() {
 
 StorageManager::SpaceInfo StorageManager::littleFsSpace() const {
     if (!lfsReady_) return {};
-    return platform::littleFsSpace();
+    if (!lfsSpaceValid_) {
+        lfsSpaceCache_ = platform::littleFsSpace();
+        lfsSpaceValid_ = lfsSpaceCache_.ready;
+    }
+    return lfsSpaceCache_;
 }
 
 StorageManager::SpaceInfo StorageManager::sdSpace() {
-    SpaceInfo out{};
-    if (!sdReady_) return out;
-    bus_.acquire(BusMode::kSpiSd);
-    out = platform::sdSpace();
-    bus_.release();
-    return out;
+    if (!sdReady_) return {};
+    if (!sdSpaceValid_) {
+        bus_.acquire(BusMode::kSpiSd);
+        sdSpaceCache_ = platform::sdSpace();
+        bus_.release();
+        sdSpaceValid_ = sdSpaceCache_.ready;
+    }
+    return sdSpaceCache_;
+}
+
+void StorageManager::adjustSdUsedBytes(int64_t deltaBytes) {
+    if (!sdSpaceValid_) return;
+    if (deltaBytes >= 0) {
+        const uint64_t add = static_cast<uint64_t>(deltaBytes);
+        sdSpaceCache_.usedBytes =
+            (add >= sdSpaceCache_.totalBytes - sdSpaceCache_.usedBytes)
+                ? sdSpaceCache_.totalBytes
+                : (sdSpaceCache_.usedBytes + add);
+    } else {
+        const uint64_t sub = static_cast<uint64_t>(-deltaBytes);
+        sdSpaceCache_.usedBytes =
+            (sub >= sdSpaceCache_.usedBytes) ? 0u : (sdSpaceCache_.usedBytes - sub);
+    }
 }
 
 bool FsReadStream::open(fs::FS& filesystem, const char* path, BusManager* bus, bool isSd) {

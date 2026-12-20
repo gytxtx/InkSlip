@@ -28,12 +28,19 @@ public:
     fs::FS& sdFs();
     SpaceInfo littleFsSpace() const;
     SpaceInfo sdSpace();
+    void invalidateLittleFsSpace() const { lfsSpaceValid_ = false; }
+    void invalidateSdSpace() { sdSpaceValid_ = false; }
+    void adjustSdUsedBytes(int64_t deltaBytes);
 
 private:
     BusManager& bus_;
     bool lfsReady_ = false;
     bool sdReady_ = false;
     char sdDiag_[28] = "None";
+    mutable SpaceInfo lfsSpaceCache_{};
+    mutable bool lfsSpaceValid_ = false;
+    SpaceInfo sdSpaceCache_{};
+    bool sdSpaceValid_ = false;
 };
 
 // IReadStream adapter over Arduino FS File (works for both LittleFS and SD).
