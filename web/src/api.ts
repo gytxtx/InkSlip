@@ -1,4 +1,4 @@
-import { getLocaleInfo } from './i18n';
+import { encodeConfigForm } from './deviceConfig';
 import type {
   BookBookmarksResult,
   BookItem,
@@ -451,44 +451,13 @@ export async function syncWeather(form: WeatherForm): Promise<boolean> {
   }
 }
 
-export async function saveLanguage(locale: Lang): Promise<boolean> {
-  try {
-    const info = getLocaleInfo(locale);
-    const res = await request('/api/config', {
-      method: 'POST',
-      body: new URLSearchParams({ locale: info.code, lang: String(info.legacyId) }),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
+export function saveLanguage(locale: Lang): Promise<boolean> {
+  return saveConfig({ locale });
 }
 
-export async function saveConfig(cfg: ConfigForm): Promise<boolean> {
-  const info = getLocaleInfo(cfg.locale);
-  const body = new URLSearchParams({
-    locale: info.code,
-    lang: String(info.legacyId),
-    portrait: String(cfg.portrait),
-    fontSize: String(cfg.fontSize),
-    fullClean: String(cfg.fullClean),
-    autoSleep: String(cfg.autoSleep),
-    right2s: String(cfg.right2s),
-    layout: String(cfg.layout),
-    statusBar: String(cfg.statusBar),
-    kinsoku: String(cfg.kinsoku),
-    wordWrap: String(cfg.wordWrap),
-    bootPage: String(cfg.bootPage),
-    utcOffsetMinutes: String(cfg.utcOffsetMinutes),
-    rtcChip: String(cfg.rtcChip),
-    rightKeyPin: String(cfg.rightKeyPin),
-    batCalMv: String(cfg.batCalMv),
-    ssid: cfg.ssid,
-    pass: cfg.pass,
-    ntpServer: cfg.ntpServer.trim(),
-  });
+export async function saveConfig(cfg: Partial<ConfigForm>): Promise<boolean> {
   try {
-    const res = await request('/api/config', { method: 'POST', body });
+    const res = await request('/api/config', { method: 'POST', body: encodeConfigForm(cfg) });
     return res.ok;
   } catch {
     return false;

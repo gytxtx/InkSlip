@@ -436,14 +436,13 @@ static void syncLocalConfigChanges() {
         pushTelemetryToApp();
         if (g_storage.isLittleFsReady()) {
             const bool ok = services::ConfigStore::save(g_cfgStore, g_cfg);
-            Serial.printf("[CFG] Saved (%s): clean=%u sleep=%u r2s=%u rtc=%u rpin=%u flags=0x%02X\n",
+            Serial.printf("[CFG] Saved (%s): clean=%u sleep=%u r2s=%u rtc=%u rpin=%u\n",
                           ok ? "ok" : "fail",
                           static_cast<unsigned>(g_cfg.fullCleanEveryPages),
                           static_cast<unsigned>(g_cfg.autoSleepMinutes),
                           static_cast<unsigned>(g_cfg.rightHold2sAction),
                           static_cast<unsigned>(g_cfg.rtcChipType),
-                          static_cast<unsigned>(g_cfg.rightKeyPin),
-                          static_cast<unsigned>(g_cfg.flags));
+                          static_cast<unsigned>(g_cfg.rightKeyPin));
         }
     }
     if (g_app.consumeTelemetryRefreshRequested()) {

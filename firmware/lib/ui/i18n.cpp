@@ -87,10 +87,6 @@ const bool kLocaleShowLunar[kLangCount] = {
     true,
     false,
 };
-const uint8_t kLocaleLegacyIds[kLangCount] = {
-    0u,
-    1u,
-};
 
 const char kNative_0[] I18N_PROGMEM = "简体中文";
 const char kNative_1[] I18N_PROGMEM = "English";
@@ -819,13 +815,6 @@ Lang langFromLocale(const char* locale) {
     return isSupportedLocale(locale, &matched) ? matched : Lang::kZhCn;
 }
 
-Lang langFromConfig(uint8_t rawLegacyId) {
-    for (size_t i = 0; i < kLangCount; ++i) {
-        if (kLocaleLegacyIds[i] == rawLegacyId) return static_cast<Lang>(i);
-    }
-    return Lang::kZhCn;
-}
-
 const char* localeCode(Lang lang) {
     return kLocaleCodes[langIdx(lang)];
 }
@@ -836,10 +825,6 @@ const char* localeNativeName(Lang lang) {
 
 bool localeShowLunar(Lang lang) {
     return kLocaleShowLunar[langIdx(lang)];
-}
-
-uint8_t localeLegacyId(Lang lang) {
-    return kLocaleLegacyIds[langIdx(lang)];
 }
 
 Lang nextLang(Lang lang) {

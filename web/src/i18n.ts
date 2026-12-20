@@ -12,11 +12,7 @@ export * from './i18n_generated';
 
 const LOCALE_CACHE_KEY = 'inkslip_locale';
 
-export function resolveLocale(raw?: string | number | null): LocaleCode {
-  if (typeof raw === 'number' && Number.isFinite(raw)) {
-    const byId = SUPPORTED_LOCALES.find((l) => l.legacyId === raw);
-    if (byId) return byId.code;
-  }
+export function resolveLocale(raw?: string | null): LocaleCode {
   if (typeof raw === 'string') {
     const clean = raw.trim().replace(/_/g, '-').toLowerCase();
     if (clean) {

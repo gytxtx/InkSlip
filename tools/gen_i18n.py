@@ -136,11 +136,10 @@ def load_locales() -> list[tuple[pathlib.Path, dict[str, Any]]]:
         data = json.loads(f.read_text(encoding="utf-8"))
         loaded.append((f, data))
 
-    def sort_key(item: tuple[pathlib.Path, dict[str, Any]]) -> tuple[int, int, str]:
+    def sort_key(item: tuple[pathlib.Path, dict[str, Any]]) -> tuple[int, str]:
         meta = item[1].get("_meta", {})
         code = str(meta.get("code", ""))
-        legacy = int(meta.get("legacyLangId", 255))
-        return (0 if code == "zh-CN" else 1, legacy, code)
+        return (0 if code == "zh-CN" else 1, code)
 
     loaded.sort(key=sort_key)
     return loaded
@@ -336,12 +335,10 @@ def generate_fw_header(locales: list[tuple[pathlib.Path, dict[str, Any]]]) -> st
     lines.append("")
     lines.extend([
         "Lang langFromLocale(const char* locale);",
-        "Lang langFromConfig(uint8_t rawLegacyId);",
         "bool isSupportedLocale(const char* locale, Lang* out = nullptr);",
         "const char* localeCode(Lang lang);",
         "const char* localeNativeName(Lang lang);",
         "bool localeShowLunar(Lang lang);",
-        "uint8_t localeLegacyId(Lang lang);",
         "Lang nextLang(Lang lang);",
         "",
         "const char* tr(Lang lang, StrId id);",
@@ -464,10 +461,6 @@ def generate_fw_source(locales: list[tuple[pathlib.Path, dict[str, Any]]]) -> st
     for _, data in locales:
         lines.append(f"    {'true' if data['_meta']['showLunar'] else 'false'},")
     lines.append("};")
-    lines.append("const uint8_t kLocaleLegacyIds[kLangCount] = {")
-    for _, data in locales:
-        lines.append(f"    {int(data['_meta']['legacyLangId'])}u,")
-    lines.append("};")
     lines.append("")
 
     # Emit PROGMEM string pools
@@ -561,13 +554,6 @@ def generate_fw_source(locales: list[tuple[pathlib.Path, dict[str, Any]]]) -> st
         "    return isSupportedLocale(locale, &matched) ? matched : Lang::kZhCn;",
         "}",
         "",
-        "Lang langFromConfig(uint8_t rawLegacyId) {",
-        "    for (size_t i = 0; i < kLangCount; ++i) {",
-        "        if (kLocaleLegacyIds[i] == rawLegacyId) return static_cast<Lang>(i);",
-        "    }",
-        "    return Lang::kZhCn;",
-        "}",
-        "",
         "const char* localeCode(Lang lang) {",
         "    return kLocaleCodes[langIdx(lang)];",
         "}",
@@ -578,10 +564,6 @@ def generate_fw_source(locales: list[tuple[pathlib.Path, dict[str, Any]]]) -> st
         "",
         "bool localeShowLunar(Lang lang) {",
         "    return kLocaleShowLunar[langIdx(lang)];",
-        "}",
-        "",
-        "uint8_t localeLegacyId(Lang lang) {",
-        "    return kLocaleLegacyIds[langIdx(lang)];",
         "}",
         "",
         "Lang nextLang(Lang lang) {",
@@ -685,7 +667,6 @@ def generate_web_ts(locales: list[tuple[pathlib.Path, dict[str, Any]]]) -> str:
         "  readonly nativeName: string;",
         "  readonly shortLabel: string;",
         "  readonly showLunar: boolean;",
-        "  readonly legacyId: number;",
         "}",
         "",
         f"export const DEFAULT_LOCALE: LocaleCode = {ts_escape_str(locale_codes[0])};",
@@ -699,8 +680,7 @@ def generate_web_ts(locales: list[tuple[pathlib.Path, dict[str, Any]]]) -> str:
             f" code: {ts_escape_str(m['code'])},"
             f" nativeName: {ts_escape_str(m['nativeName'])},"
             f" shortLabel: {ts_escape_str(m['shortLabel'])},"
-            f" showLunar: {'true' if m['showLunar'] else 'false'},"
-            f" legacyId: {int(m['legacyLangId'])}"
+            f" showLunar: {'true' if m['showLunar'] else 'false'}"
             " },"
         )
     lines.append("] as const;")

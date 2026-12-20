@@ -1,3 +1,5 @@
+import type { DeviceConfig } from './deviceConfig';
+export type { ConfigForm } from './deviceConfig';
 import type { LocaleCode } from './i18n_generated';
 
 export type Lang = LocaleCode;
@@ -58,26 +60,9 @@ export interface DeviceStatus {
   font: string;
   builtinFontPx?: number;
   builtinFontGlyphs?: number;
-  fontSize: number;
-  portrait: number;
-  fullClean: number;
-  autoSleep: number;
-  right2s: number;
-  layout: number;
-  statusBar: number;
-  kinsoku: number;
-  wordWrap: number;
-  bootPage: number;
-  rtcChip: number;
-  rightKeyPin: number;
-  batCalMv: number;
-  lang: number;
-  locale?: LocaleCode;
+  config: DeviceConfig;
   timeValid: boolean;
-  utcOffsetMinutes: number;
   rtcVerified: boolean;
-  ssid: string;
-  ntpServer: string;
   version?: string;
   chip?: string;
   board?: string;
@@ -158,28 +143,6 @@ export interface WeatherForm {
   max: string;
   humi: string;
   forecast: ForecastDayForm[];
-}
-
-export interface ConfigForm {
-  locale: LocaleCode;
-  lang: number;
-  portrait: number;
-  fontSize: number;
-  fullClean: number;
-  autoSleep: number;
-  right2s: number;
-  layout: number;
-  statusBar: number;
-  kinsoku: number;
-  wordWrap: number;
-  bootPage: number;
-  utcOffsetMinutes: number;
-  rtcChip: number;
-  rightKeyPin: number;
-  batCalMv: number;
-  ssid: string;
-  pass: string;
-  ntpServer: string;
 }
 
 export interface TimeSyncResult {

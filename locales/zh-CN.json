@@ -4,8 +4,7 @@
     "enumName": "kZhCn",
     "nativeName": "简体中文",
     "shortLabel": "中文",
-    "showLunar": true,
-    "legacyLangId": 0
+    "showLunar": true
   },
   "shared": {
     "weather": {

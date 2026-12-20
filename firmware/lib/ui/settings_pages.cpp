@@ -471,7 +471,7 @@ RenderResult AppController::activateSettingItem(uint16_t itemIndex) {
             break;
         case kSetFontSize:
             config_->fontPixelSize = static_cast<uint8_t>(
-                nextPresetValue(sanitizeFontSize(config_->fontPixelSize), kFontSizePresets));
+                nextPresetValue(sanitizeFontSize(config_->fontPixelSize), services::kReaderFontSizes));
             fontReloadPending_ = true;
             readerLayoutDirty_ = true;
             modified = true;

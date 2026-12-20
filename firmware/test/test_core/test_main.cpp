@@ -340,31 +340,56 @@ void test_config_store_roundtrip_and_corruption_fallback() {
             return true;
         }
         size_t previous(uint8_t* dst, size_t n) const override {
-            if (!backupValid || n < sizeof(backup)) return 0;
-            std::memcpy(dst, &backup, sizeof(backup));
-            return sizeof(backup);
+            if (n < backupLen) return 0;
+            std::memcpy(dst, backup, backupLen);
+            return backupLen;
         }
-        services::ReaderConfig backup{};
-        bool backupValid = false;
-        uint8_t buf_[512]{};
+        uint8_t backup[1280]{};
+        size_t backupLen = 0;
+        uint8_t buf_[1280]{};
         uint32_t len_ = 0;
     } store;
 
     services::ReaderConfig cfg{};
     cfg.utcOffsetMinutes = -210;
     cfg.fullCleanEveryPages = 5;
-    cfg.lastBookOffset = 123456u;
+    cfg.lastBookOffset = UINT32_MAX;
+    cfg.setLastBook("/books/样例=0.txt", true);
+    cfg.setReaderPortrait(true);
+    cfg.setKinsokuEnabled(false);
+    cfg.rightKeyPin = 5;
+    cfg.rightHold2sAction = 1;
+    cfg.rtcChipType = 1;
+    cfg.setLocale("en");
     std::strcpy(cfg.activeFontPath, "/fonts/hei16.rfnt");
-    std::strcpy(cfg.wifiSsid, "HomeWiFi");
+    std::strcpy(cfg.wifiSsid, "  WiFi=100% \r\n");
+    std::strcpy(cfg.wifiPass, "a%3D=b\n");
     TEST_ASSERT_TRUE(services::ConfigStore::save(store, cfg));
+
+    const auto* record = reinterpret_cast<const char*>(store.buf_);
+    TEST_ASSERT_EQUAL_STRING_LEN("version=5\n", record, 10);
+    TEST_ASSERT_NOT_NULL(std::strstr(record, "\nreaderOrientation=portrait\n"));
+    TEST_ASSERT_NOT_NULL(std::strstr(record, "\nrightHoldAction=web-transfer\n"));
+    TEST_ASSERT_NOT_NULL(std::strstr(record, "\nrtcChip=rx8025t\n"));
+    TEST_ASSERT_NOT_NULL(std::strstr(record, "\nrightKeyPin=gpio5\n"));
+    TEST_ASSERT_NOT_NULL(std::strstr(record, "\nkinsoku=false\n"));
+    TEST_ASSERT_NOT_NULL(std::strstr(record, "\nwifiSsid=  WiFi=100%25 %0D%0A\n"));
+    TEST_ASSERT_NOT_NULL(std::strstr(record, "\nlastBookStorage=sd\n"));
+    TEST_ASSERT_NOT_NULL(std::strstr(record, "\nchecksum="));
 
     services::ReaderConfig loaded{};
     TEST_ASSERT_TRUE(services::ConfigStore::load(store, loaded));
     TEST_ASSERT_EQUAL_INT16(-210, loaded.utcOffsetMinutes);
     TEST_ASSERT_EQUAL_UINT16(5, loaded.fullCleanEveryPages);
-    TEST_ASSERT_EQUAL_UINT32(123456u, loaded.lastBookOffset);
+    TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, loaded.lastBookOffset);
     TEST_ASSERT_EQUAL_STRING("/fonts/hei16.rfnt", loaded.activeFontPath);
-    TEST_ASSERT_EQUAL_STRING("HomeWiFi", loaded.wifiSsid);
+    TEST_ASSERT_EQUAL_STRING("  WiFi=100% \r\n", loaded.wifiSsid);
+    TEST_ASSERT_EQUAL_STRING("a%3D=b\n", loaded.wifiPass);
+    TEST_ASSERT_TRUE(loaded.matchesLastBook("/books/样例=0.txt", true));
+    TEST_ASSERT_TRUE(loaded.readerPortrait());
+    TEST_ASSERT_FALSE(loaded.kinsokuEnabled());
+    TEST_ASSERT_EQUAL_UINT8(5, loaded.rightKeyPin);
+    std::memcpy(store.backup, store.buf_, store.len_);
 
     // Flip a byte to simulate flash corruption -> must reject and return safe defaults
     store.buf_[10] ^= 0xFFu;
@@ -372,11 +397,10 @@ void test_config_store_roundtrip_and_corruption_fallback() {
     TEST_ASSERT_FALSE(services::ConfigStore::load(store, fallback));
     TEST_ASSERT_EQUAL_UINT16(10, fallback.fullCleanEveryPages);
 
-    store.backup = loaded;
-    store.backupValid = true;
+    store.backupLen = store.len_;
     TEST_ASSERT_TRUE(services::ConfigStore::load(store, fallback));
-    TEST_ASSERT_EQUAL_STRING("HomeWiFi", fallback.wifiSsid);
-    store.backupValid = false;
+    TEST_ASSERT_EQUAL_STRING("  WiFi=100% \r\n", fallback.wifiSsid);
+    store.backupLen = 0;
     auto invalid = cfg;
     invalid.rightKeyPin = 4;
     TEST_ASSERT_FALSE(services::ConfigStore::save(store, invalid));
@@ -384,66 +408,36 @@ void test_config_store_roundtrip_and_corruption_fallback() {
     invalid.autoSleepMinutes = 65535;
     TEST_ASSERT_FALSE(services::ConfigStore::save(store, invalid));
 
-    // Rebuild a v1 record with the original packed layout and FNV checksum.
-    cfg.version = 1;
-    constexpr size_t prefix = offsetof(services::ReaderConfig, utcOffsetMinutes);
-    std::memcpy(store.buf_, &cfg, prefix);
-    uint32_t checksum = 2166136261u;
-    for (size_t i = 0; i < prefix; ++i) checksum = (checksum ^ store.buf_[i]) * 16777619u;
-    std::memcpy(store.buf_ + prefix, &checksum, sizeof(checksum));
-    store.len_ = prefix + sizeof(checksum);
-    TEST_ASSERT_TRUE(services::ConfigStore::load(store, fallback));
-    TEST_ASSERT_EQUAL_INT16(480, fallback.utcOffsetMinutes);
-    TEST_ASSERT_EQUAL_UINT32(123456u, fallback.lastBookOffset);
-    TEST_ASSERT_EQUAL_STRING("HomeWiFi", fallback.wifiSsid);
-    TEST_ASSERT_TRUE(services::ConfigStore::validate(fallback));
-    store.buf_[10] ^= 1;
+    invalid = cfg;
+    invalid.utcOffsetMinutes = 16;
+    TEST_ASSERT_FALSE(services::ConfigStore::save(store, invalid));
+    invalid = cfg;
+    invalid.fontPixelSize = 13;
+    TEST_ASSERT_FALSE(services::ConfigStore::save(store, invalid));
+    invalid = cfg;
+    std::strcpy(invalid.ntpServer, "bad host");
+    TEST_ASSERT_FALSE(services::ConfigStore::save(store, invalid));
+
+    // Even a record with a matching checksum must use the current version and field IDs.
+    const size_t payloadSize = store.len_ - std::strlen("checksum=01234567\n");
+    auto updateChecksum = [&]() {
+        std::snprintf(reinterpret_cast<char*>(store.buf_) + payloadSize,
+                      sizeof(store.buf_) - payloadSize, "checksum=%08lX\n",
+                      static_cast<unsigned long>(hal::checksum32(store.buf_, payloadSize)));
+    };
+    std::memcpy(store.buf_, store.backup, store.len_);
+    store.buf_[8] = '4';
+    updateChecksum();
+    TEST_ASSERT_FALSE(services::ConfigStore::load(store, fallback));
+    std::memcpy(store.buf_, store.backup, store.len_);
+    store.buf_[10] = 'x';  // "locale" is the first field after the version.
+    updateChecksum();
+    TEST_ASSERT_FALSE(services::ConfigStore::load(store, fallback));
+    std::memcpy(store.buf_, store.backup, store.len_);
+    --store.len_;
     TEST_ASSERT_FALSE(services::ConfigStore::load(store, fallback));
 
-    // Rebuild a v2 record (with utcOffsetMinutes, before ntpServer) and verify v2 -> v3 migration.
-    cfg.version = 2;
-    cfg.utcOffsetMinutes = -300;
-    constexpr size_t v2Prefix = offsetof(services::ReaderConfig, ntpServer);
-    std::memcpy(store.buf_, &cfg, v2Prefix);
-    uint32_t v2Sum = 2166136261u;
-    for (size_t i = 0; i < v2Prefix; ++i) v2Sum = (v2Sum ^ store.buf_[i]) * 16777619u;
-    std::memcpy(store.buf_ + v2Prefix, &v2Sum, sizeof(v2Sum));
-    store.len_ = v2Prefix + sizeof(v2Sum);
-    TEST_ASSERT_TRUE(services::ConfigStore::load(store, fallback));
-    TEST_ASSERT_EQUAL_UINT16(services::ReaderConfig::kCurrentVersion, fallback.version);
-    TEST_ASSERT_EQUAL_INT16(-300, fallback.utcOffsetMinutes);
-    TEST_ASSERT_EQUAL_STRING("", fallback.ntpServer);
-    std::strcpy(fallback.ntpServer, "time.apple.com");
-    TEST_ASSERT_TRUE(services::ConfigStore::save(store, fallback));
-    services::ReaderConfig loadedV4{};
-    TEST_ASSERT_TRUE(services::ConfigStore::load(store, loadedV4));
-    TEST_ASSERT_EQUAL_STRING("time.apple.com", loadedV4.ntpServer);
-    TEST_ASSERT_EQUAL_STRING("zh-CN", loadedV4.localeCode());
-    std::strcpy(loadedV4.ntpServer, "bad host");
-    TEST_ASSERT_FALSE(services::ConfigStore::save(store, loadedV4));
-
-    // Verify v3 -> v4 binary migration preserves legacy language flag into locale[8]
-    {
-        services::ReaderConfig v3{};
-        v3.version = 3;
-        v3.flags = static_cast<uint8_t>(v3.flags | services::ReaderConfig::kLangMask);
-        std::strcpy(v3.ntpServer, "pool.ntp.org");
-        constexpr size_t v3Prefix = offsetof(services::ReaderConfig, locale);
-        uint8_t rawV3[v3Prefix + 4]{};
-        std::memcpy(rawV3, &v3, v3Prefix);
-        const uint32_t csum = hal::checksum32(rawV3, v3Prefix);
-        std::memcpy(rawV3 + v3Prefix, &csum, sizeof(csum));
-        store.replace(rawV3, sizeof(rawV3));
-
-        services::ReaderConfig migrated{};
-        TEST_ASSERT_TRUE(services::ConfigStore::load(store, migrated));
-        TEST_ASSERT_EQUAL_UINT16(services::ReaderConfig::kCurrentVersion, migrated.version);
-        TEST_ASSERT_EQUAL_STRING("en", migrated.localeCode());
-        TEST_ASSERT_EQUAL_UINT8(1, migrated.language());
-        TEST_ASSERT_EQUAL_STRING("pool.ntp.org", migrated.ntpServer);
-    }
-
-    // Verify bitfield helpers & resetDefaults preserving language/Wi-Fi/book progress
+    // Reset preserves language, Wi-Fi and the last read book.
     loaded.setLayoutPreset(2);
     loaded.setLocale("en");
     loaded.setHideStatusBar(true);
@@ -453,7 +447,6 @@ void test_config_store_roundtrip_and_corruption_fallback() {
     loaded.autoSleepMinutes = 30;
     loaded.rtcChipType = 1;
     TEST_ASSERT_EQUAL_UINT8(2, loaded.layoutPreset());
-    TEST_ASSERT_EQUAL_UINT8(1, loaded.language());
     TEST_ASSERT_EQUAL_STRING("en", loaded.localeCode());
     TEST_ASSERT_TRUE(loaded.hideStatusBar());
     TEST_ASSERT_FALSE(loaded.kinsokuEnabled());
@@ -464,22 +457,20 @@ void test_config_store_roundtrip_and_corruption_fallback() {
     TEST_ASSERT_EQUAL_UINT16(10, loaded.fullCleanEveryPages);
     TEST_ASSERT_EQUAL_UINT16(10, loaded.autoSleepMinutes);
     TEST_ASSERT_EQUAL_UINT8(0, loaded.layoutPreset());
-    TEST_ASSERT_EQUAL_UINT8(1, loaded.language());
     TEST_ASSERT_EQUAL_STRING("en", loaded.localeCode());
     TEST_ASSERT_FALSE(loaded.hideStatusBar());
     TEST_ASSERT_TRUE(loaded.kinsokuEnabled());
     TEST_ASSERT_TRUE(loaded.keepAsciiWords());
     TEST_ASSERT_FALSE(loaded.bootToReader());
     TEST_ASSERT_EQUAL_UINT8(0, loaded.rtcChipType);
-    TEST_ASSERT_EQUAL_UINT32(123456u, loaded.lastBookOffset);
+    TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, loaded.lastBookOffset);
     TEST_ASSERT_EQUAL_STRING("", loaded.activeFontPath);
-    TEST_ASSERT_EQUAL_STRING("HomeWiFi", loaded.wifiSsid);
+    TEST_ASSERT_EQUAL_STRING("  WiFi=100% \r\n", loaded.wifiSsid);
 
     // Full factory reset (keepNetworkAndBook = false) resets locale back to default zh-CN
     services::ReaderConfig fullReset = loaded;
     services::ConfigStore::resetDefaults(fullReset, false);
     TEST_ASSERT_EQUAL_STRING("zh-CN", fullReset.localeCode());
-    TEST_ASSERT_EQUAL_UINT8(0, fullReset.language());
 
     // Verify lastBookFromSd media distinction (SD vs LittleFS) & 96-byte path support
     const char* longPath = "/books/subfolder_long_name_for_utf8_test/volume_01_chapter_all.txt";
@@ -487,6 +478,23 @@ void test_config_store_roundtrip_and_corruption_fallback() {
     TEST_ASSERT_TRUE(loaded.matchesLastBook(longPath, true));
     TEST_ASSERT_FALSE(loaded.matchesLastBook(longPath, false));
     TEST_ASSERT_EQUAL_STRING(longPath, loaded.lastBookPath);
+
+    auto fillEscaped = [](auto& field) {
+        std::memset(field, '%', sizeof(field) - 1);
+        field[sizeof(field) - 1] = '\0';
+    };
+    fillEscaped(loaded.lastBookPath);
+    fillEscaped(loaded.activeFontPath);
+    fillEscaped(loaded.wifiSsid);
+    fillEscaped(loaded.wifiPass);
+    fillEscaped(loaded.ntpServer);
+    TEST_ASSERT_TRUE(services::ConfigStore::save(store, loaded));
+    TEST_ASSERT_TRUE(services::ConfigStore::load(store, fallback));
+    TEST_ASSERT_EQUAL_STRING(loaded.lastBookPath, fallback.lastBookPath);
+    TEST_ASSERT_EQUAL_STRING(loaded.activeFontPath, fallback.activeFontPath);
+    TEST_ASSERT_EQUAL_STRING(loaded.wifiSsid, fallback.wifiSsid);
+    TEST_ASSERT_EQUAL_STRING(loaded.wifiPass, fallback.wifiPass);
+    TEST_ASSERT_EQUAL_STRING(loaded.ntpServer, fallback.ntpServer);
 }
 
 void test_app_controller_settings_edit_and_reset() {
@@ -627,7 +635,6 @@ void test_app_controller_settings_edit_and_reset() {
     // 0: Language (zh-CN -> en)
     const auto rLang = app.handleEvent(input::InputEvent::kRightLong);
     TEST_ASSERT_TRUE(rLang.refreshMode != hal::RefreshMode::kNone);
-    TEST_ASSERT_EQUAL_UINT8(1, cfg.language());
     TEST_ASSERT_EQUAL_STRING("en", cfg.localeCode());
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
 
@@ -654,7 +661,6 @@ void test_app_controller_settings_edit_and_reset() {
     TEST_ASSERT_FALSE(cfg.readerPortrait());
     TEST_ASSERT_EQUAL_UINT8(12, cfg.fontPixelSize);
     TEST_ASSERT_EQUAL_UINT8(0, cfg.layoutPreset());
-    TEST_ASSERT_EQUAL_UINT8(1, cfg.language());
     TEST_ASSERT_EQUAL_STRING("en", cfg.localeCode());
     TEST_ASSERT_EQUAL_UINT8(0, cfg.rtcChipType);
     TEST_ASSERT_EQUAL_UINT8(0, cfg.rightKeyPin);

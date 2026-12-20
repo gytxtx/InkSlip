@@ -171,12 +171,10 @@ enum class StrId : uint16_t {
 };
 
 Lang langFromLocale(const char* locale);
-Lang langFromConfig(uint8_t rawLegacyId);
 bool isSupportedLocale(const char* locale, Lang* out = nullptr);
 const char* localeCode(Lang lang);
 const char* localeNativeName(Lang lang);
 bool localeShowLunar(Lang lang);
-uint8_t localeLegacyId(Lang lang);
 Lang nextLang(Lang lang);
 
 const char* tr(Lang lang, StrId id);

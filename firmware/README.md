@@ -21,7 +21,7 @@
 | `lib/input/` | 非阻塞三段式按键状态机（`InputStateMachine`）与右键无感自动识别器（`RightKeyAutoDetector`） |
 | `lib/reader/` | 流式 UTF-8 分页排版（变宽测量、标点避头尾、英文整词换行）、`.ridx` 二进制索引（含存储写满回退）、章节扫描、双副本书签与单书进度（`BookmarkStore v2`）及统一会话（`ReadingSession`） |
 | `lib/refresh/` | 局刷/全刷策略调度、连按翻页合并与全刷/局刷统计（`RefreshScheduler`） |
-| `lib/services/` | UTC 时钟与传感器解码（`telemetry`）、离线农历/传统节日（`lunar_calendar`，2020-2099 `PROGMEM`）、室外天气缓存与室内极值（`weather_cache`）、阅读时长统计（`reading_stats`）、自动翻页（`auto_turn`）、字库候选解析（`font_resolver`）、安全上传状态机（`book_upload`）、传书会话（`transfer_session`）与双副本 FNV-1a 配置存储（`ReaderConfig v4`，隔离存于 LittleFS `/config/reader.cfg`，不触碰原厂 EEPROM） |
+| `lib/services/` | UTC 时钟与传感器解码（`telemetry`）、离线农历/传统节日（`lunar_calendar`，2020-2099 `PROGMEM`）、室外天气缓存与室内极值（`weather_cache`）、阅读时长统计（`reading_stats`）、自动翻页（`auto_turn`）、字库候选解析（`font_resolver`）、安全上传状态机（`book_upload`）、传书会话（`transfer_session`）与双副本文本配置存储（LittleFS `/config/reader.cfg`） |
 | `lib/ui/` | 按职责拆分的 `AppController`（主调度、`library_page`、`reader_navigation`、`settings_pages`）、防溢出固定深度路由栈 `NavigationRouter`、分模式休眠策略 `power_policy`、直角组件 `widgets`、中英双语 `i18n`、首页 24x24 与阅读菜单 20x20 [Lucide 图标](lib/ui/LUCIDE-LICENSE.txt) |
 | `test/` | `test_core`（25 项）、`test_hal`（4 项）、`test_reader`（14 项）、`test_telemetry`（9 项），共 52 项 PC 原生 Unity 单元测试 |
 
@@ -62,13 +62,19 @@
   - 每次开启传书生成独立 6 位数字 PIN 码，经 `POST /api/auth` 换取会话令牌 `X-Reader-Token`，配合 `X-Reader` 请求头与 `Cache-Control: no-store` 防护；文件上传先写 `.part` 临时文件并校验完整大小再原子改名，同名文件返回 `409` 绝不覆盖原书。
   - 提供 `/api/auth`、`/api/status`（含堆内存/最大连续块/刷新统计/室内外环境）、`/api/upload`、`/api/fs/*`（列表、上传、下载、预览、建目录、重命名、软删除与恢复）、`/api/books` / `/api/book` / `/api/book/restore`、`/api/fonts` / `/api/font`（兼容 SD 与 LittleFS）、`/api/config` / `/api/config/reset`、`/api/time`、`/api/weather`、`/api/wifi/scan` 与 `/api/ota` 接口，配合 `tools/check_sim.py` 与 `tools/check_web.mjs` 自动回归验证。
 
+## 设备配置格式
+
+LittleFS 中的 `/config/reader.cfg` 由固件管理。首行为 `version=5`，其后每行是一个 `字段ID=值`。文件使用 LF 换行。布尔值使用 `true` 或 `false`，枚举使用 `readerOrientation=portrait` 等名称，数字使用十进制。字符串保留原始字节，百分号和 ASCII 控制字符使用 `%HH` 转义。最后一行的 `checksum` 为前面全部字节的八位十六进制 FNV-1a 校验值。
+
+主文件无效时读取 `reader.cfg.bak`。两个副本均无效或属于旧版本时，设备使用默认设置。升级后请重新配置 Wi-Fi 和阅读设置。
+
 ## 时钟与时区
 
 RTC、软件时钟、SNTP 和 `POST /api/time` 的年月日时分秒都使用 UTC。时区只用于生成屏幕时间、日期和星期。默认 UTC+00:00，可选 UTC-12:00 至 UTC+14:00，每档 15 分钟。使用固定偏移，夏令时需手动调整。
 
 - **机内**：进入「设置 -> 时区」，长按右键进入编辑。短按中键加 1 小时，短按右键加 15 分钟，超过 UTC+14:00 后回到 UTC-12:00。长按右键保存，长按中键取消，长按均指 0.5 至 2 秒。北京时间从默认值短按中键 8 次即可。
-- **网页**：在「显示时区」选择并保存。`/api/status` 和 `/api/config` 的 `utcOffsetMinutes` 为有符号分钟数。浏览器用 UTC 字段校时，不自动设置时区。响应中 `rtc:false` 表示仅确认软件走时。
-- **旧机首次使用**：按原版常用的 UTC+8 解读未标记的旧 RTC，先减 8 小时。若之前用其他时区校时，或刚从另一版固件切回，请进入「传书」后点网页「同步时间」。成功后寄存器 7 中的 `0xD7` 标识 UTC，重启不再减 8 小时。原厂固件不识别这个标记，回退原厂后也应重新校时。v1 阅读配置通过校验后迁移，保留网络、书籍和排版等设置。
+- **网页**：在「显示时区」选择并保存。`GET /api/status` 中的 `config.utcOffsetMinutes` 和 `POST /api/config` 中的 `utcOffsetMinutes` 均为有符号分钟数。浏览器用 UTC 字段校时，不自动设置时区。响应中 `rtc:false` 表示仅确认软件走时。
+- **旧机首次使用**：按原版常用的 UTC+8 解读未标记的旧 RTC，先减 8 小时。若之前用其他时区校时，或刚从另一版固件切回，请进入「传书」后点网页「同步时间」。成功后寄存器 7 中的 `0xD7` 标识 UTC，重启不再减 8 小时。原厂固件不识别这个标记，回退原厂后也应重新校时。
 - **状态**：时钟页显示 `RTC`、`SW` 或 `--`，分别表示外置时钟可用、软件续走、等待校时。无限期深睡后无法知道已经过去多久，不把睡前快照用作当前时间。保留自动休眠设置，常显时钟可在设置中关闭自动休眠。
 - **采集**：启动时读取 RTC 和温湿度，首页、时钟、天气页每 30 秒重采。读书时软件时钟续走，避免周期性占用共用 I2C 引脚。屏幕数据变化时采用局刷波形，沿用定期清屏策略。电量采样独立运行。
 

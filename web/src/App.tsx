@@ -165,7 +165,7 @@ export function App() {
       const s = await fetchStatus();
       setAuthState('authenticated');
       setStatus(s);
-      const nextLang = resolveLocale(s.locale ?? s.lang);
+      const nextLang = s.config.locale;
       setLang(nextLang);
       langRef.current = nextLang;
       cacheLocale(nextLang);
@@ -251,10 +251,9 @@ export function App() {
     }
     const ok = await saveLanguage(resolved);
     if (ok) {
-      const info = getLocaleInfo(resolved);
       setLang(resolved);
       langRef.current = resolved;
-      setStatus((prev) => (prev ? { ...prev, locale: resolved, lang: info.legacyId } : prev));
+      setStatus((prev) => (prev ? { ...prev, config: { ...prev.config, locale: resolved } } : prev));
       showToast(I18N[resolved].saved);
       window.setTimeout(() => void loadAll(), 350);
     } else {

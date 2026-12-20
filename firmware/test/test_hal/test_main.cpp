@@ -4,7 +4,6 @@
 #include <unity.h>
 
 #include "app_info.h"
-#include "config_store.h"
 #include "display_types.h"
 #include "font_format.h"
 #include "library_if.h"
@@ -21,33 +20,6 @@ static const uint16_t kWords[2] INKSLIP_PROGMEM = {0xABCDu, 0x1234u};
 static const uint32_t kDwords[2] INKSLIP_PROGMEM = {0xDEADBEEFu, 0x01020304u};
 static const char kMsg[] INKSLIP_PROGMEM = "InkSlip-HAL";
 static const char* const kPtrTable[1] INKSLIP_PROGMEM = {kMsg};
-
-class MemoryIndexStore : public hal::IIndexStore {
-public:
-    uint32_t size() const override { return size_; }
-    size_t readAt(uint32_t offset, uint8_t* dst, size_t len) const override {
-        if (!dst || offset >= size_ || len == 0) return 0;
-        const size_t avail = static_cast<size_t>(size_ - offset);
-        const size_t take = (len < avail) ? len : avail;
-        std::memcpy(dst, buf_ + offset, take);
-        return take;
-    }
-    bool writeAt(uint32_t offset, const uint8_t* src, size_t len) override {
-        if (offset + len > sizeof(buf_)) return false;
-        if (len > 0 && src) std::memcpy(buf_ + offset, src, len);
-        if (offset + len > size_) size_ = static_cast<uint32_t>(offset + len);
-        return true;
-    }
-    bool truncate(uint32_t newSize) override {
-        if (newSize > sizeof(buf_)) return false;
-        size_ = newSize;
-        return true;
-    }
-
-private:
-    uint8_t buf_[512]{};
-    uint32_t size_ = 0;
-};
 
 }  // namespace
 
@@ -132,54 +104,13 @@ void test_ota_image_header_validation_per_chip() {
     TEST_ASSERT_FALSE(hal::isValidEspImageHeader(hal::ChipFamily::kUnknown, img, sizeof(img)));
 }
 
-void test_reader_config_binary_layout_stability() {
-    // Guard against accidental ABI / packed struct drift across architectures (ESP8266/ESP32/RISC-V).
-    services::ReaderConfig cfg{};
-    TEST_ASSERT_EQUAL_UINT16(4u, services::ReaderConfig::kCurrentVersion);
-    TEST_ASSERT_EQUAL_UINT32(0u, offsetof(services::ReaderConfig, magic));
-    TEST_ASSERT_EQUAL_UINT32(4u, offsetof(services::ReaderConfig, version));
-    TEST_ASSERT_EQUAL_UINT32(sizeof(services::ReaderConfig) - sizeof(uint32_t),
-                             offsetof(services::ReaderConfig, checksum));
-
+void test_persistent_binary_layout_stability() {
     // Verify cross-platform packed sizes of persistent binary formats (.rfnt & weather.bin).
     TEST_ASSERT_EQUAL_UINT32(16u, sizeof(gfx::RfntHeader));
     TEST_ASSERT_EQUAL_UINT32(12u, sizeof(gfx::RfntGlyphEntry));
     TEST_ASSERT_EQUAL_UINT32(22u, sizeof(services::WeatherForecastDay));
     TEST_ASSERT_EQUAL_UINT32(sizeof(services::WeatherSnapshot) - sizeof(uint32_t),
                              offsetof(services::WeatherSnapshot, checksum));
-
-    MemoryIndexStore store;
-    cfg.utcOffsetMinutes = 480;
-    cfg.setLocale("en");
-    cfg.setLastBook("/books/demo.txt", true);
-    TEST_ASSERT_TRUE(services::ConfigStore::save(store, cfg));
-
-    services::ReaderConfig loaded{};
-    TEST_ASSERT_TRUE(services::ConfigStore::load(store, loaded));
-    TEST_ASSERT_EQUAL_INT16(480, loaded.utcOffsetMinutes);
-    TEST_ASSERT_EQUAL_STRING("en", loaded.localeCode());
-    TEST_ASSERT_TRUE(loaded.matchesLastBook("/books/demo.txt", true));
-
-    // Verify v3 -> v4 config migration preserves legacy fields seamlessly.
-    MemoryIndexStore legacyStore;
-    services::ReaderConfig v3{};
-    v3.version = 3u;
-    v3.utcOffsetMinutes = -300;
-    v3.flags |= services::ReaderConfig::kLangMask;  // legacy en bit
-    v3.setLastBook("/books/v3.txt", false);
-    constexpr size_t kV3Prefix = offsetof(services::ReaderConfig, locale);
-    uint8_t rawV3[kV3Prefix + 4u]{};
-    std::memcpy(rawV3, &v3, kV3Prefix);
-    const uint32_t csum = hal::checksum32(rawV3, kV3Prefix);
-    std::memcpy(rawV3 + kV3Prefix, &csum, sizeof(csum));
-    TEST_ASSERT_TRUE(legacyStore.writeAt(0, rawV3, sizeof(rawV3)));
-
-    services::ReaderConfig migrated{};
-    TEST_ASSERT_TRUE(services::ConfigStore::load(legacyStore, migrated));
-    TEST_ASSERT_EQUAL_UINT16(services::ReaderConfig::kCurrentVersion, migrated.version);
-    TEST_ASSERT_EQUAL_INT16(-300, migrated.utcOffsetMinutes);
-    TEST_ASSERT_EQUAL_STRING("en", migrated.localeCode());
-    TEST_ASSERT_TRUE(migrated.matchesLastBook("/books/v3.txt", false));
 }
 
 int main() {
@@ -187,6 +118,6 @@ int main() {
     RUN_TEST(test_progmem_unified_helpers);
     RUN_TEST(test_platform_types_and_native_board_contract);
     RUN_TEST(test_ota_image_header_validation_per_chip);
-    RUN_TEST(test_reader_config_binary_layout_stability);
+    RUN_TEST(test_persistent_binary_layout_stability);
     return UNITY_END();
 }

@@ -39,7 +39,7 @@ InkSlip 将业务逻辑、芯片平台差异与具体硬件板型分为四层，
 - **零芯片条件编译泄漏**：`firmware/lib/`、`firmware/src/main.cpp` 及 `firmware/src/drivers/` 不直接写 `#if defined(FIRMWARE_TARGET_ESP8266)` / `ESP32`；芯片差异统一收口在 `firmware/src/platform/` 与 `firmware/lib/hal_if/progmem.h`。
 - **芯片与板型解耦**：`FIRMWARE_TARGET_*` 决定 SoC 后端实现，`INKSLIP_BOARD_*` 决定引脚、显示屏型号、传感器类型与共享总线能力标志。同一芯片可并存多块不同外设组合的板型配置。
 - **不强制高级特性**：核心阅读器、4,736 B 单色画布与流式字库均不依赖 PSRAM 或多核任务绑定；ESP32-S3 的 PSRAM 仅作为可选能力由 `platform::systemInfo()` 动态探测。
-- **持久化格式完全一致**：`/config/reader.cfg`（`ReaderConfig v4`）、`/config/weather.bin`、`/idx/*.ridx`、`/idx/*.rbmk` 与 `.rfnt` 点阵字库全部采用显式 `#pragma pack(push, 1)` 与小端序布局，跨 Xtensa / RISC-V / x86 架构兼容。
+- **持久化格式完全一致**：`/config/reader.cfg` 使用版本化文本格式。`/config/weather.bin`、`/idx/*.ridx`、`/idx/*.rbmk` 与 `.rfnt` 点阵字库采用显式结构体打包和小端序布局，可在 Xtensa、RISC-V 和 x86 间共享。
 
 ---
 

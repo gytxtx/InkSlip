@@ -8,14 +8,13 @@ export interface LocaleInfo {
   readonly nativeName: string;
   readonly shortLabel: string;
   readonly showLunar: boolean;
-  readonly legacyId: number;
 }
 
 export const DEFAULT_LOCALE: LocaleCode = "zh-CN";
 
 export const SUPPORTED_LOCALES: readonly LocaleInfo[] = [
-  { code: "zh-CN", nativeName: "简体中文", shortLabel: "中文", showLunar: true, legacyId: 0 },
-  { code: "en", nativeName: "English", shortLabel: "EN", showLunar: false, legacyId: 1 },
+  { code: "zh-CN", nativeName: "简体中文", shortLabel: "中文", showLunar: true },
+  { code: "en", nativeName: "English", shortLabel: "EN", showLunar: false },
 ] as const;
 
 export type WeatherCondKey = "clear" | "cloudy" | "overcast" | "fog" | "drizzle" | "rain" | "heavyRain" | "snow" | "showers" | "snowShowers" | "storm" | "windy";

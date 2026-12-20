@@ -4,8 +4,7 @@
     "enumName": "kEn",
     "nativeName": "English",
     "shortLabel": "EN",
-    "showLunar": false,
-    "legacyLangId": 1
+    "showLunar": false
   },
   "shared": {
     "weather": {

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { scanWifi, uploadOtaFirmware } from '../api';
 import type { Messages } from '../i18n';
-import { SUPPORTED_LOCALES, formatBytes, getLocaleInfo, resolveLocale } from '../i18n';
+import { SUPPORTED_LOCALES, formatBytes } from '../i18n';
+import { CONFIG_BACKUP_SCHEMA, configKeys, defaultDeviceConfig, fontSizes, parseConfigBackup } from '../deviceConfig';
 import type { ConfirmOptions, ConfigForm, DeviceStatus, Lang, ThemeMode, WifiNetwork } from '../types';
 import { IconCpu, IconDownload, IconLock, IconRotateCcw, IconUpload, IconWifi } from './Icons';
 import { InkSelect } from './UiPrimitives';
@@ -20,57 +21,8 @@ interface SettingsTabProps {
 
 type SettingsSubTab = 'reading' | 'hardware' | 'network' | 'system';
 
-const FORM_KEYS: Array<keyof ConfigForm> = [
-  'locale',
-  'portrait',
-  'fontSize',
-  'fullClean',
-  'autoSleep',
-  'right2s',
-  'layout',
-  'statusBar',
-  'kinsoku',
-  'wordWrap',
-  'bootPage',
-  'utcOffsetMinutes',
-  'rtcChip',
-  'rightKeyPin',
-  'batCalMv',
-  'ssid',
-  'pass',
-  'ntpServer',
-];
-
-function statusToForm(s: DeviceStatus | null): ConfigForm {
-  const locale = resolveLocale(s?.locale ?? s?.lang);
-  return {
-    locale,
-    lang: getLocaleInfo(locale).legacyId,
-    portrait: s?.portrait ?? 0,
-    fontSize: s?.fontSize ?? 12,
-    fullClean: s?.fullClean ?? 10,
-    autoSleep: s?.autoSleep ?? 10,
-    right2s: s?.right2s ?? 0,
-    layout: s?.layout ?? 0,
-    statusBar: s?.statusBar ?? 1,
-    kinsoku: s?.kinsoku ?? 1,
-    wordWrap: s?.wordWrap ?? 1,
-    bootPage: s?.bootPage ?? 0,
-    utcOffsetMinutes: s?.utcOffsetMinutes ?? 480,
-    rtcChip: s?.rtcChip ?? 0,
-    rightKeyPin: s?.rightKeyPin ?? 0,
-    batCalMv: s?.batCalMv ?? 0,
-    ssid: s?.ssid ?? '',
-    pass: '',
-    ntpServer: s?.ntpServer ?? '',
-  };
-}
-
-function clampInt(raw: unknown, min: number, max: number, fallback: number): number {
-  const n = typeof raw === 'number' ? raw : Number(raw);
-  if (!Number.isFinite(n)) return fallback;
-  const i = Math.round(n);
-  return i < min || i > max ? fallback : i;
+function statusToForm(status: DeviceStatus | null): ConfigForm {
+  return { ...(status?.config ?? defaultDeviceConfig), wifiPassword: '' };
 }
 
 export function SettingsTab({
@@ -100,8 +52,8 @@ export function SettingsTab({
   }, [baseline]);
 
   const dirtyCount = useMemo(() => {
-    let n = 0;
-    for (const k of FORM_KEYS) {
+    let n = form.wifiPassword ? 1 : 0;
+    for (const k of configKeys) {
       if (form[k] !== baseline[k]) n++;
     }
     return n;
@@ -118,7 +70,7 @@ export function SettingsTab({
     return opts;
   }, []);
 
-  function setNum<K extends keyof ConfigForm>(key: K, raw: string) {
+  function setNum(key: 'fullCleanEveryPages' | 'autoSleepMinutes' | 'batteryCalibrationMv', raw: string) {
     setForm((prev) => ({ ...prev, [key]: Number(raw) }));
   }
 
@@ -127,7 +79,7 @@ export function SettingsTab({
     setSaving(true);
     try {
       const ok = await onSave(form);
-      if (ok) setForm((prev) => ({ ...prev, pass: '' }));
+      if (ok) setForm((prev) => ({ ...prev, wifiPassword: '' }));
     } finally {
       setSaving(false);
     }
@@ -172,30 +124,12 @@ export function SettingsTab({
   }
 
   function handleExportJson() {
+    const config = Object.fromEntries(configKeys.map((key) => [key, form[key]]));
     const payload = {
-      schema: 'inkslip-config-v1',
+      schema: CONFIG_BACKUP_SCHEMA,
       exportedAt: new Date().toISOString(),
       firmwareVersion: status?.version || '',
-      config: {
-        locale: form.locale,
-        lang: getLocaleInfo(form.locale).legacyId,
-        portrait: form.portrait,
-        fontSize: form.fontSize,
-        fullClean: form.fullClean,
-        autoSleep: form.autoSleep,
-        right2s: form.right2s,
-        layout: form.layout,
-        statusBar: form.statusBar,
-        kinsoku: form.kinsoku,
-        wordWrap: form.wordWrap,
-        bootPage: form.bootPage,
-        utcOffsetMinutes: form.utcOffsetMinutes,
-        rtcChip: form.rtcChip,
-        rightKeyPin: form.rightKeyPin,
-        batCalMv: form.batCalMv,
-        ssid: form.ssid,
-        ntpServer: form.ntpServer,
-      },
+      config,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -212,44 +146,10 @@ export function SettingsTab({
   async function handleImportJson(file: File | null) {
     if (!file) return;
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as { config?: Record<string, unknown> } & Record<string, unknown>;
-      const src = parsed.config && typeof parsed.config === 'object' ? parsed.config : parsed;
-      if (!src || typeof src !== 'object') throw new Error('bad schema');
+      const config = parseConfigBackup(JSON.parse(await file.text()));
+      if (!config) throw new Error('invalid configuration backup');
 
-      const rightPinRaw = clampInt(src.rightKeyPin, 0, 5, form.rightKeyPin);
-      const rightKeyPin = rightPinRaw === 0 || rightPinRaw === 3 || rightPinRaw === 5 ? rightPinRaw : 0;
-      const tzRaw = clampInt(src.utcOffsetMinutes, -720, 840, form.utcOffsetMinutes);
-      const utcOffsetMinutes = tzRaw % 15 === 0 ? tzRaw : form.utcOffsetMinutes;
-
-      const nextLocale = resolveLocale(
-        typeof src.locale === 'string'
-          ? src.locale
-          : typeof src.lang === 'number' || typeof src.lang === 'string'
-            ? Number(src.lang)
-            : form.locale,
-      );
-      const next: ConfigForm = {
-        locale: nextLocale,
-        lang: getLocaleInfo(nextLocale).legacyId,
-        portrait: clampInt(src.portrait, 0, 1, form.portrait),
-        fontSize: clampInt(src.fontSize, 12, 24, form.fontSize),
-        fullClean: clampInt(src.fullClean, 1, 50, form.fullClean),
-        autoSleep: clampInt(src.autoSleep, 0, 120, form.autoSleep),
-        right2s: clampInt(src.right2s, 0, 2, form.right2s),
-        layout: clampInt(src.layout, 0, 3, form.layout),
-        statusBar: clampInt(src.statusBar, 0, 1, form.statusBar),
-        kinsoku: clampInt(src.kinsoku, 0, 1, form.kinsoku),
-        wordWrap: clampInt(src.wordWrap, 0, 1, form.wordWrap),
-        bootPage: clampInt(src.bootPage, 0, 1, form.bootPage),
-        utcOffsetMinutes,
-        rtcChip: clampInt(src.rtcChip, 0, 1, form.rtcChip),
-        rightKeyPin,
-        batCalMv: clampInt(src.batCalMv, -200, 200, form.batCalMv),
-        ssid: typeof src.ssid === 'string' ? src.ssid.slice(0, 32) : form.ssid,
-        pass: '',
-        ntpServer: typeof src.ntpServer === 'string' ? src.ntpServer.trim().slice(0, 32) : form.ntpServer,
-      };
+      const next: ConfigForm = { ...form, ...config, wifiPassword: '' };
       setSaving(true);
       try {
         const ok = await onSave(next);
@@ -307,10 +207,9 @@ export function SettingsTab({
                 value: loc.code,
                 label: loc.nativeName,
               }))}
-              onChange={(raw) => {
-                const loc = resolveLocale(raw);
-                setForm((prev) => ({ ...prev, locale: loc, lang: getLocaleInfo(loc).legacyId }));
-                void onLanguageChange(loc);
+              onChange={(locale) => {
+                setForm((prev) => ({ ...prev, locale }));
+                void onLanguageChange(locale);
               }}
             />
           </div>
@@ -320,21 +219,21 @@ export function SettingsTab({
               <label for="cfgPortrait">{t.lblPortrait}</label>
               <InkSelect
                 id="cfgPortrait"
-                value={form.portrait}
+                value={form.readerOrientation}
                 options={[
-                  { value: 0, label: t.optLand },
-                  { value: 1, label: t.optPort },
+                  { value: 'landscape', label: t.optLand },
+                  { value: 'portrait', label: t.optPort },
                 ]}
-                onChange={(v) => setForm((prev) => ({ ...prev, portrait: v }))}
+                onChange={(v) => setForm((prev) => ({ ...prev, readerOrientation: v }))}
               />
             </div>
             <div class="field">
               <label for="cfgFontSize">{t.lblFontSize}</label>
               <InkSelect
                 id="cfgFontSize"
-                value={form.fontSize}
-                options={[12, 14, 16, 18, 20, 24].map((sz) => ({ value: sz, label: `${sz} px` }))}
-                onChange={(v) => setForm((prev) => ({ ...prev, fontSize: v }))}
+                value={form.fontSizePx}
+                options={fontSizes.map((sz) => ({ value: sz, label: `${sz} px` }))}
+                onChange={(v) => setForm((prev) => ({ ...prev, fontSizePx: v }))}
               />
             </div>
           </div>
@@ -343,14 +242,14 @@ export function SettingsTab({
             <label for="cfgLayout">{t.lblLayout}</label>
             <InkSelect
               id="cfgLayout"
-              value={form.layout}
+              value={form.layoutPreset}
               options={[
-                { value: 0, label: t.optLayout0 },
-                { value: 1, label: t.optLayout1 },
-                { value: 2, label: t.optLayout2 },
-                { value: 3, label: t.optLayout3 },
+                { value: 'standard', label: t.optLayout0 },
+                { value: 'compact', label: t.optLayout1 },
+                { value: 'comfort', label: t.optLayout2 },
+                { value: 'large', label: t.optLayout3 },
               ]}
-              onChange={(v) => setForm((prev) => ({ ...prev, layout: v }))}
+              onChange={(v) => setForm((prev) => ({ ...prev, layoutPreset: v }))}
             />
           </div>
 
@@ -358,12 +257,12 @@ export function SettingsTab({
             <label for="cfgStatusBar">{t.lblStatusBar}</label>
             <InkSelect
               id="cfgStatusBar"
-              value={form.statusBar}
+              value={form.showStatusBar ? 1 : 0}
               options={[
                 { value: 1, label: t.optBarShow },
                 { value: 0, label: t.optBarHide },
               ]}
-              onChange={(v) => setForm((prev) => ({ ...prev, statusBar: v }))}
+              onChange={(v) => setForm((prev) => ({ ...prev, showStatusBar: v === 1 }))}
             />
           </div>
 
@@ -372,24 +271,24 @@ export function SettingsTab({
               <label for="cfgKinsoku">{t.lblKinsoku}</label>
               <InkSelect
                 id="cfgKinsoku"
-                value={form.kinsoku}
+                value={form.kinsoku ? 1 : 0}
                 options={[
                   { value: 1, label: t.optOn },
                   { value: 0, label: t.optOff },
                 ]}
-                onChange={(v) => setForm((prev) => ({ ...prev, kinsoku: v }))}
+                onChange={(v) => setForm((prev) => ({ ...prev, kinsoku: v === 1 }))}
               />
             </div>
             <div class="field">
               <label for="cfgWordWrap">{t.lblWordWrap}</label>
               <InkSelect
                 id="cfgWordWrap"
-                value={form.wordWrap}
+                value={form.keepAsciiWords ? 1 : 0}
                 options={[
                   { value: 1, label: t.optWrapKeep },
                   { value: 0, label: t.optWrapSplit },
                 ]}
-                onChange={(v) => setForm((prev) => ({ ...prev, wordWrap: v }))}
+                onChange={(v) => setForm((prev) => ({ ...prev, keepAsciiWords: v === 1 }))}
               />
             </div>
           </div>
@@ -410,8 +309,8 @@ export function SettingsTab({
                 type="number"
                 min={1}
                 max={50}
-                value={form.fullClean}
-                onInput={(e) => setNum('fullClean', e.currentTarget.value)}
+                value={form.fullCleanEveryPages}
+                onInput={(e) => setNum('fullCleanEveryPages', e.currentTarget.value)}
               />
             </div>
             <div class="field">
@@ -421,8 +320,8 @@ export function SettingsTab({
                 type="number"
                 min={0}
                 max={120}
-                value={form.autoSleep}
-                onInput={(e) => setNum('autoSleep', e.currentTarget.value)}
+                value={form.autoSleepMinutes}
+                onInput={(e) => setNum('autoSleepMinutes', e.currentTarget.value)}
               />
             </div>
           </div>
@@ -432,25 +331,25 @@ export function SettingsTab({
               <label for="cfgRight2s">{t.lblRight2s}</label>
               <InkSelect
                 id="cfgRight2s"
-                value={form.right2s}
+                value={form.rightHoldAction}
                 options={[
-                  { value: 0, label: t.optR2sSleep },
-                  { value: 1, label: t.optR2sSync },
-                  { value: 2, label: t.optR2sClean },
+                  { value: 'sleep', label: t.optR2sSleep },
+                  { value: 'web-transfer', label: t.optR2sSync },
+                  { value: 'full-refresh', label: t.optR2sClean },
                 ]}
-                onChange={(v) => setForm((prev) => ({ ...prev, right2s: v }))}
+                onChange={(v) => setForm((prev) => ({ ...prev, rightHoldAction: v }))}
               />
             </div>
             <div class="field">
               <label for="cfgBootPage">{t.lblBootPage}</label>
               <InkSelect
                 id="cfgBootPage"
-                value={form.bootPage}
+                value={form.startupPage}
                 options={[
-                  { value: 0, label: t.optBootModes },
-                  { value: 1, label: t.optBootReader },
+                  { value: 'mode-select', label: t.optBootModes },
+                  { value: 'reader', label: t.optBootReader },
                 ]}
-                onChange={(v) => setForm((prev) => ({ ...prev, bootPage: v }))}
+                onChange={(v) => setForm((prev) => ({ ...prev, startupPage: v }))}
               />
             </div>
           </div>
@@ -472,8 +371,8 @@ export function SettingsTab({
                 id="cfgRtcChip"
                 value={form.rtcChip}
                 options={[
-                  { value: 0, label: t.optRtcBl },
-                  { value: 1, label: 'RX8025T' },
+                  { value: 'bl8025t', label: t.optRtcBl },
+                  { value: 'rx8025t', label: 'RX8025T' },
                 ]}
                 onChange={(v) => setForm((prev) => ({ ...prev, rtcChip: v }))}
               />
@@ -484,9 +383,9 @@ export function SettingsTab({
                 id="cfgRightPin"
                 value={form.rightKeyPin}
                 options={[
-                  { value: 0, label: t.optPinAuto },
-                  { value: 3, label: 'GPIO3 (V2.41+)' },
-                  { value: 5, label: 'GPIO5 (V2.3x)' },
+                  { value: 'auto', label: t.optPinAuto },
+                  { value: 'gpio3', label: 'GPIO3 (V2.41+)' },
+                  { value: 'gpio5', label: 'GPIO5 (V2.3x)' },
                 ]}
                 onChange={(v) => setForm((prev) => ({ ...prev, rightKeyPin: v }))}
               />
@@ -501,8 +400,8 @@ export function SettingsTab({
               min={-200}
               max={200}
               step={10}
-              value={form.batCalMv}
-              onInput={(e) => setNum('batCalMv', e.currentTarget.value)}
+              value={form.batteryCalibrationMv}
+              onInput={(e) => setNum('batteryCalibrationMv', e.currentTarget.value)}
             />
           </div>
         </section>
@@ -529,8 +428,8 @@ export function SettingsTab({
                 <button
                   type="button"
                   key={n.ssid}
-                  class={`wifi-item${form.ssid === n.ssid ? ' active' : ''}`}
-                  onClick={() => setForm((prev) => ({ ...prev, ssid: n.ssid }))}
+                  class={`wifi-item${form.wifiSsid === n.ssid ? ' active' : ''}`}
+                  onClick={() => setForm((prev) => ({ ...prev, wifiSsid: n.ssid }))}
                 >
                   <span class="truncate">{n.ssid}</span>
                   <span class="row-meta mono">
@@ -549,8 +448,8 @@ export function SettingsTab({
               type="text"
               maxLength={32}
               placeholder={t.phSsid}
-              value={form.ssid}
-              onInput={(e) => setForm({ ...form, ssid: e.currentTarget.value })}
+              value={form.wifiSsid}
+              onInput={(e) => setForm({ ...form, wifiSsid: e.currentTarget.value })}
             />
           </div>
 
@@ -561,8 +460,8 @@ export function SettingsTab({
               type="password"
               maxLength={32}
               placeholder={t.phPass}
-              value={form.pass}
-              onInput={(e) => setForm({ ...form, pass: e.currentTarget.value })}
+              value={form.wifiPassword}
+              onInput={(e) => setForm({ ...form, wifiPassword: e.currentTarget.value })}
             />
           </div>
 

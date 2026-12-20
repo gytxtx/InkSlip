@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
+#include "config_store.h"
 
 namespace ui {
 
@@ -25,9 +26,8 @@ inline const char* baseFileName(const char* path) {
     return (slash && slash[1] != '\0') ? (slash + 1) : path;
 }
 
-constexpr uint16_t kFontSizePresets[] = {12, 14, 16, 18, 20, 24};
 inline uint8_t sanitizeFontSize(uint8_t raw) {
-    for (uint16_t p : kFontSizePresets) {
+    for (uint16_t p : services::kReaderFontSizes) {
         if (raw == p) return raw;
     }
     return 12u;

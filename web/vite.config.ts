@@ -1,3 +1,4 @@
+import { defaultDeviceConfig, parseConfigParams } from './src/deviceConfig';
 import { defineConfig, type Plugin } from 'vite';
 import preact from '@preact/preset-vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
@@ -127,26 +128,9 @@ function mockDeviceApi(): Plugin {
     font: '',
     builtinFontPx: 12,
     builtinFontGlyphs: 26753,
-    fontSize: 12,
-    portrait: 0,
-    fullClean: 10,
-    autoSleep: 10,
-    right2s: 0,
-    layout: 0,
-    statusBar: 1,
-    kinsoku: 1,
-    wordWrap: 1,
-    bootPage: 0,
-    rtcChip: 0,
-    rightKeyPin: 0,
-    batCalMv: 0,
-    lang: 0,
-    locale: 'zh-CN',
+    config: { ...defaultDeviceConfig, wifiSsid: 'HomeWiFi' },
     timeValid: true,
-    utcOffsetMinutes: 480,
     rtcVerified: true,
-    ssid: 'HomeWiFi',
-    ntpServer: 'ntp.aliyun.com',
     version: '0.1.0-alpha.1',
     chip: 'ESP8266',
     board: 'esp8266_gdem029a01',
@@ -316,7 +300,7 @@ function mockDeviceApi(): Plugin {
           res.setHeader('Content-Type', 'application/octet-stream');
           res.setHeader('X-Width', '296');
           res.setHeader('X-Height', '128');
-          res.setHeader('X-Portrait', state.portrait ? '1' : '0');
+          res.setHeader('X-Portrait', state.config.readerOrientation === 'portrait' ? '1' : '0');
           res.end(screenBuf);
           return;
         }
@@ -779,63 +763,26 @@ function mockDeviceApi(): Plugin {
         }
 
         if (url.pathname === '/api/config' && method === 'POST') {
-          const params = new URLSearchParams(await readBody(req));
-          const numKeys = [
-            'utcOffsetMinutes',
-            'fontSize',
-            'portrait',
-            'fullClean',
-            'autoSleep',
-            'right2s',
-            'layout',
-            'statusBar',
-            'kinsoku',
-            'wordWrap',
-            'bootPage',
-            'rtcChip',
-            'rightKeyPin',
-            'batCalMv',
-            'lang',
-          ] as const;
-          for (const k of numKeys) {
-            if (params.has(k)) {
-              const v = Number(params.get(k));
-              if (!Number.isNaN(v)) (state as Record<string, unknown>)[k] = v;
-            }
+          const params = new URLSearchParams(url.search);
+          for (const [key, value] of new URLSearchParams(await readBody(req))) params.append(key, value);
+          const patch = parseConfigParams(params);
+          if (!patch) {
+            res.statusCode = 400;
+            res.end('invalid settings');
+            return;
           }
-          if (params.has('locale')) {
-            const loc = params.get('locale') || 'zh-CN';
-            state.locale = loc;
-            state.lang = loc.toLowerCase().startsWith('en') ? 1 : 0;
-            state.dateText = state.lang === 1 ? '2026-12-20 Sun' : '2026-12-20 周日';
-            state.lunarText = state.lang === 1 ? '' : '冬月十二';
-          } else if (params.has('lang')) {
-            state.locale = state.lang === 1 ? 'en' : 'zh-CN';
-            state.dateText = state.lang === 1 ? '2026-12-20 Sun' : '2026-12-20 周日';
-            state.lunarText = state.lang === 1 ? '' : '冬月十二';
-          }
-          if (params.has('ssid')) state.ssid = params.get('ssid') || '';
-          if (params.has('ntpServer')) state.ntpServer = params.get('ntpServer') || '';
+          Object.assign(state.config, patch);
+          const isEnglish = state.config.locale === 'en';
+          state.dateText = isEnglish ? '2026-12-20 Sun' : '2026-12-20 周日';
+          state.lunarText = isEnglish ? '' : '冬月十二';
           res.end('ok');
           return;
         }
 
         if (url.pathname === '/api/config/reset' && method === 'POST') {
-          Object.assign(state, {
-            fontSize: 12,
-            portrait: 0,
-            fullClean: 10,
-            autoSleep: 10,
-            right2s: 0,
-            layout: 0,
-            statusBar: 1,
-            kinsoku: 1,
-            wordWrap: 1,
-            bootPage: 0,
-            rtcChip: 0,
-            rightKeyPin: 0,
-            batCalMv: 0,
-          });
+          const { locale, wifiSsid, ntpServer } = state.config;
+          state.config = { ...defaultDeviceConfig, locale, wifiSsid, ntpServer };
+          state.font = '';
           res.end('ok');
           return;
         }

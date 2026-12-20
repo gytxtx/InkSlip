@@ -42,8 +42,14 @@ void jsonEscapeTo(const char* src, char* dst, size_t cap) {
     size_t w = 0;
     if (src) {
         for (const unsigned char* p = reinterpret_cast<const unsigned char*>(src); *p != '\0'; ++p) {
-            if (*p < 0x20u) continue;  // Strip control characters
-            if (*p == '"' || *p == '\\') {
+            if (*p < 0x20u) {
+                if (w + 6 >= cap) break;
+                constexpr char kHex[] = "0123456789abcdef";
+                std::memcpy(dst + w, "\\u00", 4);
+                dst[w + 4] = kHex[*p >> 4];
+                dst[w + 5] = kHex[*p & 0xf];
+                w += 6;
+            } else if (*p == '"' || *p == '\\') {
                 if (w + 2 >= cap) break;
                 dst[w++] = '\\';
                 dst[w++] = static_cast<char>(*p);
@@ -85,17 +91,6 @@ bool isProtectedSystemPath(const char* p) {
             std::strcmp(p, "/idx") == 0 || std::strncmp(p, "/idx/", 5) == 0 ||
             std::strcmp(p, "/system") == 0 || std::strncmp(p, "/system/", 8) == 0 ||
             std::strcmp(p, "/SYSTEM") == 0 || std::strncmp(p, "/SYSTEM/", 8) == 0);
-}
-
-bool isSafeNtpHost(const char* host) {
-    if (!host) return false;
-    const size_t len = std::strlen(host);
-    if (len > 32) return false;
-    for (size_t i = 0; i < len; ++i) {
-        const unsigned char c = static_cast<unsigned char>(host[i]);
-        if (c <= 0x20u || c >= 0x7Fu) return false;
-    }
-    return true;
 }
 
 const char* baseNameOf(const char* path) {
@@ -426,16 +421,12 @@ void WebTransferService::registerRoutes() {
         char escIp[48];
         char escSdDiag[64];
         char escFont[96];
-        char escSsid[72];
-        char escNtp[72];
         char escWeather[64];
         char escTemp[24];
         char escHumi[24];
         jsonEscapeTo(ipBuf_, escIp, sizeof(escIp));
         jsonEscapeTo(storage_.sdDiagText(), escSdDiag, sizeof(escSdDiag));
         jsonEscapeTo(cfg_.activeFontPath, escFont, sizeof(escFont));
-        jsonEscapeTo(cfg_.wifiSsid, escSsid, sizeof(escSsid));
-        jsonEscapeTo(cfg_.ntpServer, escNtp, sizeof(escNtp));
         const ui::Lang curLang = ui::langFromLocale(cfg_.localeCode());
         char weatherSummary[32] = "--";
         if (weather_ && weather_->hasData()) {
@@ -486,44 +477,46 @@ void WebTransferService::registerRoutes() {
             chunk, sizeof(chunk),
             "\"indoorTemp\":\"%s\",\"indoorHumi\":\"%s\",\"weather\":\"%s\","
             "\"font\":\"%s\",\"builtinFontPx\":%u,\"builtinFontGlyphs\":%u,"
-            "\"fontSize\":%u,\"portrait\":%u,\"fullClean\":%u,\"autoSleep\":%u,"
-            "\"right2s\":%u,\"layout\":%u,\"statusBar\":%u,\"kinsoku\":%u,",
+            "\"timeValid\":%s,\"rtcVerified\":%s,\"config\":{",
             escTemp,
             escHumi,
             escWeather,
             escFont,
             static_cast<unsigned>(gfx::BuiltinFusionFont::kPixelSize),
             static_cast<unsigned>(gfx::BuiltinFusionFont::glyphCount()),
-            static_cast<unsigned>(cfg_.fontPixelSize),
-            static_cast<unsigned>(cfg_.readerPortrait() ? 1 : 0),
-            static_cast<unsigned>(cfg_.fullCleanEveryPages),
-            static_cast<unsigned>(cfg_.autoSleepMinutes),
-            static_cast<unsigned>(cfg_.rightHold2sAction),
-            static_cast<unsigned>(cfg_.layoutPreset()),
-            static_cast<unsigned>(cfg_.hideStatusBar() ? 0 : 1),
-            static_cast<unsigned>(cfg_.kinsokuEnabled() ? 1 : 0));
+            clock_.valid() ? "true" : "false",
+            clock_.onRtc() ? "true" : "false");
         g_server.sendContent(chunk);
 
-        char escLocale[16];
-        jsonEscapeTo(ui::localeCode(curLang), escLocale, sizeof(escLocale));
-        std::snprintf(
-            chunk, sizeof(chunk),
-            "\"wordWrap\":%u,\"bootPage\":%u,\"rtcChip\":%u,\"rightKeyPin\":%u,"
-            "\"batCalMv\":%d,\"lang\":%u,\"locale\":\"%s\",\"timeValid\":%s,\"utcOffsetMinutes\":%d,"
-            "\"rtcVerified\":%s,\"ssid\":\"%s\",\"ntpServer\":\"%s\",",
-            static_cast<unsigned>(cfg_.keepAsciiWords() ? 1 : 0),
-            static_cast<unsigned>(cfg_.bootToReader() ? 1 : 0),
-            static_cast<unsigned>(cfg_.rtcChipType),
-            static_cast<unsigned>(cfg_.rightKeyPin),
-            static_cast<int>(cfg_.batteryCalMv),
-            static_cast<unsigned>(ui::localeLegacyId(curLang)),
-            escLocale,
-            clock_.valid() ? "true" : "false",
-            static_cast<int>(cfg_.utcOffsetMinutes),
-            clock_.onRtc() ? "true" : "false",
-            escSsid,
-            escNtp);
-        g_server.sendContent(chunk);
+        const char* comma = "";
+        size_t used = 0;
+        for (size_t i = 0; i < services::ConfigField::count(); ++i) {
+            const auto field = services::ConfigField::at(i);
+            char value[33];
+            if (field.access != services::ConfigAccess::kPublic ||
+                !field.format(cfg_, value, sizeof(value))) continue;
+            char escaped[6 * (sizeof(value) - 1) + 1];
+            const char* body = value;
+            const char* quote = "";
+            if (field.isString()) {
+                jsonEscapeTo(value, escaped, sizeof(escaped));
+                body = escaped;
+                quote = "\"";
+            }
+            const size_t entryLength = std::strlen(comma) + std::strlen(field.id) + 3 +
+                                       std::strlen(body) + 2 * std::strlen(quote);
+            if (used + entryLength + 2 >= sizeof(chunk)) {
+                g_server.sendContent(chunk, used);
+                used = 0;
+            }
+            std::snprintf(chunk + used, sizeof(chunk) - used, "%s\"%s\":%s%s%s",
+                          comma, field.id, quote, body, quote);
+            used += entryLength;
+            comma = ",";
+        }
+        chunk[used++] = '}';
+        chunk[used++] = ',';
+        g_server.sendContent(chunk, used);
 
         char escVer[32], escChip[24], escBoard[40], escTime[24], escDate[36], escLunar[48];
         jsonEscapeTo(app_info::kVersion, escVer, sizeof(escVer));
@@ -1034,57 +1027,29 @@ void WebTransferService::registerRoutes() {
     g_server.on("/api/config", HTTP_POST, [this]() {
         if (!authorized()) return;
         auto next = cfg_;
-        bool ok = true;
-        auto number = [&](const char* key, int min, int max, int fallback) {
-            if (!g_server.hasArg(key)) return fallback;
-            const String arg = g_server.arg(key);
-            const char* value = arg.c_str();
-            char* end = nullptr;
-            long n = std::strtol(value, &end, 10);
-            if (arg.length() > 6 || end == value || *end || n < min || n > max) {
-                ok = false;
-                return fallback;
+        uint32_t seen = 0;
+        for (int i = 0; i < g_server.args(); ++i) {
+            const String& key = g_server.argName(i);
+            const String& value = g_server.arg(i);
+            const size_t index = services::ConfigField::find(key.c_str());
+            if (index < services::ConfigField::count() &&
+                key.length() == std::strlen(key.c_str()) &&
+                value.length() == std::strlen(value.c_str())) {
+                const uint32_t bit = uint32_t{1} << index;
+                const auto field = services::ConfigField::at(index);
+                if (!(seen & bit) && field.access != services::ConfigAccess::kInternal &&
+                    field.parse(next, value.c_str())) {
+                    seen |= bit;
+                    continue;
+                }
             }
-            return static_cast<int>(n);
-        };
-        next.utcOffsetMinutes = number("utcOffsetMinutes", -720, 840, next.utcOffsetMinutes);
-        next.fontPixelSize = number("fontSize", 12, 24, next.fontPixelSize);
-        next.setReaderPortrait(number("portrait", 0, 1, next.readerPortrait() ? 1 : 0) != 0);
-        next.fullCleanEveryPages = number("fullClean", 1, 50, next.fullCleanEveryPages);
-        next.autoSleepMinutes = number("autoSleep", 0, 120, next.autoSleepMinutes);
-        next.rightHold2sAction = number("right2s", 0, 2, next.rightHold2sAction);
-        next.setLayoutPreset(number("layout", 0, 3, next.layoutPreset()));
-        next.setHideStatusBar(!number("statusBar", 0, 1, !next.hideStatusBar()));
-        next.setKinsokuEnabled(number("kinsoku", 0, 1, next.kinsokuEnabled()));
-        next.setKeepAsciiWords(number("wordWrap", 0, 1, next.keepAsciiWords()));
-        next.setBootToReader(number("bootPage", 0, 1, next.bootToReader()));
-        next.rtcChipType = number("rtcChip", 0, 1, next.rtcChipType);
-        next.rightKeyPin = number("rightKeyPin", 0, 5, next.rightKeyPin);
-        next.batteryCalMv = number("batCalMv", -200, 200, next.batteryCalMv);
-        if (g_server.hasArg("locale")) {
-            const String locArg = g_server.arg("locale");
-            ui::Lang matched = ui::Lang::kZhCn;
-            if (!ui::isSupportedLocale(locArg.c_str(), &matched)) {
-                ok = false;
-            } else {
-                next.setLocale(ui::localeCode(matched));
-            }
-        } else if (g_server.hasArg("lang")) {
-            const int langId = number("lang", 0, static_cast<int>(ui::Lang::kCount) - 1,
-                                      static_cast<int>(next.language()));
-            next.setLocale(ui::localeCode(ui::langFromConfig(static_cast<uint8_t>(langId))));
-        }
-        if (!ok || !telemetry::validOffset(next.utcOffsetMinutes) ||
-            (next.rightKeyPin != 0 && next.rightKeyPin != 3 && next.rightKeyPin != 5) ||
-            g_server.arg("ssid").length() >= sizeof(next.wifiSsid) ||
-            g_server.arg("pass").length() >= sizeof(next.wifiPass) ||
-            (g_server.hasArg("ntpServer") && !isSafeNtpHost(g_server.arg("ntpServer").c_str()))) {
             g_server.send(400, "text/plain", "invalid settings");
             return;
         }
-        if (g_server.hasArg("ssid")) std::strcpy(next.wifiSsid, g_server.arg("ssid").c_str());
-        if (g_server.arg("pass").length()) std::strcpy(next.wifiPass, g_server.arg("pass").c_str());
-        if (g_server.hasArg("ntpServer")) std::strcpy(next.ntpServer, g_server.arg("ntpServer").c_str());
+        if (!seen || std::strcmp(next.localeCode(), ui::localeCode(ui::langFromLocale(next.localeCode()))) != 0) {
+            g_server.send(400, "text/plain", "invalid settings");
+            return;
+        }
         commitConfig(next);
     });
 
