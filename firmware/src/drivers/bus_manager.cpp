@@ -172,12 +172,14 @@ void BusManager::acquire(BusMode next) {
             if constexpr (board::kHasDisplayPanel && board::kPinEpdDc >= 0) {
                 pinMode(board::kPinEpdDc, OUTPUT);
             }
-            if constexpr (board::kHasSharedSpiI2cBus) {
-                platform::spiBegin(board::kPinSpiClk, board::kPinSpiMiso, board::kPinSpiMosi, -1);
-                spiStarted_ = true;
-            } else if (!spiStarted_ && board::kPinSpiClk >= 0 && board::kPinSpiMosi >= 0) {
-                platform::spiBegin(board::kPinSpiClk, board::kPinSpiMiso, board::kPinSpiMosi, -1);
-                spiStarted_ = true;
+            if (!spiStarted_) {
+                if constexpr (board::kHasSharedSpiI2cBus) {
+                    platform::spiBegin(board::kPinSpiClk, board::kPinSpiMiso, board::kPinSpiMosi, -1);
+                    spiStarted_ = true;
+                } else if (board::kPinSpiClk >= 0 && board::kPinSpiMosi >= 0) {
+                    platform::spiBegin(board::kPinSpiClk, board::kPinSpiMiso, board::kPinSpiMosi, -1);
+                    spiStarted_ = true;
+                }
             }
             break;
 
@@ -189,12 +191,14 @@ void BusManager::acquire(BusMode next) {
                 pinMode(board::kPinSdCs, OUTPUT);
                 digitalWrite(board::kPinSdCs, HIGH);
             }
-            if constexpr (board::kHasSharedSpiI2cBus) {
-                platform::spiBegin(board::kPinSpiClk, board::kPinSpiMiso, board::kPinSpiMosi, -1);
-                spiStarted_ = true;
-            } else if (!spiStarted_ && board::kPinSpiClk >= 0 && board::kPinSpiMosi >= 0) {
-                platform::spiBegin(board::kPinSpiClk, board::kPinSpiMiso, board::kPinSpiMosi, -1);
-                spiStarted_ = true;
+            if (!spiStarted_) {
+                if constexpr (board::kHasSharedSpiI2cBus) {
+                    platform::spiBegin(board::kPinSpiClk, board::kPinSpiMiso, board::kPinSpiMosi, -1);
+                    spiStarted_ = true;
+                } else if (board::kPinSpiClk >= 0 && board::kPinSpiMosi >= 0) {
+                    platform::spiBegin(board::kPinSpiClk, board::kPinSpiMiso, board::kPinSpiMosi, -1);
+                    spiStarted_ = true;
+                }
             }
             break;
 

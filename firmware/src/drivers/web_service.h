@@ -109,16 +109,59 @@ public:
     bool isApMode() const { return session_.state() == State::Hotspot; }
 
 private:
+    using RouteFn = void (WebTransferService::*)();
     void registerRoutes();
     bool authorized(bool respond = true, bool cacheable = false);
+    bool parseStorageAndPath(bool& isSd, char* pathOut, size_t pathCap,
+                             const char* requiredExt = nullptr,
+                             bool requireStorageReady = true,
+                             const char* pathArg = "path");
+    bool resolveBookFileSize(bool isSd, const char* path, uint32_t& outSize);
+
+    // Route handlers (dispatched via single MemberCallback functor to avoid 30 std::function instantiations)
+    void routeIndex();
+    void routeAuth();
+    void routeStatus();
+    void routeBooks();
+    void routeFonts();
+    void routeSelectFont();
+    void routeDeleteBook();
+    void routeRestoreBook();
+    void routeWeather();
+    void routeConfig();
+    void routeTime();
+    void routeConfigReset();
+    void routeUploadDone();
+    void routeUploadQuick() { handleUpload(false); }
+    void routeUploadFs() { handleUpload(true); }
+    void routeFsList();
+    void routeFsDownload();
+    void routeFsPreview();
+    void routeFsMkdir();
+    void routeFsRename();
+    void routeFsDelete();
+    void routeWifiScan();
+    void routeOtaDone();
+    void routeOtaUpload() { handleOtaUpload(); }
+    void routeGetBookmarks();
+    void routeDeleteBookmarks();
+    void routeResetProgress();
+    void routeScreen();
+    void routeDeviceAction();
+    void routeGetSleepNote();
+    void routeSaveSleepNote();
+    void routeWallpaperDone();
+    void routeWallpaperUpload() { handleWallpaperUpload(); }
+    void routeDeleteWallpaper();
+
     void handleUpload(bool fromFileManager);
     void cancelUpload();
     void handleOtaUpload();
     void cancelOta();
     void handleWallpaperUpload();
-    void cancelWallpaperUpload();
+    void cancelWallpaperUpload(bool resetStatus = true);
     void commitConfig(const services::ReaderConfig& next, bool font = false);
-    bool isActiveFontPath(const char* path) const;
+    bool isActiveFontPath(const char* path, bool isSd = true) const;
 
     BusManager& bus_;
     StorageManager& storage_;

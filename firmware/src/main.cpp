@@ -11,6 +11,7 @@
 #include "font_resolver.h"
 #include "input_state_machine.h"
 #include "lunar_calendar.h"
+#include "path_util.h"
 #include "platform/platform_hal.h"
 #include "reader_engine.h"
 #include "reading_stats.h"
@@ -156,25 +157,22 @@ static void updateWeatherStrings() {
     if (g_weather.hasData()) {
         services::WeatherStore::formatDetail(g_weather, g_outdoorDetail, sizeof(g_outdoorDetail),
                                              stale, g_outdoorCondStr);
-        const int whole = static_cast<int>(g_weather.tempTenths / 10);
-        const int frac = static_cast<int>(g_weather.tempTenths >= 0 ? (g_weather.tempTenths % 10)
-                                                                    : (-(g_weather.tempTenths % 10)));
-        if (frac == 0) {
-            std::snprintf(g_outdoorTempStr, sizeof(g_outdoorTempStr), "%dC", whole);
+        if ((g_weather.tempTenths % 10) == 0) {
+            std::snprintf(g_outdoorTempStr, sizeof(g_outdoorTempStr), "%dC",
+                          static_cast<int>(g_weather.tempTenths / 10));
         } else {
-            std::snprintf(g_outdoorTempStr, sizeof(g_outdoorTempStr), "%d.%dC", whole, frac);
+            services::WeatherStore::formatTenths(g_weather.tempTenths, g_outdoorTempStr,
+                                                 sizeof(g_outdoorTempStr), "C");
         }
         if (g_weather.minTenths != services::WeatherSnapshot::kTempUnset &&
             g_weather.maxTenths != services::WeatherSnapshot::kTempUnset) {
+            const int lo = services::WeatherStore::roundTenths(g_weather.minTenths);
+            const int hi = services::WeatherStore::roundTenths(g_weather.maxTenths);
             if (g_weather.humidityPct <= 100u) {
                 std::snprintf(g_outdoorExtraStr, sizeof(g_outdoorExtraStr), "%d~%dC %u%%",
-                              static_cast<int>(g_weather.minTenths / 10),
-                              static_cast<int>(g_weather.maxTenths / 10),
-                              static_cast<unsigned>(g_weather.humidityPct));
+                              lo, hi, static_cast<unsigned>(g_weather.humidityPct));
             } else {
-                std::snprintf(g_outdoorExtraStr, sizeof(g_outdoorExtraStr), "%d~%dC",
-                              static_cast<int>(g_weather.minTenths / 10),
-                              static_cast<int>(g_weather.maxTenths / 10));
+                std::snprintf(g_outdoorExtraStr, sizeof(g_outdoorExtraStr), "%d~%dC", lo, hi);
             }
         } else if (g_weather.humidityPct <= 100u) {
             std::snprintf(g_outdoorExtraStr, sizeof(g_outdoorExtraStr),
@@ -312,23 +310,22 @@ static bool loadActiveFont() {
         g_font.setChain(&g_extFont, &g_builtinFont);
         g_font.setTargetPixelSize(targetPx);
         g_extFontLoaded = true;
-        const char* slash = std::strrchr(loadedPath, '/');
-        const char* base = slash ? (slash + 1) : loadedPath;
+        const char* base = services::PathUtil::baseName(loadedPath);
         std::snprintf(g_loadedFontName, sizeof(g_loadedFontName), "%.*s",
                       static_cast<int>(sizeof(g_loadedFontName) - 1), base);
-        Serial.printf("[FONT] Loaded %s (%u glyphs, native=%upx, target=%upx)\n",
-                      loadedPath,
-                      static_cast<unsigned>(g_extFont.glyphCount()),
-                      static_cast<unsigned>(g_extFont.pixelSize()),
-                      static_cast<unsigned>(targetPx));
+        Serial.printf_P(PSTR("[FONT] Loaded %s (%u glyphs, native=%upx, target=%upx)\n"),
+                        loadedPath,
+                        static_cast<unsigned>(g_extFont.glyphCount()),
+                        static_cast<unsigned>(g_extFont.pixelSize()),
+                        static_cast<unsigned>(targetPx));
         return true;
     }
     g_extFontLoaded = false;
     g_loadedFontName[0] = '\0';
     g_font.setChain(&g_builtinFont);
     g_font.setTargetPixelSize(targetPx);
-    Serial.printf("[FONT] UI: Fusion Pixel 12px, built-in reading font: %upx, target=%upx\n",
-                  static_cast<unsigned>(g_font.nativePixelSize()), static_cast<unsigned>(targetPx));
+    Serial.printf_P(PSTR("[FONT] UI: Fusion Pixel 12px, built-in reading font: %upx, target=%upx\n"),
+                    static_cast<unsigned>(g_font.nativePixelSize()), static_cast<unsigned>(targetPx));
     return false;
 }
 
@@ -360,8 +357,8 @@ static bool refreshTelemetry() {
     std::strcpy(g_tempStr, temp);
     std::strcpy(g_humiStr, humi);
     g_lastTelemetryMs = platform::millisNow();
-    Serial.printf("[RTC] status=%u source=%s\n", static_cast<unsigned>(rtc.status),
-                  g_clock.onRtc() ? "RTC" : (g_clock.valid() ? "SW" : "unset"));
+    Serial.printf_P(PSTR("[RTC] status=%u source=%s\n"), static_cast<unsigned>(rtc.status),
+                    g_clock.onRtc() ? "RTC" : (g_clock.valid() ? "SW" : "unset"));
     return changed;
 }
 
@@ -400,6 +397,13 @@ static void restoreReadingSession() {
     bindLocalizedSampleBook();
 }
 
+static void applyRuntimeHardwareConfig() {
+    g_bus.setRightKeyPin(g_cfg.rightKeyPin);
+    g_inputDriver.setLockedRightPin(g_cfg.rightKeyPin);
+    g_refresh.setPolicy({.fullCleanEveryPages = g_cfg.fullCleanEveryPages});
+    g_epd.setInverted(g_cfg.invertDisplay);
+}
+
 static void syncWebModeState(ui::RenderResult& res) {
     if (res.activePage == ui::PageId::kTransfer && !g_web.isRunning()) {
         g_web.start(g_lastBatPct);
@@ -412,10 +416,7 @@ static void syncWebModeState(ui::RenderResult& res) {
         const bool fontChanged = g_web.consumeFontChanged();
         const bool weatherChanged = g_web.consumeWeatherChanged();
         if (configChanged) {
-            g_bus.setRightKeyPin(g_cfg.rightKeyPin);
-            g_inputDriver.setLockedRightPin(g_cfg.rightKeyPin);
-            g_refresh.setPolicy({.fullCleanEveryPages = g_cfg.fullCleanEveryPages});
-            g_epd.setInverted(g_cfg.invertDisplay);
+            applyRuntimeHardwareConfig();
             refreshTelemetry();
         }
         if (fontChanged) loadActiveFont();
@@ -432,23 +433,20 @@ static void syncWebModeState(ui::RenderResult& res) {
 
 static void syncLocalConfigChanges() {
     if (g_app.consumeConfigChanged()) {
-        g_bus.setRightKeyPin(g_cfg.rightKeyPin);
-        g_inputDriver.setLockedRightPin(g_cfg.rightKeyPin);
-        g_refresh.setPolicy({.fullCleanEveryPages = g_cfg.fullCleanEveryPages});
-        g_epd.setInverted(g_cfg.invertDisplay);
+        applyRuntimeHardwareConfig();
         refreshSampleBookLocaleIfActive();
         updateClockStrings();
         updateWeatherStrings();
         pushTelemetryToApp();
         if (g_storage.isLittleFsReady()) {
             const bool ok = services::ConfigStore::save(g_cfgStore, g_cfg);
-            Serial.printf("[CFG] Saved (%s): clean=%u sleep=%u r2s=%u rtc=%u rpin=%u\n",
-                          ok ? "ok" : "fail",
-                          static_cast<unsigned>(g_cfg.fullCleanEveryPages),
-                          static_cast<unsigned>(g_cfg.autoSleepMinutes),
-                          static_cast<unsigned>(g_cfg.rightHold2sAction),
-                          static_cast<unsigned>(g_cfg.rtcChipType),
-                          static_cast<unsigned>(g_cfg.rightKeyPin));
+            Serial.printf_P(PSTR("[CFG] Saved (%s): clean=%u sleep=%u r2s=%u rtc=%u rpin=%u\n"),
+                            ok ? "ok" : "fail",
+                            static_cast<unsigned>(g_cfg.fullCleanEveryPages),
+                            static_cast<unsigned>(g_cfg.autoSleepMinutes),
+                            static_cast<unsigned>(g_cfg.rightHold2sAction),
+                            static_cast<unsigned>(g_cfg.rtcChipType),
+                            static_cast<unsigned>(g_cfg.rightKeyPin));
         }
     }
     if (g_app.consumeTelemetryRefreshRequested()) {
@@ -494,12 +492,12 @@ static void flushResult(const ui::RenderResult& res) {
         g_epd.flush(g_canvas.data(), g_canvas.width(), g_canvas.height(),
                     res.refreshMode, res.dirtyRect);
         const uint32_t dt = platform::millisNow() - t0;
-        Serial.printf("[EPD] mode=%u dirty=(%d,%d,%dx%d) cost=%ums heap=%u maxblk=%u\n",
-                      static_cast<unsigned>(res.refreshMode),
-                      res.dirtyRect.x, res.dirtyRect.y, res.dirtyRect.w, res.dirtyRect.h,
-                      static_cast<unsigned>(dt),
-                      static_cast<unsigned>(platform::freeHeapBytes()),
-                      static_cast<unsigned>(platform::maxAllocBlockBytes()));
+        Serial.printf_P(PSTR("[EPD] mode=%u dirty=(%d,%d,%dx%d) cost=%ums heap=%u maxblk=%u\n"),
+                        static_cast<unsigned>(res.refreshMode),
+                        res.dirtyRect.x, res.dirtyRect.y, res.dirtyRect.w, res.dirtyRect.h,
+                        static_cast<unsigned>(dt),
+                        static_cast<unsigned>(platform::freeHeapBytes()),
+                        static_cast<unsigned>(platform::maxAllocBlockBytes()));
     }
 }
 
@@ -547,13 +545,13 @@ void setup() {
     platform::earlyInit();
     platform::initSerial(115200, board::kSerialTxOnly);
     const auto sysInfo = platform::systemInfo();
-    Serial.printf("\n=== %s v%s Boot (%s / %s, %uMHz x%u, heap=%u%s) ===\n",
-                  app_info::kName, app_info::kVersion,
-                  sysInfo.chipName, sysInfo.boardName,
-                  static_cast<unsigned>(sysInfo.cpuMhz),
-                  static_cast<unsigned>(sysInfo.cpuCores),
-                  static_cast<unsigned>(sysInfo.freeHeapBytes),
-                  sysInfo.hasPsram ? ", PSRAM" : "");
+    Serial.printf_P(PSTR("\n=== %s v%s Boot (%s / %s, %uMHz x%u, heap=%u%s) ===\n"),
+                    app_info::kName, app_info::kVersion,
+                    sysInfo.chipName, sysInfo.boardName,
+                    static_cast<unsigned>(sysInfo.cpuMhz),
+                    static_cast<unsigned>(sysInfo.cpuCores),
+                    static_cast<unsigned>(sysInfo.freeHeapBytes),
+                    sysInfo.hasPsram ? ", PSRAM" : "");
 
     g_bus.init(board::kPinKeyRightAuto);
 
@@ -565,15 +563,15 @@ void setup() {
         const uint32_t started = platform::millisNow();
         while (!g_sensors.tryReadBattery(bootVolts)) {
             if (platform::millisNow() - started >= 10000u) {
-                Serial.println("[BAT] Shared pin busy, cannot verify boot voltage");
+                Serial.println(F("[BAT] Shared pin busy, cannot verify boot voltage"));
                 platform::enterDeepSleep(board::kPinWakeup, board::kKeyActiveLow);
             }
             platform::delayMs(25);
         }
-        Serial.printf("[BAT] boot=%.3fV (%u%%)\n", bootVolts,
-                      static_cast<unsigned>(drivers::SensorDriver::voltageToPercent(bootVolts)));
+        Serial.printf_P(PSTR("[BAT] boot=%.3fV (%u%%)\n"), bootVolts,
+                        static_cast<unsigned>(drivers::SensorDriver::voltageToPercent(bootVolts)));
         if (bootVolts > 0.5f && bootVolts <= board::kBatteryBootMinVolt) {
-            Serial.println("[BAT] Low voltage protection -> deepSleep");
+            Serial.println(F("[BAT] Low voltage protection -> deepSleep"));
             g_bus.release();
             platform::enterDeepSleep(board::kPinWakeup, board::kKeyActiveLow);
         }
@@ -583,30 +581,29 @@ void setup() {
         const bool loaded = services::ConfigStore::load(g_cfgStore, g_cfg);
         (void)services::WeatherStore::load(g_weatherStore, g_weather);
         (void)services::SleepNoteStore::load(g_sleepNoteStore, g_sleepNote);
-        Serial.printf("[FS] LittleFS mounted, cfg=%s (rpin=%u)\n",
-                      loaded ? "loaded" : "default",
-                      static_cast<unsigned>(g_cfg.rightKeyPin));
+        Serial.printf_P(PSTR("[FS] LittleFS mounted, cfg=%s (rpin=%u)\n"),
+                        loaded ? "loaded" : "default",
+                        static_cast<unsigned>(g_cfg.rightKeyPin));
     } else {
-        Serial.println("[FS] LittleFS mount failed (autoFormat disabled)");
+        Serial.println(F("[FS] LittleFS mount failed (autoFormat disabled)"));
     }
     const uint8_t prevRightPin = g_cfg.rightKeyPin;
     const bool forceModeSelect = g_inputDriver.resolveBootShortcut(bootShortcut, g_cfg.rightKeyPin);
     if (g_cfg.rightKeyPin != prevRightPin && g_storage.isLittleFsReady()) {
         services::ConfigStore::save(g_cfgStore, g_cfg);
     }
-    g_bus.setRightKeyPin(g_cfg.rightKeyPin);
-    g_inputDriver.setLockedRightPin(g_cfg.rightKeyPin);
+    applyRuntimeHardwareConfig();
 
     const bool sdOk = g_storage.mountSd();
-    Serial.printf("[SD] mount=%s (%s)\n", sdOk ? "ok" : "none", g_storage.sdDiagText());
+    Serial.printf_P(PSTR("[SD] mount=%s (%s)\n"), sdOk ? "ok" : "none", g_storage.sdDiagText());
 
     (void)loadActiveFont();
 
-    g_refresh.setPolicy({.fullCleanEveryPages = g_cfg.fullCleanEveryPages});
-
     if constexpr (board::kHasBatteryAdc) {
-        g_sensors.tryReadBattery(bootVolts, g_cfg.batteryCalMv);
-        g_lastBatPct = drivers::SensorDriver::voltageToPercent(bootVolts);
+        const float calVolts = (bootVolts <= 0.1f)
+                                   ? bootVolts
+                                   : (bootVolts + static_cast<float>(g_cfg.batteryCalMv) * 0.001f);
+        g_lastBatPct = drivers::SensorDriver::voltageToPercent(calVolts > 0.0f ? calVolts : 0.0f);
     } else {
         g_lastBatPct = 100u;
     }
@@ -614,8 +611,8 @@ void setup() {
     updateClockStrings();
     updateWeatherStrings();
     pushTelemetryToApp();
-    Serial.printf("[TEL] time=%s date=%s indoor=%s/%s\n",
-                  g_clockText.time, g_clockText.date, g_tempStr, g_humiStr);
+    Serial.printf_P(PSTR("[TEL] time=%s date=%s indoor=%s/%s\n"),
+                    g_clockText.time, g_clockText.date, g_tempStr, g_humiStr);
 
     g_epd.init();
     g_epd.setInverted(g_cfg.invertDisplay);
@@ -753,8 +750,8 @@ void loop() {
         if (g_storage.isLittleFsReady()) {
             services::ConfigStore::save(g_cfgStore, g_cfg);
         }
-        Serial.printf("[KEY] Auto-detected right key on GPIO%u\n",
-                      static_cast<unsigned>(keys.newlyLockedRightPin));
+        Serial.printf_P(PSTR("[KEY] Auto-detected right key on GPIO%u\n"),
+                        static_cast<unsigned>(keys.newlyLockedRightPin));
     }
 
     if (keys.midEvent != input::InputEvent::kNone) {
@@ -933,7 +930,6 @@ static int runInteractive(ui::AppController& app, reader::ReaderEngine& engine,
     char line[64];
     while (std::fgets(line, sizeof(line), stdin)) {
         fixture.update(config);
-        line[std::strcspn(line, "\r\n")] = '\0';
         line[std::strcspn(line, "\r\n")] = '\0';
         if (std::strcmp(line, "QUIT") == 0) {
             break;

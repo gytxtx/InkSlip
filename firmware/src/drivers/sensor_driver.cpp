@@ -6,6 +6,7 @@
 #if INKSLIP_TARGET_EMBEDDED
 #include <Arduino.h>
 #include <Wire.h>
+#include "progmem.h"
 
 namespace drivers {
 
@@ -85,15 +86,20 @@ bool SensorDriver::tryReadBattery(float& volts, int16_t calMv) {
 }
 
 uint8_t SensorDriver::voltageToPercent(float volts) {
-    // Monotonic piecewise-linear LiPo discharge curve (3.30V..4.20V)
-    static constexpr float kVolts[] = {3.30f, 3.50f, 3.65f, 3.75f, 3.85f, 3.98f, 4.10f, 4.20f};
-    static constexpr uint8_t kPcts[] = {0, 8, 22, 42, 62, 80, 94, 100};
-    if (volts <= kVolts[0]) return 0;
-    if (volts >= kVolts[7]) return 100;
+    // Monotonic piecewise-linear LiPo discharge curve (3.30V..4.20V) in millivolts (PROGMEM).
+    static const uint16_t kMv[8] INKSLIP_PROGMEM = {3300, 3500, 3650, 3750, 3850, 3980, 4100, 4200};
+    static const uint8_t kPcts[8] INKSLIP_PROGMEM = {0, 8, 22, 42, 62, 80, 94, 100};
+    const int32_t mv = static_cast<int32_t>(volts * 1000.0f + 0.5f);
+    if (mv <= 3300) return 0;
+    if (mv >= 4200) return 100;
     for (uint8_t i = 0; i < 7; ++i) {
-        if (volts <= kVolts[i + 1]) {
-            const float t = (volts - kVolts[i]) / (kVolts[i + 1] - kVolts[i]);
-            return static_cast<uint8_t>(kPcts[i] + t * (kPcts[i + 1] - kPcts[i]) + 0.5f);
+        const int32_t v1 = static_cast<int32_t>(INKSLIP_PGM_READ_U16(&kMv[i + 1]));
+        if (mv <= v1) {
+            const int32_t v0 = static_cast<int32_t>(INKSLIP_PGM_READ_U16(&kMv[i]));
+            const int32_t p0 = static_cast<int32_t>(INKSLIP_PGM_READ_U8(&kPcts[i]));
+            const int32_t p1 = static_cast<int32_t>(INKSLIP_PGM_READ_U8(&kPcts[i + 1]));
+            const int32_t span = v1 - v0;
+            return static_cast<uint8_t>(p0 + ((mv - v0) * (p1 - p0) + span / 2) / span);
         }
     }
     return 100;
@@ -170,16 +176,16 @@ telemetry::IndoorEnv SensorDriver::readSht30() {
                 const auto env = complete ? telemetry::decodeSht(data) : telemetry::IndoorEnv{};
                 if (env.valid) {
                     bus_.release();
-                    Serial.printf("[SHT] 0x%02X cmd=%04X %.1fC %.1f%%\n",
-                                  address, command, env.tempC, env.humiPct);
+                    Serial.printf_P(PSTR("[SHT] 0x%02X cmd=%04X %.1fC %.1f%%\n"),
+                                    address, command, env.tempC, env.humiPct);
                     return env;
                 }
-                Serial.printf("[SHT] 0x%02X %s\n", address, complete ? "CRC" : "short read");
+                Serial.printf_P(PSTR("[SHT] 0x%02X %s\n"), address, complete ? "CRC" : "short read");
             }
             bus_.release();
             platform::delayMs(2);
         }
-        Serial.println("[SHT] no valid sample");
+        Serial.println(F("[SHT] no valid sample"));
         return {};
     }
 }

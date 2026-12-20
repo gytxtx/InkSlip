@@ -49,6 +49,7 @@ private:
     BusManager* bus_ = nullptr;
     bool isSd_ = false;
     uint32_t size_ = 0;
+    mutable uint32_t pos_ = 0;
 };
 
 // IIndexStore adapter over LittleFS (for isolated config, .ridx, and .rbmk persistence).

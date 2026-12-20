@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstring>
 #include <strings.h>
+#include "path_util.h"
+#include "stream_if.h"
 
 namespace drivers {
 
@@ -12,39 +14,19 @@ FsBookLibrary::FsBookLibrary(BusManager& bus, StorageManager& storage)
     : bus_(bus), storage_(storage) {}
 
 bool FsBookLibrary::hasTxtExt(const char* name) {
-    if (!name) return false;
-    const size_t len = std::strlen(name);
-    if (len < 5) return false;
-    const char* ext = name + (len - 4);
-    return (ext[0] == '.') &&
-           (ext[1] == 't' || ext[1] == 'T') &&
-           (ext[2] == 'x' || ext[2] == 'X') &&
-           (ext[3] == 't' || ext[3] == 'T');
+    return services::PathUtil::hasExtIgnoreCase(name, ".txt");
 }
 
 bool FsBookLibrary::isSkippedFlatDirName(const char* name) {
-    if (!name || name[0] == '\0' || name[0] == '.') return true;
-    return (std::strcmp(name, "System Volume Information") == 0) ||
-           (std::strcmp(name, "FOUND.000") == 0) ||
-           (std::strcmp(name, "fonts") == 0) ||
-           (std::strcmp(name, "FONTS") == 0) ||
-           (std::strcmp(name, "system") == 0) ||
-           (std::strcmp(name, "SYSTEM") == 0) ||
-           (std::strcmp(name, "config") == 0) ||
-           (std::strcmp(name, "idx") == 0);
+    return services::PathUtil::isHiddenOrSystemDirName(name) ||
+           services::PathUtil::equalsIgnoreCase(name, "fonts");
 }
 
 uint32_t FsBookLibrary::hashBookKey(bool fromSd, const char* path) {
-    uint32_t h = 2166136261u;
-    h ^= static_cast<uint8_t>(fromSd ? 'S' : 'F');
-    h *= 16777619u;
-    if (path) {
-        for (const char* p = path; *p != '\0'; ++p) {
-            h ^= static_cast<uint8_t>(*p);
-            h *= 16777619u;
-        }
-    }
-    return h;
+    hal::Fnv1a32 h;
+    h.updateByte(static_cast<uint8_t>(fromSd ? 'S' : 'F'));
+    if (path) h.update(path, std::strlen(path));
+    return h.value();
 }
 
 void FsBookLibrary::bookmarkStorePath(bool fromSd, const char* path, char* out, size_t cap) {
@@ -204,9 +186,10 @@ bool FsBookLibrary::browseDirectory(bool isSd, const char* dirPath) {
         while (count_ < kMaxEntries && dir.next(fname, sizeof(fname), isDir, fsize)) {
             const size_t fnameLen = std::strlen(fname);
             if (fnameLen == 0u) continue;
-            if (fname[0] == '.' || std::strcmp(fname, "System Volume Information") == 0 ||
-                (!isSd && std::strcmp(currentDir_, "/") == 0 &&
-                 (std::strcmp(fname, "idx") == 0 || std::strcmp(fname, "config") == 0))) continue;
+            if (fname[0] == '.' ||
+                (std::strcmp(currentDir_, "/") == 0 && services::PathUtil::isHiddenOrSystemDirName(fname))) {
+                continue;
+            }
 
             if (fnameLen >= sizeof(CompactEntry::name) ||
                 std::strlen(currentDir_) + (currentDir_[1] ? 1u : 0u) + fnameLen >= sizeof(currentDir_)) continue;

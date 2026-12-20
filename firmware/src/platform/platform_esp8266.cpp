@@ -96,10 +96,6 @@ void initSerial(uint32_t baud, bool txOnly) {
     }
 }
 
-void endSerial() {
-    Serial.end();
-}
-
 void wdtFeed() {
     ESP.wdtFeed();
 }
@@ -110,10 +106,6 @@ void wdtSuspend() {
 
 void wdtResume(uint32_t timeoutMs) {
     ESP.wdtEnable(timeoutMs);
-}
-
-uint32_t freeHeapBytes() {
-    return ESP.getFreeHeap();
 }
 
 uint32_t maxAllocBlockBytes() {
@@ -146,13 +138,6 @@ uint32_t randomU32() {
     return ESP.random();
 }
 
-void restart() {
-    ESP.restart();
-    for (;;) {
-        delay(100);
-    }
-}
-
 void enterDeepSleep(int8_t /*wakePin*/, bool /*wakeActiveLow*/) {
     ESP.deepSleep(0, WAKE_RF_DISABLED);
     for (;;) {
@@ -169,10 +154,6 @@ void setCpuLowPower(bool lowPower) {
 
 void spiBegin(int8_t /*sck*/, int8_t /*miso*/, int8_t /*mosi*/, int8_t /*ss*/) {
     SPI.begin();
-}
-
-void spiEnd() {
-    SPI.end();
 }
 
 void i2cBegin(int8_t sda, int8_t scl, uint32_t clockHz) {
@@ -202,10 +183,6 @@ bool readBatteryAdcVolts(int8_t /*adcPin*/, float dividerScale, float& outVolts)
     const float avg = static_cast<float>(sum) / static_cast<float>(kSamples);
     outVolts = (avg / 1023.0f) * dividerScale;
     return true;
-}
-
-fs::FS& internalFs() {
-    return LittleFS;
 }
 
 bool mountLittleFsNoFormat() {
@@ -320,10 +297,6 @@ void DirIterator::close() {
     open_ = false;
 }
 
-void httpCollectHeaders(HttpServer& server, const char* keys[], size_t count) {
-    server.collectHeaders(keys, count);
-}
-
 void wifiSleep() {
     WiFi.mode(WIFI_OFF);
     WiFi.forceSleepBegin();
@@ -336,15 +309,6 @@ void wifiWake() {
     WiFi.persistent(false);
 }
 
-void wifiStartSta(const char* ssid, const char* pass) {
-    WiFi.mode(WIFI_STA);
-    WiFi.begin(ssid, pass);
-}
-
-bool wifiIsConnected() {
-    return WiFi.status() == WL_CONNECTED;
-}
-
 bool wifiStartAp(const char* ssid, const char* pass) {
     WiFi.disconnect(false);
     WiFi.mode(WIFI_AP);
@@ -354,23 +318,6 @@ bool wifiStartAp(const char* ssid, const char* pass) {
 void wifiDisconnectAll() {
     WiFi.softAPdisconnect(true);
     WiFi.disconnect(true);
-}
-
-void wifiFormatLocalIp(char* out, size_t cap) {
-    if (!out || cap == 0u) return;
-    const IPAddress ip = WiFi.localIP();
-    std::snprintf(out, cap, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
-}
-
-void wifiFormatApIp(char* out, size_t cap) {
-    if (!out || cap == 0u) return;
-    const IPAddress ip = WiFi.softAPIP();
-    std::snprintf(out, cap, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
-}
-
-void wifiPrepareApScan() {
-    WiFi.mode(WIFI_AP_STA);
-    delay(20);
 }
 
 bool wifiScanNetworkEncrypted(int index) {
@@ -401,18 +348,6 @@ bool otaBegin(uint32_t maxSpace) {
 
 bool otaValidateHeader(const uint8_t* data, size_t len) {
     return hal::isValidEspImageHeader(hal::ChipFamily::kEsp8266, data, len);
-}
-
-size_t otaWrite(uint8_t* data, size_t len) {
-    return Update.write(data, len);
-}
-
-bool otaEnd(bool evenIfRemaining) {
-    return Update.end(evenIfRemaining);
-}
-
-uint8_t otaErrorCode() {
-    return static_cast<uint8_t>(Update.getError());
 }
 
 }  // namespace platform

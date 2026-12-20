@@ -18,6 +18,7 @@
 #include <driver/rtc_io.h>
 #endif
 #include "board_config.h"
+#include "path_util.h"
 
 namespace platform {
 
@@ -38,12 +39,6 @@ constexpr hal::ChipFamily kTargetChipFamily =
 void onEsp32SntpSync(struct timeval* /*tv*/) {
     if (g_sntpCallback) g_sntpCallback();
 }
-
-const char* baseName(const char* path) {
-    if (!path) return "";
-    const char* slash = std::strrchr(path, '/');
-    return (slash && slash[1] != '\0') ? (slash + 1) : path;
-}
 }  // namespace
 
 void earlyInit() {
@@ -52,10 +47,6 @@ void earlyInit() {
 
 void initSerial(uint32_t baud, bool /*txOnly*/) {
     Serial.begin(baud);
-}
-
-void endSerial() {
-    Serial.end();
 }
 
 void wdtFeed() {
@@ -68,10 +59,6 @@ void wdtSuspend() {
 }
 
 void wdtResume(uint32_t /*timeoutMs*/) {}
-
-uint32_t freeHeapBytes() {
-    return ESP.getFreeHeap();
-}
 
 uint32_t maxAllocBlockBytes() {
     return ESP.getMaxAllocHeap();
@@ -110,13 +97,6 @@ void fillRandom(uint8_t* dst, size_t len) {
 
 uint32_t randomU32() {
     return esp_random();
-}
-
-void restart() {
-    ESP.restart();
-    for (;;) {
-        delay(100);
-    }
 }
 
 void enterDeepSleep(int8_t wakePin, bool wakeActiveLow) {
@@ -179,10 +159,6 @@ void spiBegin(int8_t sck, int8_t miso, int8_t mosi, int8_t ss) {
     }
 }
 
-void spiEnd() {
-    SPI.end();
-}
-
 void i2cBegin(int8_t sda, int8_t scl, uint32_t clockHz) {
     if (sda < 0 || scl < 0) {
         g_i2cInitialized = false;
@@ -216,10 +192,6 @@ bool readBatteryAdcVolts(int8_t adcPin, float dividerScale, float& outVolts) {
     const float avgMv = static_cast<float>(sumMv) / static_cast<float>(kSamples);
     outVolts = (avgMv * 0.001f) * dividerScale;
     return true;
-}
-
-fs::FS& internalFs() {
-    return LittleFS;
 }
 
 bool mountLittleFsNoFormat() {
@@ -315,7 +287,7 @@ bool DirIterator::next(char* nameOut, size_t nameCap, bool& isDirOut, uint32_t& 
     fs::File entry = dir_.openNextFile();
     if (!entry) return false;
     if (nameOut && nameCap > 0) {
-        const char* name = baseName(entry.name());
+        const char* name = services::PathUtil::baseName(entry.name());
         std::snprintf(nameOut, nameCap, "%.*s",
                       static_cast<int>(nameCap - 1u), name);
     }
@@ -329,25 +301,12 @@ void DirIterator::close() {
     if (dir_) dir_.close();
 }
 
-void httpCollectHeaders(HttpServer& server, const char* keys[], size_t count) {
-    server.collectHeaders(keys, count);
-}
-
 void wifiSleep() {
     WiFi.mode(WIFI_OFF);
 }
 
 void wifiWake() {
     WiFi.persistent(false);
-}
-
-void wifiStartSta(const char* ssid, const char* pass) {
-    WiFi.mode(WIFI_STA);
-    WiFi.begin(ssid, pass);
-}
-
-bool wifiIsConnected() {
-    return WiFi.status() == WL_CONNECTED;
 }
 
 bool wifiStartAp(const char* ssid, const char* pass) {
@@ -358,23 +317,6 @@ bool wifiStartAp(const char* ssid, const char* pass) {
 void wifiDisconnectAll() {
     WiFi.softAPdisconnect(true);
     WiFi.disconnect(true, false);
-}
-
-void wifiFormatLocalIp(char* out, size_t cap) {
-    if (!out || cap == 0u) return;
-    const IPAddress ip = WiFi.localIP();
-    std::snprintf(out, cap, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
-}
-
-void wifiFormatApIp(char* out, size_t cap) {
-    if (!out || cap == 0u) return;
-    const IPAddress ip = WiFi.softAPIP();
-    std::snprintf(out, cap, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
-}
-
-void wifiPrepareApScan() {
-    WiFi.mode(WIFI_AP_STA);
-    delay(20);
 }
 
 bool wifiScanNetworkEncrypted(int index) {
@@ -402,18 +344,6 @@ bool otaBegin(uint32_t /*maxSpace*/) {
 
 bool otaValidateHeader(const uint8_t* data, size_t len) {
     return hal::isValidEspImageHeader(kTargetChipFamily, data, len);
-}
-
-size_t otaWrite(uint8_t* data, size_t len) {
-    return Update.write(data, len);
-}
-
-bool otaEnd(bool evenIfRemaining) {
-    return Update.end(evenIfRemaining);
-}
-
-uint8_t otaErrorCode() {
-    return static_cast<uint8_t>(Update.getError());
 }
 
 }  // namespace platform

@@ -123,6 +123,7 @@ bool FsReadStream::open(fs::FS& filesystem, const char* path, BusManager* bus, b
     if (isSd_ && bus_) bus_->acquire(BusMode::kSpiSd);
     file_ = filesystem.open(path, "r");
     size_ = file_ ? static_cast<uint32_t>(file_.size()) : 0u;
+    pos_ = 0u;
     if (isSd_ && bus_) bus_->release();
     return static_cast<bool>(file_);
 }
@@ -134,22 +135,27 @@ void FsReadStream::close() {
         if (isSd_ && bus_) bus_->release();
     }
     size_ = 0;
+    pos_ = 0;
 }
 
 size_t FsReadStream::readAt(uint32_t offset, uint8_t* dst, size_t len) const {
     if (!file_ || !dst || offset >= size_ || len == 0) return 0;
     if (isSd_ && bus_) bus_->acquire(BusMode::kSpiSd);
     size_t n = 0;
-    if (file_.seek(offset, SeekSet)) {
+    if (offset == pos_ || file_.seek(offset, SeekSet)) {
         n = file_.read(dst, len);
+        pos_ = offset + static_cast<uint32_t>(n);
     }
     if (n == 0 && isSd_) {
-        // Recover SPI clock sync and retry once on transient SD read miss
-        SPI.beginTransaction(SPISettings(board::kSdFreqHighHz, MSBFIRST, SPI_MODE0));
+        // Recover SPI clock sync at safe low frequency and retry once on transient SD read miss.
+        SPI.beginTransaction(SPISettings(board::kSdFreqLowHz, MSBFIRST, SPI_MODE0));
         for (uint8_t i = 0; i < 10; ++i) SPI.transfer(0xFF);
         SPI.endTransaction();
         if (file_.seek(offset, SeekSet)) {
             n = file_.read(dst, len);
+            pos_ = offset + static_cast<uint32_t>(n);
+        } else {
+            pos_ = UINT32_MAX;
         }
     }
     if (isSd_ && bus_) bus_->release();
@@ -226,7 +232,7 @@ bool LittleFsIndexStore::writeAt(uint32_t offset, const uint8_t* src, size_t len
 
 size_t LittleFsIndexStore::previous(uint8_t* dst, size_t len) const {
     if (!hasPath()) return 0;
-    char backup[52];
+    char backup[48];
     std::snprintf(backup, sizeof(backup), "%.43s.bak", path_);
     LittleFsIndexStore prior(backup);
     recovered_ = true;  // Do not rotate a damaged primary over the last good copy.
