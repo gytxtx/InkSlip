@@ -53,7 +53,8 @@ void FsBookLibrary::bookmarkStorePath(bool fromSd, const char* path, char* out, 
     std::snprintf(out, cap, "/idx/%08x.rbmk", static_cast<unsigned>(key));
 }
 
-void FsBookLibrary::scanFlatDir(fs::FS& fs, const char* dirPath, bool isSd, uint8_t depth) {
+void FsBookLibrary::scanFlatDir(fs::FS& fs, const char* dirPath, bool isSd, uint8_t depth,
+                                bool skipBooksChild) {
     if (count_ >= kMaxFlatBooks) return;
 
     platform::DirIterator dir;
@@ -74,24 +75,14 @@ void FsBookLibrary::scanFlatDir(fs::FS& fs, const char* dirPath, bool isSd, uint
         }
 
         if (isDir) {
-            if (depth < kMaxScanDepth && !isSkippedFlatDirName(fname)) {
+            const bool skipChild = skipBooksChild && depth == 0 && std::strcmp(fname, "books") == 0;
+            if (depth < kMaxScanDepth && !skipChild && !isSkippedFlatDirName(fname)) {
                 scanFlatDir(fs, fullPath, isSd, static_cast<uint8_t>(depth + 1));
             }
             continue;
         }
 
         if (!hasTxtExt(fname)) continue;
-
-        // Deduplicate by (fromSd, path)
-        bool dup = false;
-        for (uint16_t i = 0; i < count_; ++i) {
-            const bool eSd = (storageBuf_.flat.entries[i].flags & kFlagSd) != 0;
-            if (eSd == isSd && std::strcmp(storageBuf_.flat.paths[i], fullPath) == 0) {
-                dup = true;
-                break;
-            }
-        }
-        if (dup) continue;
 
         CompactEntry& e = storageBuf_.flat.entries[count_];
         std::snprintf(e.name, sizeof(e.name), "%.*s",
@@ -111,18 +102,20 @@ uint16_t FsBookLibrary::refresh() {
     if (storage_.isSdReady()) {
         bus_.acquire(BusMode::kSpiSd);
         fs::FS& sd = storage_.sdFs();
-        if (sd.exists("/books")) {
+        const bool hasBooks = sd.exists("/books");
+        if (hasBooks) {
             scanFlatDir(sd, "/books", true, 0);
         }
-        scanFlatDir(sd, "/", true, 0);
+        scanFlatDir(sd, "/", true, 0, hasBooks);
         bus_.release();
     }
     if (storage_.isLittleFsReady()) {
         fs::FS& lfs = storage_.internalFs();
-        if (lfs.exists("/books")) {
+        const bool hasBooks = lfs.exists("/books");
+        if (hasBooks) {
             scanFlatDir(lfs, "/books", false, 0);
         }
-        scanFlatDir(lfs, "/", false, 0);
+        scanFlatDir(lfs, "/", false, 0, hasBooks);
     }
     return count_;
 }

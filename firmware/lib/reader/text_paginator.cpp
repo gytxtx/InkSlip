@@ -190,8 +190,8 @@ PageLayout TextPaginator::layoutPage(const hal::IReadStream& stream, uint32_t st
             const gfx::Utf8Result r = gfx::decodeUtf8(p, avail);
             if (r.bytesConsumed == 0) break;
 
-            const uint16_t cw = font_.measureText(p, r.bytesConsumed);
-            const uint8_t w8 = (cw > 255u) ? 255u : static_cast<uint8_t>(cw);
+            const uint8_t cw = font_.measureCodepoint(r.codepoint);
+            const uint8_t w8 = cw;
 
             if (tokCount > 0 && static_cast<uint16_t>(lineWidth + w8) > cfg_.maxWidthPx) {
                 // Soft wrap! Apply ASCII word preservation and Chinese kinsoku rules.
@@ -223,6 +223,10 @@ PageLayout TextPaginator::layoutPage(const hal::IReadStream& stream, uint32_t st
                 // Guarantee forward progress (>= 1 token on line).
                 if (cut == 0) cut = 1;
                 tokCount = cut;
+                lineWidth = 0;
+                for (uint16_t i = 0; i < tokCount; ++i) {
+                    lineWidth = static_cast<uint16_t>(lineWidth + tokens[i].widthPx);
+                }
                 nextLineStart = lineStart + tokens[cut - 1].relOffset + tokens[cut - 1].len;
                 break;
             }
@@ -247,11 +251,7 @@ PageLayout TextPaginator::layoutPage(const hal::IReadStream& stream, uint32_t st
         if (tokCount > 0) {
             const Token& last = tokens[tokCount - 1];
             span.byteLen = static_cast<uint16_t>(last.relOffset + last.len);
-            uint16_t wSum = 0;
-            for (uint16_t i = 0; i < tokCount; ++i) {
-                wSum = static_cast<uint16_t>(wSum + tokens[i].widthPx);
-            }
-            span.pixelWidth = wSum;
+            span.pixelWidth = lineWidth;
         } else {
             span.byteLen = 0;
             span.pixelWidth = 0;

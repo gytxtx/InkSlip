@@ -66,7 +66,8 @@ private:
     static constexpr uint8_t kFlagDir    = 0x02u;
     static constexpr uint8_t kFlagParent = 0x04u;
 
-    void scanFlatDir(fs::FS& fs, const char* dirPath, bool isSd, uint8_t depth);
+    void scanFlatDir(fs::FS& fs, const char* dirPath, bool isSd, uint8_t depth,
+                     bool skipBooksChild = false);
     bool browseDirectory(bool isSd, const char* dirPath);
     void sortDirectoryEntries();
     void updateLocationLabel();

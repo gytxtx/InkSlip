@@ -31,6 +31,9 @@ public:
     uint8_t pixelSize() const;
     uint8_t lineHeight() const;
 
+    // Measure one Unicode codepoint's advance width in pixels.
+    uint8_t measureCodepoint(uint32_t cp) const;
+
     // Measure UTF-8 string width in pixels.
     uint16_t measureText(const char* utf8, size_t len) const;
     uint16_t measureText(const char* utf8) const;
@@ -51,8 +54,9 @@ public:
                               const char* utf8, bool black = true) const;
 
 private:
-    uint8_t measureCodepoint(uint32_t cp) const;
-    uint8_t drawCodepoint(Canvas& canvas, int16_t x, int16_t y, uint32_t cp, bool black) const;
+    uint8_t measureCodepoint(uint32_t cp, uint8_t eff) const;
+    uint8_t drawCodepoint(Canvas& canvas, int16_t x, int16_t y,
+                          uint32_t cp, uint8_t eff, bool black) const;
     bool lookupGlyph(uint32_t cp, GlyphMetrics& out, uint8_t* scratch, uint8_t& outSrcPx) const;
 
     const IFontSource* sources_[kMaxSources]{};

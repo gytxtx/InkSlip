@@ -162,6 +162,7 @@ LittleFsIndexStore::LittleFsIndexStore(const char* path) {
 
 void LittleFsIndexStore::setPath(const char* path) {
     recovered_ = false;
+    dirEnsured_ = false;
     if (!path || path[0] == '\0') {
         path_[0] = '\0';
         return;
@@ -170,9 +171,8 @@ void LittleFsIndexStore::setPath(const char* path) {
 }
 
 uint32_t LittleFsIndexStore::size() const {
-    fs::FS& fs = platform::internalFs();
-    if (path_[0] == '\0' || !fs.exists(path_)) return 0;
-    File f = fs.open(path_, "r");
+    if (path_[0] == '\0') return 0;
+    File f = platform::internalFs().open(path_, "r");
     if (!f) return 0;
     const uint32_t sz = static_cast<uint32_t>(f.size());
     f.close();
@@ -180,9 +180,8 @@ uint32_t LittleFsIndexStore::size() const {
 }
 
 size_t LittleFsIndexStore::readAt(uint32_t offset, uint8_t* dst, size_t len) const {
-    fs::FS& fs = platform::internalFs();
-    if (path_[0] == '\0' || !dst || len == 0 || !fs.exists(path_)) return 0;
-    File f = fs.open(path_, "r");
+    if (path_[0] == '\0' || !dst || len == 0) return 0;
+    File f = platform::internalFs().open(path_, "r");
     if (!f) return 0;
     size_t n = 0;
     if (f.seek(offset, SeekSet)) {
@@ -195,20 +194,27 @@ size_t LittleFsIndexStore::readAt(uint32_t offset, uint8_t* dst, size_t len) con
 bool LittleFsIndexStore::writeAt(uint32_t offset, const uint8_t* src, size_t len) {
     if (path_[0] == '\0') return false;
     fs::FS& fs = platform::internalFs();
-    // Ensure parent directory exists (e.g. "/config" or "/idx")
-    const char* slash = std::strrchr(path_, '/');
-    if (slash && slash > path_) {
-        char dirBuf[48];
-        const size_t dirLen = static_cast<size_t>(slash - path_);
-        if (dirLen < sizeof(dirBuf)) {
-            std::memcpy(dirBuf, path_, dirLen);
-            dirBuf[dirLen] = '\0';
-            if (!fs.exists(dirBuf)) {
-                fs.mkdir(dirBuf);
+    // Ensure parent directory exists once (e.g. "/config" or "/idx")
+    if (!dirEnsured_) {
+        const char* slash = std::strrchr(path_, '/');
+        if (slash && slash > path_) {
+            char dirBuf[48];
+            const size_t dirLen = static_cast<size_t>(slash - path_);
+            if (dirLen < sizeof(dirBuf)) {
+                std::memcpy(dirBuf, path_, dirLen);
+                dirBuf[dirLen] = '\0';
+                if (fs.exists(dirBuf) || fs.mkdir(dirBuf)) {
+                    dirEnsured_ = true;
+                }
+            } else {
+                dirEnsured_ = true;
             }
+        } else {
+            dirEnsured_ = true;
         }
     }
-    File f = fs.open(path_, fs.exists(path_) ? "r+" : "w+");
+    File f = fs.open(path_, "r+");
+    if (!f) f = fs.open(path_, "w+");
     if (!f) return false;
     bool ok = false;
     if (f.seek(offset, SeekSet)) {
@@ -234,12 +240,23 @@ bool LittleFsIndexStore::replace(const uint8_t* src, size_t len) {
     std::snprintf(temp, sizeof(temp), "%.43s.tmp", path_);
     std::snprintf(backup, sizeof(backup), "%.43s.bak", path_);
     LittleFsIndexStore staged(temp);
-    if (!staged.truncate(0) || !staged.writeAt(0, src, len) || staged.size() != len) return false;
+    if (!staged.truncate(0) || !staged.writeAt(0, src, len)) return false;
+    // Verify staged contents and exact length through a single file handle.
+    File verify = fs.open(temp, "r");
+    if (!verify) return false;
+    bool verified = (static_cast<size_t>(verify.size()) == len);
     uint8_t block[64];
-    for (size_t pos = 0; pos < len; pos += sizeof(block)) {
-        const size_t n = len - pos < sizeof(block) ? len - pos : sizeof(block);
-        if (staged.readAt(pos, block, n) != n || std::memcmp(block, src + pos, n)) return false;
+    for (size_t pos = 0; verified && pos < len;) {
+        const size_t want = len - pos < sizeof(block) ? len - pos : sizeof(block);
+        const size_t n = verify.read(block, want);
+        if (n != want || std::memcmp(block, src + pos, want) != 0) {
+            verified = false;
+            break;
+        }
+        pos += n;
     }
+    verify.close();
+    if (!verified) return false;
     // LittleFS rename replaces the destination. If power fails between renames,
     // load() can still recover the previous generation.
     if (!recovered_ && fs.exists(path_) && !fs.rename(path_, backup)) return false;

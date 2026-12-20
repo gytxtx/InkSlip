@@ -69,6 +69,7 @@ public:
 
 private:
     mutable bool recovered_ = false;
+    mutable bool dirEnsured_ = false;
     char path_[48] = {0};
 };
 

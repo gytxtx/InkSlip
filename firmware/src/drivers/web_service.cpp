@@ -863,14 +863,15 @@ void WebTransferService::registerRoutes() {
             return;
         }
         const String p = g_server.arg("path");
+        const String sdArg = g_server.arg("sd");
         if (!isSafeAbsolutePath(p.c_str()) || p.length() != std::strlen(p.c_str()) ||
-            (g_server.arg("sd") != "0" && g_server.arg("sd") != "1") ||
+            (sdArg != "0" && sdArg != "1") ||
             isProtectedSystemPath(p.c_str()) ||
             !hasExtIgnoreCase(p.c_str(), ".txt")) {
             g_server.send(400, "text/plain", "invalid book path");
             return;
         }
-        const bool isSd = (g_server.arg("sd") == "1");
+        const bool isSd = (sdArg == "1");
         const bool ok = library_.deleteBookByPath(p.c_str(), isSd);
         g_server.send(ok ? 200 : 500, "text/plain", ok ? "ok" : "fail");
     });
@@ -882,14 +883,15 @@ void WebTransferService::registerRoutes() {
             return;
         }
         const String p = g_server.arg("path");
+        const String sdArg = g_server.arg("sd");
         if (!isSafeAbsolutePath(p.c_str()) || p.length() != std::strlen(p.c_str()) ||
-            (g_server.arg("sd") != "0" && g_server.arg("sd") != "1") ||
+            (sdArg != "0" && sdArg != "1") ||
             isProtectedSystemPath(p.c_str()) ||
             !hasExtIgnoreCase(p.c_str(), ".txt.del")) {
             g_server.send(400, "text/plain", "invalid path");
             return;
         }
-        const bool isSd = (g_server.arg("sd") == "1");
+        const bool isSd = (sdArg == "1");
         const bool ok = library_.restoreBookByPath(p.c_str(), isSd);
         g_server.send(ok ? 200 : 500, "text/plain", ok ? "ok" : "fail");
     });
@@ -903,11 +905,12 @@ void WebTransferService::registerRoutes() {
         const String city = g_server.arg("city");
         const String cond = g_server.arg("cond");
         const String tempStr = g_server.arg("temp");
+        const String condCodeArg = g_server.arg("condCode");
         uint8_t condCode = 0u;
-        if (g_server.hasArg("condCode") && g_server.arg("condCode").length()) {
+        if (condCodeArg.length()) {
             char* end = nullptr;
-            const long cc = std::strtol(g_server.arg("condCode").c_str(), &end, 10);
-            if (end != g_server.arg("condCode").c_str() && *end == '\0' &&
+            const long cc = std::strtol(condCodeArg.c_str(), &end, 10);
+            if (end != condCodeArg.c_str() && *end == '\0' &&
                 cc >= 0 && cc < static_cast<long>(services::WeatherCondCode::kCount)) {
                 condCode = static_cast<uint8_t>(cc);
             }
@@ -931,23 +934,26 @@ void WebTransferService::registerRoutes() {
             g_server.send(400, "text/plain", "invalid temp");
             return;
         }
-        if (g_server.hasArg("min") && g_server.arg("min").length()) {
-            if (!parseTenths(g_server.arg("min"), next.minTenths)) {
+        const String minArg = g_server.arg("min");
+        if (minArg.length()) {
+            if (!parseTenths(minArg, next.minTenths)) {
                 g_server.send(400, "text/plain", "invalid min");
                 return;
             }
         }
-        if (g_server.hasArg("max") && g_server.arg("max").length()) {
-            if (!parseTenths(g_server.arg("max"), next.maxTenths)) {
+        const String maxArg = g_server.arg("max");
+        if (maxArg.length()) {
+            if (!parseTenths(maxArg, next.maxTenths)) {
                 g_server.send(400, "text/plain", "invalid max");
                 return;
             }
         }
         next.humidityPct = 0xFFu;
-        if (g_server.hasArg("humi") && g_server.arg("humi").length()) {
+        const String humiArg = g_server.arg("humi");
+        if (humiArg.length()) {
             char* end = nullptr;
-            const long h = std::strtol(g_server.arg("humi").c_str(), &end, 10);
-            if (end == g_server.arg("humi").c_str() || *end != '\0' || h < 0 || h > 100) {
+            const long h = std::strtol(humiArg.c_str(), &end, 10);
+            if (end == humiArg.c_str() || *end != '\0' || h < 0 || h > 100) {
                 g_server.send(400, "text/plain", "invalid humi");
                 return;
             }
@@ -1097,7 +1103,8 @@ void WebTransferService::registerRoutes() {
             g_server.send(503, "text/plain", "storage unavailable");
             return;
         }
-        const String dirArg = g_server.hasArg("dir") && g_server.arg("dir").length() ? g_server.arg("dir") : String("/");
+        String dirArg = g_server.arg("dir");
+        if (dirArg.length() == 0) dirArg = "/";
         const char* dirPath = dirArg.c_str();
         if (!isSafeDirArg(dirPath) || isProtectedSystemPath(dirPath)) {
             g_server.send(400, "text/plain", "invalid directory");
@@ -1610,9 +1617,10 @@ void WebTransferService::registerRoutes() {
         }
 
         if (g_server.hasArg("offset") && g_server.arg("offset").length()) {
+            const String offArg = g_server.arg("offset");
             char* end = nullptr;
-            const unsigned long off = std::strtoul(g_server.arg("offset").c_str(), &end, 10);
-            if (end == g_server.arg("offset").c_str() || *end != '\0') {
+            const unsigned long off = std::strtoul(offArg.c_str(), &end, 10);
+            if (end == offArg.c_str() || *end != '\0') {
                 g_server.send(400, "text/plain", "invalid offset");
                 return;
             }
@@ -1803,9 +1811,8 @@ void WebTransferService::handleUpload(bool fromFileManager) {
     auto& fs = uploadToSd_ ? storage_.sdFs() : storage_.internalFs();
     if (part.status == UPLOAD_FILE_START) {
         if (fromFileManager) {
-            const String dirArg = g_server.hasArg("dir") && g_server.arg("dir").length()
-                                      ? g_server.arg("dir")
-                                      : String("/");
+            String dirArg = g_server.arg("dir");
+            if (dirArg.length() == 0) dirArg = "/";
             const char* dirPath = dirArg.c_str();
             if (!isSafeDirArg(dirPath) || isProtectedSystemPath(dirPath)) {
                 uploadStatus_ = 400;

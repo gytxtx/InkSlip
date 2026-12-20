@@ -92,10 +92,13 @@ bool FontRenderer::lookupGlyph(uint32_t cp, GlyphMetrics& out, uint8_t* scratch,
 }
 
 uint8_t FontRenderer::measureCodepoint(uint32_t cp) const {
+    return measureCodepoint(cp, pixelSize());
+}
+
+uint8_t FontRenderer::measureCodepoint(uint32_t cp, uint8_t eff) const {
     if (isZeroWidthCodepoint(cp)) {
         return 0u;
     }
-    const uint8_t eff = pixelSize();
     if (cp == '\t') {
         return tabAdvancePx(eff);
     }
@@ -119,11 +122,10 @@ uint8_t FontRenderer::measureCodepoint(uint32_t cp) const {
 }
 
 uint8_t FontRenderer::drawCodepoint(Canvas& canvas, int16_t x, int16_t y,
-                                    uint32_t cp, bool black) const {
+                                    uint32_t cp, uint8_t eff, bool black) const {
     if (isZeroWidthCodepoint(cp)) {
         return 0u;
     }
-    const uint8_t eff = pixelSize();
     if (cp == '\t') {
         return tabAdvancePx(eff);
     }
@@ -157,12 +159,13 @@ uint8_t FontRenderer::drawCodepoint(Canvas& canvas, int16_t x, int16_t y,
 
 uint16_t FontRenderer::measureText(const char* utf8, size_t len) const {
     if (!utf8 || len == 0) return 0;
+    const uint8_t eff = pixelSize();
     uint16_t total = 0;
     size_t pos = 0;
     while (pos < len) {
         const Utf8Result r = decodeUtf8(utf8 + pos, len - pos);
         if (r.bytesConsumed == 0) break;
-        total = static_cast<uint16_t>(total + measureCodepoint(r.codepoint));
+        total = static_cast<uint16_t>(total + measureCodepoint(r.codepoint, eff));
         pos += r.bytesConsumed;
     }
     return total;
@@ -175,12 +178,13 @@ uint16_t FontRenderer::measureText(const char* utf8) const {
 uint16_t FontRenderer::drawText(Canvas& canvas, int16_t x, int16_t y,
                                 const char* utf8, size_t len, bool black) const {
     if (!utf8 || len == 0) return 0;
+    const uint8_t eff = pixelSize();
     int16_t cx = x;
     size_t pos = 0;
     while (pos < len) {
         const Utf8Result r = decodeUtf8(utf8 + pos, len - pos);
         if (r.bytesConsumed == 0) break;
-        cx = static_cast<int16_t>(cx + drawCodepoint(canvas, cx, y, r.codepoint, black));
+        cx = static_cast<int16_t>(cx + drawCodepoint(canvas, cx, y, r.codepoint, eff, black));
         pos += r.bytesConsumed;
     }
     return static_cast<uint16_t>(cx - x);
@@ -203,6 +207,7 @@ uint16_t FontRenderer::drawTextJustified(Canvas& canvas, int16_t x, int16_t y,
     }
     if (trimLen == 0) return 0;
 
+    const uint8_t eff = pixelSize();
     uint16_t usedW = 0;
     uint16_t asciiSpaceGaps = 0;
     uint16_t cjkGaps = 0;
@@ -215,7 +220,7 @@ uint16_t FontRenderer::drawTextJustified(Canvas& canvas, int16_t x, int16_t y,
     while (pos < trimLen) {
         const Utf8Result r = decodeUtf8(utf8 + pos, trimLen - pos);
         if (r.bytesConsumed == 0) break;
-        usedW = static_cast<uint16_t>(usedW + measureCodepoint(r.codepoint));
+        usedW = static_cast<uint16_t>(usedW + measureCodepoint(r.codepoint, eff));
         if (!isZeroWidthCodepoint(r.codepoint)) {
             if (r.codepoint >= 0x80u && r.codepoint != 0x3000u) {
                 hasNonAscii = true;
@@ -245,7 +250,6 @@ uint16_t FontRenderer::drawTextJustified(Canvas& canvas, int16_t x, int16_t y,
     }
 
     const uint16_t slack = static_cast<uint16_t>(targetWidth - usedW);
-    const uint8_t eff = pixelSize();
     const uint16_t maxPerGap = hasNonAscii
                                    ? static_cast<uint16_t>((eff >= 16u) ? (eff / 4u) : 3u)
                                    : static_cast<uint16_t>((eff >= 12u) ? (eff / 2u) : 6u);
@@ -283,7 +287,7 @@ uint16_t FontRenderer::drawTextJustified(Canvas& canvas, int16_t x, int16_t y,
                 prevCp = r.codepoint;
             }
         }
-        cx = static_cast<int16_t>(cx + drawCodepoint(canvas, cx, y, r.codepoint, black));
+        cx = static_cast<int16_t>(cx + drawCodepoint(canvas, cx, y, r.codepoint, eff, black));
         pos += r.bytesConsumed;
     }
     return static_cast<uint16_t>(cx - x);
@@ -294,28 +298,33 @@ uint16_t FontRenderer::drawTextEllipsis(Canvas& canvas, int16_t x, int16_t y,
                                         bool black) const {
     if (!utf8) return 0;
     const size_t len = std::strlen(utf8);
-    if (measureText(utf8, len) <= maxWidth) {
-        return drawText(canvas, x, y, utf8, len, black);
-    }
-
-    const uint16_t dotsW = measureText("...", 3);
-    if (dotsW >= maxWidth) {
-        return 0;
-    }
-    const uint16_t limit = static_cast<uint16_t>(maxWidth - dotsW);
+    const uint8_t eff = pixelSize();
+    const uint16_t dotsW = static_cast<uint16_t>(measureCodepoint('.', eff) * 3u);
+    const bool canEllipsize = dotsW < maxWidth;
+    const uint16_t limit = canEllipsize ? static_cast<uint16_t>(maxWidth - dotsW) : 0u;
+    uint16_t totalW = 0;
+    uint16_t fitW = 0;
     size_t fitEnd = 0;
-    uint16_t usedW = 0;
     size_t pos = 0;
     while (pos < len) {
         const Utf8Result r = decodeUtf8(utf8 + pos, len - pos);
         if (r.bytesConsumed == 0) break;
-        const uint8_t adv = measureCodepoint(r.codepoint);
-        if (static_cast<uint16_t>(usedW + adv) > limit) {
-            break;
+        const uint8_t adv = measureCodepoint(r.codepoint, eff);
+        totalW = static_cast<uint16_t>(totalW + adv);
+        if (canEllipsize && fitEnd == pos &&
+            static_cast<uint32_t>(fitW) + adv <= static_cast<uint32_t>(limit)) {
+            fitW = static_cast<uint16_t>(fitW + adv);
+            pos += r.bytesConsumed;
+            fitEnd = pos;
+            continue;
         }
-        usedW = static_cast<uint16_t>(usedW + adv);
         pos += r.bytesConsumed;
-        fitEnd = pos;
+    }
+    if (totalW <= maxWidth) {
+        return drawText(canvas, x, y, utf8, len, black);
+    }
+    if (!canEllipsize) {
+        return 0;
     }
     // Trim trailing spaces/dots before appending "..." to avoid " ..." or "...."
     while (fitEnd > 0 &&
