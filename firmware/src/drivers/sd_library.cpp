@@ -46,6 +46,12 @@ uint32_t FsBookLibrary::hashBookKey(bool fromSd, const char* path) {
     return h;
 }
 
+void FsBookLibrary::bookmarkStorePath(bool fromSd, const char* path, char* out, size_t cap) {
+    if (!out || cap == 0) return;
+    const uint32_t key = hashBookKey(fromSd, path);
+    std::snprintf(out, cap, "/idx/%08x.rbmk", static_cast<unsigned>(key));
+}
+
 void FsBookLibrary::scanFlatDir(fs::FS& fs, const char* dirPath, bool isSd, uint8_t depth) {
     if (count_ >= kMaxFlatBooks) return;
 

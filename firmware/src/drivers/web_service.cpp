@@ -10,6 +10,7 @@
 #include <ctime>
 #include <cstdlib>
 #include <coredecls.h>
+#include "font_format.h"
 #include "web_ui_html.h"
 
 namespace drivers {
@@ -154,6 +155,40 @@ bool constantTimeEquals(const char* a, const char* b) {
     }
     return diff == 0;
 }
+
+uint8_t calcProgressPct(uint32_t offset, uint32_t fileSize) {
+    if (fileSize == 0u || offset == 0u) return 0u;
+    if (offset >= fileSize) return 100u;
+    const uint32_t pct = static_cast<uint32_t>((static_cast<uint64_t>(offset) * 100u) / fileSize);
+    return static_cast<uint8_t>(pct > 100u ? 100u : pct);
+}
+
+void formatTenths(int16_t tenths, char* dst, size_t cap) {
+    if (!dst || cap == 0) return;
+    if (tenths == services::WeatherSnapshot::kTempUnset) {
+        dst[0] = '\0';
+        return;
+    }
+    const bool neg = tenths < 0;
+    const int absVal = neg ? -static_cast<int>(tenths) : static_cast<int>(tenths);
+    const int whole = absVal / 10;
+    const int frac = absVal % 10;
+    if (frac == 0) {
+        std::snprintf(dst, cap, "%s%d", neg ? "-" : "", whole);
+    } else {
+        std::snprintf(dst, cap, "%s%d.%d", neg ? "-" : "", whole, frac);
+    }
+}
+
+bool loadBookmarksForBook(bool littleFsReady, bool fromSd, const char* path,
+                          uint32_t fileSize, reader::BookmarkStore& out) {
+    out.clear();
+    if (!littleFsReady || !path || path[0] != '/') return false;
+    char bmkPath[32];
+    FsBookLibrary::bookmarkStorePath(fromSd, path, bmkPath, sizeof(bmkPath));
+    LittleFsIndexStore store(bmkPath);
+    return out.load(store, fileSize);
+}
 }  // namespace
 
 WebTransferService::WebTransferService(BusManager& bus, StorageManager& storage,
@@ -175,6 +210,8 @@ bool WebTransferService::start(uint8_t batteryPct) {
     fontChanged_ = false;
     configChanged_ = false;
     weatherChanged_ = false;
+    pendingAction_ = DeviceAction::kNone;
+    pendingActionAtMs_ = 0;
 
     WiFi.forceSleepWake();
     delay(1);
@@ -239,6 +276,8 @@ void WebTransferService::stop() {
     cancelUpload();
     cancelOta();
     otaRebootAtMs_ = 0;
+    pendingAction_ = DeviceAction::kNone;
+    pendingActionAtMs_ = 0;
     std::memset(pin_, 0, sizeof(pin_));
     std::memset(sessionToken_, 0, sizeof(sessionToken_));
     std::memset(hotspot_, 0, sizeof(hotspot_));
@@ -295,6 +334,17 @@ bool WebTransferService::syncUtc(const telemetry::DateTime& utc) {
                   utc.year, utc.month, utc.day, utc.hour, utc.minute, utc.second,
                   verified ? "verified" : "software only");
     return verified;
+}
+
+WebTransferService::DeviceAction WebTransferService::consumeDeviceAction() {
+    if (pendingAction_ == DeviceAction::kNone) return DeviceAction::kNone;
+    if (pendingActionAtMs_ != 0u && static_cast<int32_t>(millis() - pendingActionAtMs_) < 0) {
+        return DeviceAction::kNone;
+    }
+    const DeviceAction act = pendingAction_;
+    pendingAction_ = DeviceAction::kNone;
+    pendingActionAtMs_ = 0;
+    return act;
 }
 
 void WebTransferService::registerRoutes() {
@@ -453,7 +503,7 @@ void WebTransferService::registerRoutes() {
             chunk, sizeof(chunk),
             "\"wordWrap\":%u,\"bootPage\":%u,\"rtcChip\":%u,\"rightKeyPin\":%u,"
             "\"batCalMv\":%d,\"lang\":%u,\"timeValid\":%s,\"utcOffsetMinutes\":%d,"
-            "\"rtcVerified\":%s,\"ssid\":\"%s\",\"ntpServer\":\"%s\"}",
+            "\"rtcVerified\":%s,\"ssid\":\"%s\",\"ntpServer\":\"%s\",",
             static_cast<unsigned>(cfg_.keepAsciiWords() ? 1 : 0),
             static_cast<unsigned>(cfg_.bootToReader() ? 1 : 0),
             static_cast<unsigned>(cfg_.rtcChipType),
@@ -466,6 +516,86 @@ void WebTransferService::registerRoutes() {
             escSsid,
             escNtp);
         g_server.sendContent(chunk);
+
+        char escVer[32], escTime[24], escDate[36], escLunar[48];
+        jsonEscapeTo(app_info::kVersion, escVer, sizeof(escVer));
+        jsonEscapeTo(timeText_ ? timeText_ : "", escTime, sizeof(escTime));
+        jsonEscapeTo(dateText_ ? dateText_ : "", escDate, sizeof(escDate));
+        jsonEscapeTo(lunarText_ ? lunarText_ : "", escLunar, sizeof(escLunar));
+        std::snprintf(
+            chunk, sizeof(chunk),
+            "\"version\":\"%s\",\"timeText\":\"%s\",\"dateText\":\"%s\",\"lunarText\":\"%s\",",
+            escVer, escTime, escDate, escLunar);
+        g_server.sendContent(chunk);
+
+        // Active book summary
+        if (library_.hasActiveBook()) {
+            const char* aPath = library_.activeBookPath();
+            const bool aSd = library_.activeBookFromSd();
+            const uint32_t aSize = library_.activeStream() ? library_.activeStream()->size() : 0u;
+            reader::BookmarkStore bmk;
+            uint32_t resumeOff = 0u;
+            uint8_t bmkCnt = 0u;
+            if (activeBookmarks_) {
+                resumeOff = activeBookmarks_->hasResume() ? activeBookmarks_->resumeOffset() : 0u;
+                bmkCnt = activeBookmarks_->count();
+            } else if (loadBookmarksForBook(storage_.isLittleFsReady(), aSd, aPath, aSize, bmk)) {
+                resumeOff = bmk.hasResume() ? bmk.resumeOffset() : 0u;
+                bmkCnt = bmk.count();
+            }
+            char escBookName[96], escBookPath[144];
+            jsonEscapeTo(baseNameOf(aPath), escBookName, sizeof(escBookName));
+            jsonEscapeTo(aPath, escBookPath, sizeof(escBookPath));
+            std::snprintf(
+                chunk, sizeof(chunk),
+                "\"activeBook\":{\"name\":\"%s\",\"path\":\"%s\",\"sd\":%s,\"size\":%u,"
+                "\"resumeOffset\":%u,\"progressPct\":%u,\"bookmarkCount\":%u},",
+                escBookName, escBookPath, aSd ? "true" : "false",
+                static_cast<unsigned>(aSize),
+                static_cast<unsigned>(resumeOff),
+                static_cast<unsigned>(calcProgressPct(resumeOff, aSize)),
+                static_cast<unsigned>(bmkCnt));
+            g_server.sendContent(chunk);
+        } else {
+            g_server.sendContent("\"activeBook\":null,");
+        }
+
+        // Detailed cached weather snapshot
+        if (weather_ && weather_->hasData()) {
+            char escCity[48], escCond[40], tmpS[12], minS[12], maxS[12], humS[8];
+            jsonEscapeTo(weather_->city, escCity, sizeof(escCity));
+            jsonEscapeTo(weather_->condition, escCond, sizeof(escCond));
+            formatTenths(weather_->tempTenths, tmpS, sizeof(tmpS));
+            formatTenths(weather_->minTenths, minS, sizeof(minS));
+            formatTenths(weather_->maxTenths, maxS, sizeof(maxS));
+            if (weather_->humidityPct <= 100u) {
+                std::snprintf(humS, sizeof(humS), "%u", static_cast<unsigned>(weather_->humidityPct));
+            } else {
+                humS[0] = '\0';
+            }
+            std::snprintf(
+                chunk, sizeof(chunk),
+                "\"weatherData\":{\"hasData\":true,\"city\":\"%s\",\"cond\":\"%s\","
+                "\"temp\":\"%s\",\"min\":\"%s\",\"max\":\"%s\",\"humi\":\"%s\",\"forecast\":[",
+                escCity, escCond, tmpS, minS, maxS, humS);
+            g_server.sendContent(chunk);
+            const uint8_t fCnt = weather_->forecastCount > 3u ? 3u : weather_->forecastCount;
+            for (uint8_t i = 0; i < fCnt; ++i) {
+                char escLbl[20], escFCond[28];
+                jsonEscapeTo(weather_->days[i].label, escLbl, sizeof(escLbl));
+                jsonEscapeTo(weather_->days[i].cond, escFCond, sizeof(escFCond));
+                std::snprintf(
+                    chunk, sizeof(chunk),
+                    "%s{\"label\":\"%s\",\"cond\":\"%s\",\"low\":\"%d\",\"high\":\"%d\"}",
+                    i == 0 ? "" : ",", escLbl, escFCond,
+                    static_cast<int>(weather_->days[i].lowC),
+                    static_cast<int>(weather_->days[i].highC));
+                g_server.sendContent(chunk);
+            }
+            g_server.sendContent("]}}");
+        } else {
+            g_server.sendContent("\"weatherData\":{\"hasData\":false,\"city\":\"\",\"cond\":\"\",\"temp\":\"\",\"min\":\"\",\"max\":\"\",\"humi\":\"\",\"forecast\":[]}}");
+        }
         g_server.sendContent("");
     });
 
@@ -479,21 +609,100 @@ void WebTransferService::registerRoutes() {
         bool first = true;
         char escName[96];
         char escPath[160];
-        char itemBuf[320];
+        char itemBuf[384];
+        reader::BookmarkStore bmk;
         for (uint16_t i = 0; i < cnt; ++i) {
+            ESP.wdtFeed();
             hal::BookEntry e{};
             if (!library_.getEntry(i, e)) continue;
+            const bool isAct = library_.isActiveBook(e.path, e.fromSd);
+            uint32_t resumeOff = 0u;
+            uint8_t bmkCnt = 0u;
+            if (isAct && activeBookmarks_) {
+                resumeOff = activeBookmarks_->hasResume() ? activeBookmarks_->resumeOffset() : 0u;
+                bmkCnt = activeBookmarks_->count();
+            } else if (loadBookmarksForBook(storage_.isLittleFsReady(), e.fromSd, e.path, e.fileSize, bmk)) {
+                resumeOff = bmk.hasResume() ? bmk.resumeOffset() : 0u;
+                bmkCnt = bmk.count();
+            }
             jsonEscapeTo(e.name, escName, sizeof(escName));
             jsonEscapeTo(e.path, escPath, sizeof(escPath));
             std::snprintf(itemBuf, sizeof(itemBuf),
-                          "%s{\"name\":\"%s\",\"path\":\"%s\",\"size\":%u,\"sd\":%s}",
+                          "%s{\"name\":\"%s\",\"path\":\"%s\",\"size\":%u,\"sd\":%s,"
+                          "\"active\":%s,\"deleted\":false,\"resumeOffset\":%u,"
+                          "\"progressPct\":%u,\"bookmarkCount\":%u}",
                           first ? "" : ",",
                           escName, escPath,
                           static_cast<unsigned>(e.fileSize),
-                          e.fromSd ? "true" : "false");
+                          e.fromSd ? "true" : "false",
+                          isAct ? "true" : "false",
+                          static_cast<unsigned>(resumeOff),
+                          static_cast<unsigned>(calcProgressPct(resumeOff, e.fileSize)),
+                          static_cast<unsigned>(bmkCnt));
             g_server.sendContent(itemBuf);
             first = false;
         }
+
+        // Also include soft-deleted .txt.del books from /books and / on SD & Flash
+        auto emitDeletedDir = [&](fs::FS& fs, const char* dirPath, bool acquireSd) {
+            if (acquireSd) bus_.acquire(BusMode::kSpiSd);
+            if (fs.exists(dirPath)) {
+                Dir dir = fs.openDir(dirPath);
+                uint8_t delCnt = 0;
+                while (dir.next() && delCnt < 24u) {
+                    ESP.wdtFeed();
+                    if (dir.isDirectory()) continue;
+                    const String fname = dir.fileName();
+                    if (!hasExtIgnoreCase(fname.c_str(), ".txt.del")) continue;
+                    char fullPath[96];
+                    if (std::strcmp(dirPath, "/") == 0) {
+                        if (fname.length() + 2 > sizeof(fullPath)) continue;
+                        std::snprintf(fullPath, sizeof(fullPath), "/%s", fname.c_str());
+                    } else {
+                        if (std::strlen(dirPath) + 1 + fname.length() + 1 > sizeof(fullPath)) continue;
+                        std::snprintf(fullPath, sizeof(fullPath), "%s/%s", dirPath, fname.c_str());
+                    }
+                    const uint32_t fsize = static_cast<uint32_t>(dir.fileSize());
+
+                    char origPath[96];
+                    const size_t plen = std::strlen(fullPath);
+                    std::memcpy(origPath, fullPath, plen - 4);
+                    origPath[plen - 4] = '\0';
+                    uint32_t resumeOff = 0u;
+                    uint8_t bmkCnt = 0u;
+                    if (loadBookmarksForBook(storage_.isLittleFsReady(), acquireSd, origPath, fsize, bmk)) {
+                        resumeOff = bmk.hasResume() ? bmk.resumeOffset() : 0u;
+                        bmkCnt = bmk.count();
+                    }
+                    jsonEscapeTo(fname.c_str(), escName, sizeof(escName));
+                    jsonEscapeTo(fullPath, escPath, sizeof(escPath));
+                    std::snprintf(itemBuf, sizeof(itemBuf),
+                                  "%s{\"name\":\"%s\",\"path\":\"%s\",\"size\":%u,\"sd\":%s,"
+                                  "\"active\":false,\"deleted\":true,\"resumeOffset\":%u,"
+                                  "\"progressPct\":%u,\"bookmarkCount\":%u}",
+                                  first ? "" : ",",
+                                  escName, escPath,
+                                  static_cast<unsigned>(fsize),
+                                  acquireSd ? "true" : "false",
+                                  static_cast<unsigned>(resumeOff),
+                                  static_cast<unsigned>(calcProgressPct(resumeOff, fsize)),
+                                  static_cast<unsigned>(bmkCnt));
+                    g_server.sendContent(itemBuf);
+                    first = false;
+                    ++delCnt;
+                }
+            }
+            if (acquireSd) bus_.release();
+        };
+        if (storage_.isSdReady()) {
+            emitDeletedDir(storage_.sdFs(), "/books", true);
+            emitDeletedDir(storage_.sdFs(), "/", true);
+        }
+        if (storage_.isLittleFsReady()) {
+            emitDeletedDir(LittleFS, "/books", false);
+            emitDeletedDir(LittleFS, "/", false);
+        }
+
         g_server.sendContent("]");
         g_server.sendContent("");
     });
@@ -532,14 +741,31 @@ void WebTransferService::registerRoutes() {
                     if (seenCount < 12) {
                         std::snprintf(seenFonts[seenCount++], sizeof(seenFonts[0]), "%s", full);
                     }
+                    uint8_t pxSize = 0;
+                    uint32_t gCount = 0;
+                    {
+                        File ff = fs.open(full, "r");
+                        if (ff) {
+                            gfx::RfntHeader hdr{};
+                            if (ff.read(reinterpret_cast<uint8_t*>(&hdr), sizeof(hdr)) == sizeof(hdr) &&
+                                std::memcmp(hdr.magic, "RFNT", 4) == 0 && hdr.version == 1u) {
+                                pxSize = hdr.pixelSize;
+                                gCount = hdr.glyphCount;
+                            }
+                            ff.close();
+                        }
+                    }
                     jsonEscapeTo(name.c_str(), escName, sizeof(escName));
                     jsonEscapeTo(full, escPath, sizeof(escPath));
                     std::snprintf(itemBuf, sizeof(itemBuf),
-                                  "%s{\"name\":\"%s\",\"path\":\"%s\",\"size\":%u,\"sd\":%s}",
+                                  "%s{\"name\":\"%s\",\"path\":\"%s\",\"size\":%u,\"sd\":%s,"
+                                  "\"pixelSize\":%u,\"glyphCount\":%u}",
                                   first ? "" : ",",
                                   escName, escPath,
                                   static_cast<unsigned>(dir.fileSize()),
-                                  acquireSd ? "true" : "false");
+                                  acquireSd ? "true" : "false",
+                                  static_cast<unsigned>(pxSize),
+                                  static_cast<unsigned>(gCount));
                     g_server.sendContent(itemBuf);
                     first = false;
                 }
@@ -1206,6 +1432,226 @@ void WebTransferService::registerRoutes() {
         otaError_[0] = '\0';
         g_server.send(st, "application/json", body);
     }, [this]() { handleOtaUpload(); });
+
+    // --- Bookmarks & Reading Progress Management ---
+    auto resolveBookFileSize = [this](bool isSd, const char* path, uint32_t& outSize) -> bool {
+        outSize = 0u;
+        if ((isSd && !storage_.isSdReady()) || (!isSd && !storage_.isLittleFsReady())) return false;
+        if (isSd) bus_.acquire(BusMode::kSpiSd);
+        fs::FS& fs = isSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+        File f = fs.open(path, "r");
+        const bool ok = static_cast<bool>(f) && !f.isDirectory();
+        if (ok) outSize = static_cast<uint32_t>(f.size());
+        if (f) f.close();
+        if (isSd) bus_.release();
+        return ok;
+    };
+
+    g_server.on("/api/book/bookmarks", HTTP_GET, [this, resolveBookFileSize]() {
+        if (!authorized()) return;
+        const String p = g_server.arg("path");
+        const String sdArg = g_server.arg("sd");
+        if ((sdArg != "0" && sdArg != "1") || !isSafeAbsolutePath(p.c_str()) ||
+            p.length() != std::strlen(p.c_str()) || isProtectedSystemPath(p.c_str()) ||
+            !hasExtIgnoreCase(p.c_str(), ".txt")) {
+            g_server.send(400, "text/plain", "invalid book path");
+            return;
+        }
+        const bool isSd = (sdArg == "1");
+        uint32_t fsize = 0u;
+        if (!resolveBookFileSize(isSd, p.c_str(), fsize)) {
+            g_server.send(404, "text/plain", "book not found");
+            return;
+        }
+        reader::BookmarkStore bmk;
+        const bool isAct = library_.isActiveBook(p.c_str(), isSd);
+        const reader::BookmarkStore* src = nullptr;
+        if (isAct && activeBookmarks_) {
+            src = activeBookmarks_;
+        } else {
+            loadBookmarksForBook(storage_.isLittleFsReady(), isSd, p.c_str(), fsize, bmk);
+            src = &bmk;
+        }
+        const uint32_t resumeOff = src->hasResume() ? src->resumeOffset() : 0u;
+        char escPath[160];
+        jsonEscapeTo(p.c_str(), escPath, sizeof(escPath));
+        g_server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+        g_server.send(200, "application/json", "");
+        char buf[256];
+        std::snprintf(buf, sizeof(buf),
+                      "{\"path\":\"%s\",\"sd\":%s,\"size\":%u,\"resumeOffset\":%u,"
+                      "\"progressPct\":%u,\"bookmarks\":[",
+                      escPath, isSd ? "true" : "false",
+                      static_cast<unsigned>(fsize),
+                      static_cast<unsigned>(resumeOff),
+                      static_cast<unsigned>(calcProgressPct(resumeOff, fsize)));
+        g_server.sendContent(buf);
+        for (uint8_t i = 0; i < src->count(); ++i) {
+            const uint32_t off = src->offsetAt(i);
+            std::snprintf(buf, sizeof(buf), "%s{\"offset\":%u,\"pct\":%u}",
+                          i == 0 ? "" : ",",
+                          static_cast<unsigned>(off),
+                          static_cast<unsigned>(calcProgressPct(off, fsize)));
+            g_server.sendContent(buf);
+        }
+        g_server.sendContent("]}");
+        g_server.sendContent("");
+    });
+
+    g_server.on("/api/book/bookmarks", HTTP_DELETE, [this, resolveBookFileSize]() {
+        if (!authorized()) return;
+        const String p = g_server.arg("path");
+        const String sdArg = g_server.arg("sd");
+        if ((sdArg != "0" && sdArg != "1") || !isSafeAbsolutePath(p.c_str()) ||
+            p.length() != std::strlen(p.c_str()) || isProtectedSystemPath(p.c_str()) ||
+            !hasExtIgnoreCase(p.c_str(), ".txt")) {
+            g_server.send(400, "text/plain", "invalid book path");
+            return;
+        }
+        if (!storage_.isLittleFsReady()) {
+            g_server.send(503, "text/plain", "storage unavailable");
+            return;
+        }
+        const bool isSd = (sdArg == "1");
+        uint32_t fsize = 0u;
+        if (!resolveBookFileSize(isSd, p.c_str(), fsize)) {
+            g_server.send(404, "text/plain", "book not found");
+            return;
+        }
+        char bmkPath[32];
+        FsBookLibrary::bookmarkStorePath(isSd, p.c_str(), bmkPath, sizeof(bmkPath));
+        LittleFsIndexStore store(bmkPath);
+        reader::BookmarkStore bmk;
+        const bool isAct = library_.isActiveBook(p.c_str(), isSd);
+        if (isAct && activeBookmarks_) {
+            bmk = *activeBookmarks_;
+        } else {
+            bmk.load(store, fsize);
+        }
+
+        if (g_server.hasArg("offset") && g_server.arg("offset").length()) {
+            char* end = nullptr;
+            const unsigned long off = std::strtoul(g_server.arg("offset").c_str(), &end, 10);
+            if (end == g_server.arg("offset").c_str() || *end != '\0') {
+                g_server.send(400, "text/plain", "invalid offset");
+                return;
+            }
+            if (bmk.contains(static_cast<uint32_t>(off))) {
+                bmk.toggle(static_cast<uint32_t>(off));
+            }
+        } else {
+            while (bmk.count() > 0u) {
+                bmk.toggle(bmk.offsetAt(0));
+            }
+        }
+        if (!bmk.save(store, fsize)) {
+            g_server.send(500, "text/plain", "save failed");
+            return;
+        }
+        if (isAct && activeBookmarks_) {
+            *activeBookmarks_ = bmk;
+        }
+        g_server.send(200, "text/plain", "ok");
+    });
+
+    g_server.on("/api/book/reset-progress", HTTP_POST, [this, resolveBookFileSize]() {
+        if (!authorized()) return;
+        const String p = g_server.arg("path");
+        const String sdArg = g_server.arg("sd");
+        if ((sdArg != "0" && sdArg != "1") || !isSafeAbsolutePath(p.c_str()) ||
+            p.length() != std::strlen(p.c_str()) || isProtectedSystemPath(p.c_str()) ||
+            !hasExtIgnoreCase(p.c_str(), ".txt")) {
+            g_server.send(400, "text/plain", "invalid book path");
+            return;
+        }
+        if (!storage_.isLittleFsReady()) {
+            g_server.send(503, "text/plain", "storage unavailable");
+            return;
+        }
+        const bool isSd = (sdArg == "1");
+        uint32_t fsize = 0u;
+        if (!resolveBookFileSize(isSd, p.c_str(), fsize)) {
+            g_server.send(404, "text/plain", "book not found");
+            return;
+        }
+        char bmkPath[32];
+        FsBookLibrary::bookmarkStorePath(isSd, p.c_str(), bmkPath, sizeof(bmkPath));
+        LittleFsIndexStore store(bmkPath);
+        reader::BookmarkStore bmk;
+        const bool isAct = library_.isActiveBook(p.c_str(), isSd);
+        if (isAct && activeBookmarks_) {
+            bmk = *activeBookmarks_;
+        } else {
+            bmk.load(store, fsize);
+        }
+        bmk.setResume(0u);
+        if (!bmk.save(store, fsize)) {
+            g_server.send(500, "text/plain", "save failed");
+            return;
+        }
+        if (isAct && activeBookmarks_) {
+            *activeBookmarks_ = bmk;
+        }
+        g_server.send(200, "text/plain", "ok");
+    });
+
+    // --- Live E-Ink Framebuffer Snapshot (1-bit monochrome, 4736 B) ---
+    g_server.on("/api/screen", HTTP_GET, [this]() {
+        if (!authorized()) return;
+        if (!canvas_) {
+            g_server.send(503, "text/plain", "canvas unavailable");
+            return;
+        }
+        char wBuf[8], hBuf[8];
+        std::snprintf(wBuf, sizeof(wBuf), "%u", static_cast<unsigned>(canvas_->width()));
+        std::snprintf(hBuf, sizeof(hBuf), "%u", static_cast<unsigned>(canvas_->height()));
+        g_server.sendHeader("X-Width", wBuf);
+        g_server.sendHeader("X-Height", hBuf);
+        g_server.sendHeader("X-Portrait", canvas_->isPortrait() ? "1" : "0");
+        g_server.setContentLength(canvas_->size());
+        g_server.send(200, "application/octet-stream", "");
+        WiFiClient client = g_server.client();
+        const uint8_t* ptr = canvas_->data();
+        size_t rem = canvas_->size();
+        while (rem > 0 && client.connected()) {
+            const size_t chunk = rem < 512u ? rem : 512u;
+            const size_t w = client.write(ptr, chunk);
+            if (w == 0) {
+                delay(1);
+                if (!client.connected()) break;
+            } else {
+                ptr += w;
+                rem -= w;
+            }
+        }
+    });
+
+    // --- Remote Device Actions ---
+    g_server.on("/api/device/action", HTTP_POST, [this]() {
+        if (!authorized()) return;
+        const String act = g_server.arg("action");
+        if (act == "full_refresh") {
+            pendingAction_ = DeviceAction::kFullRefresh;
+            pendingActionAtMs_ = 0u;
+        } else if (act == "exit_transfer") {
+            pendingAction_ = DeviceAction::kExitTransfer;
+            pendingActionAtMs_ = millis() + 350u;
+        } else if (act == "sleep") {
+            pendingAction_ = DeviceAction::kSleep;
+            pendingActionAtMs_ = millis() + 350u;
+        } else if (act == "reboot") {
+            pendingAction_ = DeviceAction::kReboot;
+            pendingActionAtMs_ = millis() + 350u;
+        } else {
+            g_server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid_action\"}");
+            return;
+        }
+        char escAct[24];
+        jsonEscapeTo(act.c_str(), escAct, sizeof(escAct));
+        char body[64];
+        std::snprintf(body, sizeof(body), "{\"ok\":true,\"action\":\"%s\"}", escAct);
+        g_server.send(200, "application/json", body);
+    });
 }
 
 bool WebTransferService::isActiveFontPath(const char* path) const {

@@ -29,7 +29,12 @@ public:
     bool deleteBookByPath(const char* path, bool fromSd);
     bool restoreBookByPath(const char* archivedPath, bool fromSd);
     bool isActiveBook(const char* path, bool fromSd) const;
+    bool hasActiveBook() const { return hasActiveStream_; }
+    const char* activeBookPath() const { return hasActiveStream_ ? activePath_ : ""; }
+    bool activeBookFromSd() const { return activeSd_; }
     void removeIndexCache(const char* path, bool fromSd) const;
+    static uint32_t hashBookKey(bool fromSd, const char* path);
+    static void bookmarkStorePath(bool fromSd, const char* path, char* out, size_t cap);
     const char* currentLocation() const override { return locationLabel_; }
     const hal::IReadStream* openBookByPath(const char* path, bool fromSd) override;
 
@@ -66,7 +71,6 @@ private:
     void sortDirectoryEntries();
     void updateLocationLabel();
     void buildEntryPath(uint16_t index, char* out, size_t cap) const;
-    static uint32_t hashBookKey(bool fromSd, const char* path);
     static bool hasTxtExt(const char* name);
     static bool isSkippedFlatDirName(const char* name);
 

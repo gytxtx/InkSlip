@@ -3,6 +3,8 @@
 #include <cstdint>
 #include "app_info.h"
 #include "book_upload.h"
+#include "bookmark_store.h"
+#include "canvas.h"
 #include "transfer_session.h"
 #include "bus_manager.h"
 #include "config_store.h"
@@ -49,6 +51,14 @@ public:
         return v;
     }
 
+    enum class DeviceAction : uint8_t {
+        kNone = 0,
+        kFullRefresh,
+        kExitTransfer,
+        kSleep,
+        kReboot,
+    };
+
     void bindWeather(services::WeatherSnapshot* weather, hal::IIndexStore* store) {
         weather_ = weather;
         weatherStore_ = store;
@@ -61,6 +71,19 @@ public:
         indoorTemp_ = indoorTemp;
         indoorHumi_ = indoorHumi;
     }
+    void bindScreenAndTime(const gfx::Canvas* canvas,
+                           const char* timeText,
+                           const char* dateText,
+                           const char* lunarText,
+                           reader::BookmarkStore* activeBookmarks) {
+        canvas_ = canvas;
+        timeText_ = timeText;
+        dateText_ = dateText;
+        lunarText_ = lunarText;
+        activeBookmarks_ = activeBookmarks;
+    }
+
+    DeviceAction consumeDeviceAction();
 
     bool consumeWeatherChanged() {
         const bool v = weatherChanged_;
@@ -108,6 +131,13 @@ private:
     const services::ReadingStats* stats_ = nullptr;
     const char* indoorTemp_ = "--.-C";
     const char* indoorHumi_ = "--.-%";
+    const gfx::Canvas* canvas_ = nullptr;
+    const char* timeText_ = "";
+    const char* dateText_ = "";
+    const char* lunarText_ = "";
+    reader::BookmarkStore* activeBookmarks_ = nullptr;
+    DeviceAction pendingAction_ = DeviceAction::kNone;
+    uint32_t pendingActionAtMs_ = 0;
     char pin_[7]{};
     char sessionToken_[25]{};
     char hotspot_[13]{};

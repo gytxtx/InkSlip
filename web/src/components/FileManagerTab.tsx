@@ -11,7 +11,7 @@ import {
 } from '../api';
 import type { Messages } from '../i18n';
 import { formatBytes } from '../i18n';
-import type { FsEntry, FsListResult } from '../types';
+import type { ConfirmOptions, FsEntry, FsListResult } from '../types';
 import { maybeConvertTxtToUtf8 } from '../utils/textEncode';
 import {
   IconArrowUp,
@@ -25,12 +25,12 @@ import {
   IconFolderPlus,
   IconRefresh,
   IconRotateCcw,
-  IconSearch,
   IconTrash,
   IconType,
   IconUpload,
   IconX,
 } from './Icons';
+import { InkCheckbox, InkSearchInput, InkSelect, OverflowMenu, type MenuAction } from './UiPrimitives';
 
 interface FileManagerTabProps {
   t: Messages;
@@ -38,6 +38,7 @@ interface FileManagerTabProps {
   activeFont: string;
   onSelectFont: (path: string) => Promise<void>;
   onNotify: (msg: string) => void;
+  onConfirm: (opts: ConfirmOptions) => Promise<boolean>;
   onChanged: () => Promise<void>;
 }
 
@@ -73,6 +74,7 @@ export function FileManagerTab({
   activeFont,
   onSelectFont,
   onNotify,
+  onConfirm,
   onChanged,
 }: FileManagerTabProps) {
   const [useSd, setUseSd] = useState<boolean>(sdAvailable);
@@ -190,7 +192,7 @@ export function FileManagerTab({
     setUploadState(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
     if (allOk) {
-      onNotify(transcodedEnc ? `${t.uploadOk} · ${t.transcodedNote(transcodedEnc)}` : t.uploadOk);
+      onNotify(transcodedEnc ? `${t.uploadOk} | ${t.transcodedNote(transcodedEnc)}` : t.uploadOk);
     }
     await loadDir(useSd, dir);
     await onChanged();
@@ -234,7 +236,7 @@ export function FileManagerTab({
         await loadDir(useSd, dir);
         await onChanged();
       } else {
-        onNotify(res.status === 409 ? t.fmRenameFail : t.fmRenameFail);
+        onNotify(t.fmRenameFail);
       }
     } finally {
       setBusyPath(null);
@@ -246,12 +248,28 @@ export function FileManagerTab({
       onNotify(t.fmInUse);
       return;
     }
-    const msg = entry.dir
-      ? t.fmCfmRmdir(entry.name)
-      : permanent
-        ? t.fmCfmPurge(entry.name)
-        : t.fmCfmSoftDel(entry.name);
-    if (!window.confirm(msg)) return;
+    const okConfirm = await onConfirm(
+      entry.dir
+        ? {
+            title: t.fmCfmRmdirTitle,
+            message: t.fmCfmRmdir(entry.name),
+            confirmLabel: t.delBtn,
+            danger: true,
+          }
+        : permanent
+          ? {
+              title: t.fmCfmPurgeTitle,
+              message: t.fmCfmPurge(entry.name),
+              confirmLabel: t.fmActPurge,
+              danger: true,
+            }
+          : {
+              title: t.fmCfmSoftDelTitle,
+              message: t.fmCfmSoftDel(entry.name),
+              confirmLabel: t.fmActDelete,
+            },
+    );
+    if (!okConfirm) return;
     setBusyPath(entry.path);
     try {
       const res = await deleteFsItem(useSd, entry.path, permanent);
@@ -314,7 +332,7 @@ export function FileManagerTab({
 
   return (
     <div
-      class={`stack fm-root${dragging ? ' fm-dragging' : ''}`}
+      class="stack"
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -328,15 +346,14 @@ export function FileManagerTab({
         void handleUploadList(e.dataTransfer?.files || null);
       }}
     >
-      <section class="card">
-        <div class="card-head">
-          <div class="card-title">
-            <IconFolder size={16} />
-            <h2>{t.fmTitle}</h2>
-          </div>
-          <span class="muted small">{t.fmItemCount(visibleEntries.length)}</span>
+      <div class="page-head">
+        <h1 class="page-title">{t.fmTitle}</h1>
+        <div class="page-meta">
+          <span class="pill pill-muted mono">{t.fmItemCount(visibleEntries.length)}</span>
         </div>
+      </div>
 
+      <section class="card">
         <div class="seg-row seg-2">
           <button
             type="button"
@@ -364,9 +381,11 @@ export function FileManagerTab({
         </div>
 
         {listing && listing.totalBytes > 0 && (
-          <div class="space-box">
+          <div style="margin-bottom:10px;">
             <div class="space-head small muted">
-              <span>{t.fmSpaceFmt(formatBytes(listing.usedBytes), formatBytes(listing.totalBytes), spacePct)}</span>
+              <span class="mono">
+                {t.fmSpaceFmt(formatBytes(listing.usedBytes), formatBytes(listing.totalBytes), spacePct)}
+              </span>
             </div>
             <div class="progress-track">
               <div class="progress-fill" style={`width:${spacePct}%`} />
@@ -416,7 +435,7 @@ export function FileManagerTab({
             disabled={Boolean(uploadState)}
             onClick={() => fileInputRef.current?.click()}
           >
-            <IconUpload size={14} />
+            <IconUpload size={13} />
             <span>{t.fmUploadHere}</span>
           </button>
           <button
@@ -427,18 +446,20 @@ export function FileManagerTab({
               setMkdirOpen(true);
             }}
           >
-            <IconFolderPlus size={14} />
+            <IconFolderPlus size={13} />
             <span>{t.fmNewFolder}</span>
           </button>
-          <select
-            class="fm-sort"
+          <InkSelect
+            compact
+            className="fm-sort"
             value={sortMode}
-            onChange={(e) => setSortMode(e.currentTarget.value as SortMode)}
-          >
-            <option value="name">{t.fmSortName}</option>
-            <option value="size">{t.fmSortSize}</option>
-            <option value="type">{t.fmSortType}</option>
-          </select>
+            options={[
+              { value: 'name', label: t.fmSortName },
+              { value: 'size', label: t.fmSortSize },
+              { value: 'type', label: t.fmSortType },
+            ]}
+            onChange={(v) => setSortMode(v)}
+          />
           <input
             ref={fileInputRef}
             type="file"
@@ -448,33 +469,20 @@ export function FileManagerTab({
           />
         </div>
 
-        <label class="check-row small muted">
-          <input
-            type="checkbox"
-            checked={autoUtf8}
-            onChange={(e) => setAutoUtf8(e.currentTarget.checked)}
-          />
-          <span>{t.autoUtf8Label}</span>
-        </label>
+        <InkCheckbox checked={autoUtf8} label={t.autoUtf8Label} onChange={setAutoUtf8} />
 
         {uploadState && (
           <div class="upload-bar">
-            <div class="small">{t.uploadingIdx(uploadState.cur, uploadState.total, uploadState.pct)}</div>
+            <div class="small mono">
+              {t.uploadingIdx(uploadState.cur, uploadState.total, uploadState.pct)}
+            </div>
             <div class="progress-track">
               <div class="progress-fill" style={`width:${uploadState.pct}%`} />
             </div>
           </div>
         )}
 
-        <div class="search-wrap">
-          <IconSearch size={15} />
-          <input
-            type="search"
-            value={query}
-            placeholder={t.fmSearch}
-            onInput={(e) => setQuery(e.currentTarget.value)}
-          />
-        </div>
+        <InkSearchInput value={query} placeholder={t.fmSearch} onInput={setQuery} />
 
         <div class="seg-row seg-4">
           {(
@@ -510,15 +518,59 @@ export function FileManagerTab({
               const busy = busyPath === entry.path;
               const isTxt = !entry.dir && entry.name.toLowerCase().endsWith('.txt');
               const isCurrentFont = entry.font && entry.path.toLowerCase() === activeFont.toLowerCase();
+              const protectedItem = entry.active || isCurrentFont;
+              const canPreview = !entry.dir && isPreviewable(entry.name);
+
+              // Build compact overflow menu for secondary actions
+              const menuItems: MenuAction[] = [];
+              if (canPreview && (entry.deleted || entry.font)) {
+                menuItems.push({
+                  label: t.fmActPreview,
+                  icon: <IconEye size={13} />,
+                  onClick: () => void handlePreview(entry),
+                });
+              }
+              if (!entry.dir) {
+                menuItems.push({
+                  label: t.fmActDownload,
+                  icon: <IconDownload size={13} />,
+                  onClick: () => void handleDownload(entry),
+                });
+              }
+              menuItems.push({
+                label: t.fmActRename,
+                icon: <IconEdit size={13} />,
+                disabled: protectedItem,
+                onClick: () => {
+                  setRenameTarget(entry);
+                  setRenameInput(entry.name);
+                },
+              });
+              if (isTxt && !entry.deleted) {
+                menuItems.push({
+                  label: t.fmActDelete,
+                  icon: <IconTrash size={13} />,
+                  disabled: protectedItem,
+                  onClick: () => void handleDelete(entry, false),
+                });
+              }
+              menuItems.push({
+                label: t.fmActPurge,
+                icon: <IconTrash size={13} />,
+                danger: true,
+                disabled: protectedItem,
+                onClick: () => void handleDelete(entry, true),
+              });
+
               return (
-                <div class="fm-row" key={entry.path}>
+                <div class="row-item" key={entry.path}>
                   <div
-                    class={`fm-main${entry.dir ? ' clickable' : ''}`}
+                    class={`row-main${entry.dir ? ' clickable' : ''}`}
                     onClick={() => {
                       if (entry.dir) setDir(entry.path);
                     }}
                   >
-                    <div class="item-title">
+                    <div class="row-title">
                       {entry.dir ? (
                         <IconFolder size={15} />
                       ) : entry.font ? (
@@ -530,105 +582,47 @@ export function FileManagerTab({
                       )}
                       <span class="truncate">{entry.name}</span>
                     </div>
-                    <div class="muted small fm-meta">
-                      <span>{entry.dir ? t.fmBadgeDir : formatBytes(entry.size)}</span>
-                      {(entry.active || isCurrentFont) && <span class="pill pill-accent">{t.fmBadgeActive}</span>}
+                    <div class="row-meta">
+                      <span class="mono">{entry.dir ? t.fmBadgeDir : formatBytes(entry.size)}</span>
+                      {protectedItem && <span class="pill pill-solid">{t.fmBadgeActive}</span>}
                       {entry.font && !isCurrentFont && <span class="pill">{t.fmBadgeFont}</span>}
-                      {entry.deleted && <span class="pill pill-warn">{t.fmBadgeDeleted}</span>}
+                      {entry.deleted && <span class="pill">{t.fmBadgeDeleted}</span>}
                     </div>
                   </div>
 
-                  <div class="fm-actions">
-                    {entry.deleted && (
+                  <div class="row-actions">
+                    {entry.deleted ? (
                       <button
                         type="button"
-                        class="btn-sm btn-active"
+                        class="btn-sm btn-primary"
                         disabled={busy}
-                        title={t.fmActRestore}
                         onClick={() => void handleRestore(entry)}
                       >
                         <IconRotateCcw size={13} />
                         <span>{t.fmActRestore}</span>
                       </button>
-                    )}
-                    {entry.font && !isCurrentFont && (
+                    ) : entry.font && !isCurrentFont ? (
                       <button
                         type="button"
                         class="btn-sm btn-outline"
                         disabled={busy}
-                        title={t.fmActUseFont}
                         onClick={() => void onSelectFont(entry.path)}
                       >
                         <IconCheck size={13} />
                         <span>{t.fontUse}</span>
                       </button>
-                    )}
-                    {!entry.dir && isPreviewable(entry.name) && (
+                    ) : canPreview ? (
                       <button
                         type="button"
-                        class="btn-icon btn-outline"
+                        class="btn-sm btn-outline"
                         disabled={busy}
-                        title={t.fmActPreview}
                         onClick={() => void handlePreview(entry)}
                       >
-                        <IconEye size={14} />
+                        <IconEye size={13} />
+                        <span>{t.fmActPreview}</span>
                       </button>
-                    )}
-                    {!entry.dir && (
-                      <button
-                        type="button"
-                        class="btn-icon btn-outline"
-                        disabled={busy}
-                        title={t.fmActDownload}
-                        onClick={() => void handleDownload(entry)}
-                      >
-                        <IconDownload size={14} />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      class="btn-icon btn-outline"
-                      disabled={busy || entry.active || isCurrentFont}
-                      title={t.fmActRename}
-                      onClick={() => {
-                        setRenameTarget(entry);
-                        setRenameInput(entry.name);
-                      }}
-                    >
-                      <IconEdit size={14} />
-                    </button>
-                    {isTxt && !entry.deleted ? (
-                      <>
-                        <button
-                          type="button"
-                          class="btn-icon btn-outline"
-                          disabled={busy || entry.active}
-                          title={t.fmActDelete}
-                          onClick={() => void handleDelete(entry, false)}
-                        >
-                          <IconTrash size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          class="btn-icon btn-danger"
-                          disabled={busy || entry.active}
-                          title={t.fmActPurge}
-                          onClick={() => void handleDelete(entry, true)}
-                        >
-                          <IconX size={14} />
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        class="btn-icon btn-danger"
-                        disabled={busy || entry.active || isCurrentFont}
-                        title={t.fmActPurge}
-                        onClick={() => void handleDelete(entry, true)}
-                      >
-                        <IconTrash size={14} />
-                      </button>
-                    )}
+                    ) : null}
+                    <OverflowMenu label={t.fmActMore} items={menuItems} disabled={busy} />
                   </div>
                 </div>
               );
@@ -638,7 +632,7 @@ export function FileManagerTab({
       </section>
 
       {mkdirOpen && (
-        <div class="modal-backdrop" onClick={() => setMkdirOpen(false)}>
+        <div class="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setMkdirOpen(false)}>
           <div class="modal-card" onClick={(e) => e.stopPropagation()}>
             <div class="card-head">
               <h2>{t.fmMkdirTitle}</h2>
@@ -671,7 +665,7 @@ export function FileManagerTab({
       )}
 
       {renameTarget && (
-        <div class="modal-backdrop" onClick={() => setRenameTarget(null)}>
+        <div class="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setRenameTarget(null)}>
           <div class="modal-card" onClick={(e) => e.stopPropagation()}>
             <div class="card-head">
               <h2>{t.fmRenameTitle}</h2>
@@ -679,8 +673,10 @@ export function FileManagerTab({
                 <IconX size={14} />
               </button>
             </div>
-            <p class="muted small desc">{t.fmRenameHint}</p>
-            <div class="mono small muted desc">{renameTarget.path}</div>
+            <p class="desc">{t.fmRenameHint}</p>
+            <div class="mono small muted" style="margin-bottom:10px;">
+              {renameTarget.path}
+            </div>
             <form onSubmit={handleRenameSubmit}>
               <div class="field">
                 <input
@@ -705,7 +701,7 @@ export function FileManagerTab({
       )}
 
       {preview && (
-        <div class="modal-backdrop" onClick={() => setPreview(null)}>
+        <div class="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setPreview(null)}>
           <div class="modal-card modal-wide" onClick={(e) => e.stopPropagation()}>
             <div class="card-head">
               <h2 class="truncate">{preview.entry.name}</h2>

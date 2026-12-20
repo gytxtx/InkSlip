@@ -1,9 +1,12 @@
 import type {
+  BookBookmarksResult,
   BookItem,
   ConfigForm,
+  DeviceActionName,
   DeviceStatus,
   FontItem,
   FsListResult,
+  ScreenSnapshot,
   TimeSyncResult,
   WeatherForm,
   WifiNetwork,
@@ -44,7 +47,18 @@ export function setUnauthorizedHandler(fn: (() => void) | null): void {
   onUnauthorized = fn;
 }
 
-async function request(url: string, init: RequestInit = {}): Promise<Response> {
+// Serialize all HTTP requests so ESP8266WebServer (single-connection synchronous) never stalls.
+let reqChain: Promise<unknown> = Promise.resolve();
+function enqueue<T>(fn: () => Promise<T>): Promise<T> {
+  const next = reqChain.then(fn, fn);
+  reqChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
+async function rawRequest(url: string, init: RequestInit = {}): Promise<Response> {
   const headers: Record<string, string> = {
     ...(init.headers as Record<string, string> | undefined),
     'X-Reader': '1',
@@ -64,41 +78,48 @@ async function request(url: string, init: RequestInit = {}): Promise<Response> {
   return res;
 }
 
+function request(url: string, init: RequestInit = {}): Promise<Response> {
+  return enqueue(() => rawRequest(url, init));
+}
+
 function uploadMultipartXhr(
   url: string,
   file: File,
   onProgress?: (pct: number) => void,
 ): Promise<{ ok: boolean; status: number; text: string }> {
-  return new Promise((resolve) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', url, true);
-    xhr.setRequestHeader('X-Reader', '1');
-    const token = getAuthToken();
-    if (token) xhr.setRequestHeader('X-Reader-Token', token);
+  return enqueue(
+    () =>
+      new Promise((resolve) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', url, true);
+        xhr.setRequestHeader('X-Reader', '1');
+        const token = getAuthToken();
+        if (token) xhr.setRequestHeader('X-Reader-Token', token);
 
-    xhr.upload.onprogress = (ev) => {
-      if (onProgress && ev.lengthComputable && ev.total > 0) {
-        onProgress(Math.min(100, Math.round((ev.loaded * 100) / ev.total)));
-      }
-    };
-    xhr.onload = () => {
-      if (xhr.status === 401) {
-        clearAuthToken();
-        onUnauthorized?.();
-      }
-      resolve({
-        ok: xhr.status >= 200 && xhr.status < 300,
-        status: xhr.status,
-        text: xhr.responseText || '',
-      });
-    };
-    xhr.onerror = () => resolve({ ok: false, status: 0, text: '' });
-    xhr.onabort = () => resolve({ ok: false, status: 0, text: 'aborted' });
+        xhr.upload.onprogress = (ev) => {
+          if (onProgress && ev.lengthComputable && ev.total > 0) {
+            onProgress(Math.min(100, Math.round((ev.loaded * 100) / ev.total)));
+          }
+        };
+        xhr.onload = () => {
+          if (xhr.status === 401) {
+            clearAuthToken();
+            onUnauthorized?.();
+          }
+          resolve({
+            ok: xhr.status >= 200 && xhr.status < 300,
+            status: xhr.status,
+            text: xhr.responseText || '',
+          });
+        };
+        xhr.onerror = () => resolve({ ok: false, status: 0, text: '' });
+        xhr.onabort = () => resolve({ ok: false, status: 0, text: 'aborted' });
 
-    const fd = new FormData();
-    fd.append('file', file, file.name);
-    xhr.send(fd);
-  });
+        const fd = new FormData();
+        fd.append('file', file, file.name);
+        xhr.send(fd);
+      }),
+  );
 }
 
 export interface PinAuthResult {
@@ -147,11 +168,79 @@ export async function fetchBooks(): Promise<BookItem[]> {
   return res.json();
 }
 
+export async function fetchBookBookmarks(path: string, sd: boolean): Promise<BookBookmarksResult> {
+  const url = `/api/book/bookmarks?path=${encodeURIComponent(path)}&sd=${sd ? 1 : 0}`;
+  const res = await request(url);
+  if (res.status === 401) throw new AuthRequiredError();
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function deleteBookBookmark(
+  path: string,
+  sd: boolean,
+  offset?: number,
+): Promise<boolean> {
+  try {
+    let url = `/api/book/bookmarks?path=${encodeURIComponent(path)}&sd=${sd ? 1 : 0}`;
+    if (typeof offset === 'number') url += `&offset=${offset}`;
+    const res = await request(url, { method: 'DELETE' });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function resetBookProgress(path: string, sd: boolean): Promise<boolean> {
+  try {
+    const res = await request('/api/book/reset-progress', {
+      method: 'POST',
+      body: new URLSearchParams({ path, sd: sd ? '1' : '0' }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchFonts(): Promise<FontItem[]> {
   const res = await request('/api/fonts');
   if (res.status === 401) throw new AuthRequiredError();
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
+}
+
+export async function fetchScreenSnapshot(): Promise<ScreenSnapshot | null> {
+  try {
+    const res = await request('/api/screen');
+    if (res.status === 401) throw new AuthRequiredError();
+    if (!res.ok) return null;
+    const buf = await res.arrayBuffer();
+    const width = Number(res.headers.get('X-Width') || 296);
+    const height = Number(res.headers.get('X-Height') || 128);
+    const portrait = res.headers.get('X-Portrait') === '1';
+    return {
+      width: Number.isFinite(width) && width > 0 ? width : 296,
+      height: Number.isFinite(height) && height > 0 ? height : 128,
+      portrait,
+      bytes: new Uint8Array(buf),
+    };
+  } catch (err) {
+    if (err instanceof AuthRequiredError) throw err;
+    return null;
+  }
+}
+
+export async function triggerDeviceAction(action: DeviceActionName): Promise<boolean> {
+  try {
+    const res = await request('/api/device/action', {
+      method: 'POST',
+      body: new URLSearchParams({ action }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export async function uploadBookFile(

@@ -1,9 +1,11 @@
+import type { JSX } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import {
   AuthRequiredError,
   authenticatePin,
   clearAuthToken,
   fetchFonts,
+  fetchScreenSnapshot,
   fetchStatus,
   resetConfig,
   saveConfig,
@@ -12,28 +14,32 @@ import {
   setUnauthorizedHandler,
   syncTime,
   syncWeather,
+  triggerDeviceAction,
   uploadBookFile,
 } from './api';
 import { FileManagerTab } from './components/FileManagerTab';
-import { FontsTab } from './components/FontsTab';
-import { HomeTab } from './components/HomeTab';
 import {
   IconBookOpen,
   IconFolder,
-  IconHome,
+  IconGrid,
   IconLock,
   IconMoon,
-  IconSettings,
+  IconSliders,
   IconSun,
-  IconType,
 } from './components/Icons';
+import { LibraryTab } from './components/LibraryTab';
+import { OverviewTab } from './components/OverviewTab';
 import { SettingsTab } from './components/SettingsTab';
+import { ConfirmDialog, PinInput6 } from './components/UiPrimitives';
 import { I18N } from './i18n';
 import type {
   ConfigForm,
+  ConfirmOptions,
+  DeviceActionName,
   DeviceStatus,
   FontItem,
   Lang,
+  ScreenSnapshot,
   TabId,
   ThemeMode,
   WeatherForm,
@@ -52,17 +58,24 @@ function loadSavedTheme(): ThemeMode {
 }
 
 export function App() {
-  const [tab, setTab] = useState<TabId>('home');
+  const [tab, setTab] = useState<TabId>('overview');
   const [lang, setLang] = useState<Lang>('zh');
   const [theme, setTheme] = useState<ThemeMode>(loadSavedTheme);
   const [status, setStatus] = useState<DeviceStatus | null>(null);
   const [fonts, setFonts] = useState<FontItem[]>([]);
+  const [screen, setScreen] = useState<ScreenSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
+  const [screenLoading, setScreenLoading] = useState(false);
   const [authState, setAuthState] = useState<'checking' | 'locked' | 'authenticated'>('checking');
   const [pinInput, setPinInput] = useState('');
   const [pinBusy, setPinBusy] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    options: ConfirmOptions;
+    resolve: (ok: boolean) => void;
+  } | null>(null);
+
   const toastTimer = useRef<number | null>(null);
   const langRef = useRef<Lang>(lang);
   langRef.current = lang;
@@ -75,7 +88,20 @@ export function App() {
     toastTimer.current = window.setTimeout(() => {
       setToastMsg(null);
       toastTimer.current = null;
-    }, 2800);
+    }, 3000);
+  }, []);
+
+  const askConfirm = useCallback((options: ConfirmOptions): Promise<boolean> => {
+    return new Promise((resolve) => {
+      setConfirmState({ options, resolve });
+    });
+  }, []);
+
+  const resolveConfirm = useCallback((ok: boolean) => {
+    setConfirmState((prev) => {
+      prev?.resolve(ok);
+      return null;
+    });
   }, []);
 
   useEffect(() => {
@@ -111,7 +137,21 @@ export function App() {
     [showToast],
   );
 
-  // Sequential requests keep ESP8266WebServer (single-connection synchronous) responsive.
+  const loadScreen = useCallback(async () => {
+    setScreenLoading(true);
+    try {
+      const snap = await fetchScreenSnapshot();
+      if (snap) setScreen(snap);
+    } catch (err) {
+      if (err instanceof AuthRequiredError) {
+        setAuthState('locked');
+        setStatus(null);
+      }
+    } finally {
+      setScreenLoading(false);
+    }
+  }, []);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
@@ -124,6 +164,9 @@ export function App() {
 
       const f = await fetchFonts();
       setFonts(f);
+
+      const snap = await fetchScreenSnapshot();
+      if (snap) setScreen(snap);
 
       if (!s.timeValid) {
         void handleSyncTime(true);
@@ -184,6 +227,7 @@ export function App() {
     clearAuthToken();
     setStatus(null);
     setFonts([]);
+    setScreen(null);
     setPinInput('');
     setPinError(null);
     setAuthState('locked');
@@ -210,6 +254,20 @@ export function App() {
 
   function cycleTheme() {
     setTheme((prev) => (prev === 'system' ? 'dark' : prev === 'dark' ? 'light' : 'system'));
+  }
+
+  async function handleDeviceAction(action: DeviceActionName) {
+    const ok = await triggerDeviceAction(action);
+    if (!ok) {
+      showToast(t.actFail);
+      return;
+    }
+    if (action === 'full_refresh') {
+      showToast(t.actSent);
+      window.setTimeout(() => void loadScreen(), 900);
+    } else {
+      showToast(t.actDisconnectNote);
+    }
   }
 
   async function handleUploadFiles(
@@ -256,189 +314,276 @@ export function App() {
   }
 
   async function handleResetConfig() {
-    if (!window.confirm(t.cfmReset)) return;
+    const confirmed = await askConfirm({
+      title: t.resetCfmTitle,
+      message: t.cfmReset,
+      confirmLabel: t.fmConfirm,
+      danger: true,
+    });
+    if (!confirmed) return;
     const ok = await resetConfig();
     showToast(ok ? t.resetOk : t.resetFail);
     await loadAll();
   }
 
+  const navItems: Array<{ id: TabId; label: string; icon: (sz: number) => JSX.Element }> = [
+    { id: 'overview', label: t.navOverview, icon: (sz) => <IconGrid size={sz} /> },
+    { id: 'library', label: t.navLibrary, icon: (sz) => <IconBookOpen size={sz} /> },
+    { id: 'files', label: t.navFiles, icon: (sz) => <IconFolder size={sz} /> },
+    { id: 'settings', label: t.navSettings, icon: (sz) => <IconSliders size={sz} /> },
+  ];
+
+  const isLocked = authState === 'locked';
+
   return (
     <>
-      <div class="notice">{t.httpNotice}</div>
       {toastMsg && (
         <div class="toast" role="status" aria-live="polite">
           {toastMsg}
         </div>
       )}
 
-      <header class="app-header">
-        <div class="header-inner">
-          <div class="brand">
-            <IconBookOpen size={20} />
-            <h1 class="truncate">{t.appTitle}</h1>
-          </div>
-          <div class="hdr-actions">
-            {authState === 'authenticated' && (
-              <button
-                type="button"
-                class="btn-icon btn-outline"
-                title={t.lockSession}
-                aria-label={t.lockSession}
-                onClick={handleLockSession}
-              >
-                <IconLock size={15} />
-              </button>
-            )}
-            <button
-              type="button"
-              class="btn-icon btn-outline"
-              title={t.lblTheme}
-              aria-label={t.lblTheme}
-              onClick={cycleTheme}
-            >
-              {theme === 'dark' ? <IconMoon size={15} /> : <IconSun size={15} />}
-            </button>
-            <button
-              type="button"
-              class="btn-sm btn-outline"
-              onClick={() => handleLanguageChange(lang === 'zh' ? 1 : 0)}
-            >
-              {lang === 'en' ? '中文' : 'EN'}
-            </button>
-          </div>
-        </div>
-      </header>
+      <ConfirmDialog
+        options={confirmState?.options ?? null}
+        defaultCancel={t.fmCancel}
+        defaultConfirm={t.fmConfirm}
+        onResolve={resolveConfirm}
+      />
 
-      <main>
-        {authState === 'locked' ? (
-          <section class="card hero-card pin-card">
-            <div class="pin-head">
-              <IconLock size={20} />
-              <h2>{t.pinTitle}</h2>
-            </div>
-            <p class="muted pin-desc">{t.pinDesc}</p>
-            <form class="stack-sm" onSubmit={handlePinSubmit}>
-              <input
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={7}
-                class="pin-input mono"
-                placeholder={t.pinPlaceholder}
-                value={pinInput}
-                onInput={(e) => {
-                  const digits = (e.currentTarget as HTMLInputElement).value
-                    .replace(/\D+/g, '')
-                    .slice(0, 6);
-                  const formatted = digits.length > 3 ? `${digits.slice(0, 3)} ${digits.slice(3)}` : digits;
-                  setPinInput(formatted);
-                  if (pinError) setPinError(null);
-                }}
-                autoFocus
-              />
-              {pinError && (
-                <div class="pin-error" role="alert">
-                  {pinError}
+      <div class={`app-shell${!isLocked ? ' with-sidebar' : ''}`}>
+        {/* Desktop Left Sidebar */}
+        {!isLocked && (
+          <aside class="sidebar" aria-label="Sidebar">
+            <div class="sidebar-top">
+              <div class="brand">
+                <div class="brand-mark mono">IS</div>
+                <div class="brand-text">
+                  <div class="brand-title">
+                    <span>{t.appTitle}</span>
+                  </div>
+                  <div class="brand-sub mono">{t.appSubtitle}</div>
                 </div>
-              )}
-              <button
-                type="submit"
-                class="btn-primary"
-                disabled={pinBusy || pinInput.replace(/\D+/g, '').length !== 6}
-              >
-                {pinBusy ? t.pinVerifying : t.pinSubmit}
-              </button>
-            </form>
-          </section>
-        ) : (
-          <>
-            {tab === 'home' && (
-              <HomeTab
-                t={t}
-                lang={lang}
-                status={status}
-                loading={loading}
-                onRefresh={() => void loadAll()}
-                onSyncTime={() => void handleSyncTime(false)}
-                onUploadFiles={handleUploadFiles}
-                onSyncWeather={handleSyncWeather}
-                onNotify={showToast}
-              />
-            )}
-            {tab === 'files' && (
-              <FileManagerTab
-                t={t}
-                sdAvailable={Boolean(status?.sd)}
-                activeFont={status?.font || ''}
-                onSelectFont={handleSelectFont}
-                onNotify={showToast}
-                onChanged={loadAll}
-              />
-            )}
-            {tab === 'fonts' && (
-              <FontsTab
-                t={t}
-                fonts={fonts}
-                activeFont={status?.font || ''}
-                onSelect={handleSelectFont}
-                onNotify={showToast}
-                onChanged={loadAll}
-              />
-            )}
-            {tab === 'settings' && (
-              <SettingsTab
-                t={t}
-                status={status}
-                theme={theme}
-                onThemeChange={setTheme}
-                onLanguageChange={handleLanguageChange}
-                onSave={handleSaveConfig}
-                onReset={handleResetConfig}
-                onNotify={showToast}
-              />
-            )}
-          </>
-        )}
-      </main>
+              </div>
 
-      {authState !== 'locked' && (
-        <nav class="bottom-nav" aria-label="Primary">
-          <div class="bottom-nav-inner">
-            <button
-              type="button"
-              class={`nav-btn${tab === 'home' ? ' active' : ''}`}
-              onClick={() => setTab('home')}
-            >
-              <IconHome size={18} />
-              <span>{t.navHome}</span>
-            </button>
-            <button
-              type="button"
-              class={`nav-btn${tab === 'files' ? ' active' : ''}`}
-              onClick={() => setTab('files')}
-            >
-              <IconFolder size={18} />
-              <span>{t.navFiles}</span>
-            </button>
-            <button
-              type="button"
-              class={`nav-btn${tab === 'fonts' ? ' active' : ''}`}
-              onClick={() => setTab('fonts')}
-            >
-              <IconType size={18} />
-              <span>{t.navFonts}</span>
-            </button>
-            <button
-              type="button"
-              class={`nav-btn${tab === 'settings' ? ' active' : ''}`}
-              onClick={() => setTab('settings')}
-            >
-              <IconSettings size={18} />
-              <span>{t.navSettings}</span>
-            </button>
-          </div>
-        </nav>
-      )}
+              <nav class="sidebar-nav" aria-label="Primary">
+                {navItems.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    class={`side-nav-btn${tab === item.id ? ' active' : ''}`}
+                    onClick={() => setTab(item.id)}
+                  >
+                    {item.icon(15)}
+                    <span>{item.label}</span>
+                  </button>
+                ))}
+              </nav>
+            </div>
+
+            <div class="sidebar-foot">
+              <div class="side-status mono">
+                <div class="side-status-row">
+                  <span class="muted">{status?.ap ? t.modeAp : t.modeLan}</span>
+                  <b>{status?.ip || '--'}</b>
+                </div>
+                <div class="side-status-row">
+                  <span class="muted">{t.battery}</span>
+                  <b>{status ? `${status.bat}%` : '--'}</b>
+                </div>
+              </div>
+
+              <div class="side-utils">
+                <button
+                  type="button"
+                  class="btn-icon btn-outline"
+                  title={t.lockSession}
+                  aria-label={t.lockSession}
+                  onClick={handleLockSession}
+                >
+                  <IconLock size={14} />
+                </button>
+                <button
+                  type="button"
+                  class="btn-icon btn-outline"
+                  title={t.lblTheme}
+                  aria-label={t.lblTheme}
+                  onClick={cycleTheme}
+                >
+                  {theme === 'dark' ? <IconMoon size={14} /> : <IconSun size={14} />}
+                </button>
+                <button
+                  type="button"
+                  class="btn-sm btn-outline"
+                  style="flex:1;"
+                  onClick={() => handleLanguageChange(lang === 'zh' ? 1 : 0)}
+                >
+                  {lang === 'en' ? '中文' : 'EN'}
+                </button>
+              </div>
+              <div class="small muted" style="font-size:11px;line-height:1.3;">
+                {t.httpNotice}
+              </div>
+            </div>
+          </aside>
+        )}
+
+        {/* Mobile Header (and Locked Header) */}
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;">
+          <div class="notice-bar mono">{t.httpNotice}</div>
+          <header class="mobile-header">
+            <div class="mobile-header-inner">
+              <div class="brand">
+                <div class="brand-mark mono">IS</div>
+                <div class="brand-text">
+                  <h1 class="brand-title truncate">{t.appTitle}</h1>
+                </div>
+              </div>
+              <div class="hdr-actions">
+                {authState === 'authenticated' && (
+                  <button
+                    type="button"
+                    class="btn-icon btn-outline"
+                    title={t.lockSession}
+                    aria-label={t.lockSession}
+                    onClick={handleLockSession}
+                  >
+                    <IconLock size={14} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  class="btn-icon btn-outline"
+                  title={t.lblTheme}
+                  aria-label={t.lblTheme}
+                  onClick={cycleTheme}
+                >
+                  {theme === 'dark' ? <IconMoon size={14} /> : <IconSun size={14} />}
+                </button>
+                <button
+                  type="button"
+                  class="btn-sm btn-outline"
+                  onClick={() => handleLanguageChange(lang === 'zh' ? 1 : 0)}
+                >
+                  {lang === 'en' ? '中文' : 'EN'}
+                </button>
+              </div>
+            </div>
+          </header>
+
+          <main class="workspace">
+            {isLocked ? (
+              <section class="card pin-stage">
+                <div class="card-head">
+                  <div class="card-title">
+                    <IconLock size={16} />
+                    <h2>{t.pinTitle}</h2>
+                  </div>
+                  <span class="pill mono">6-DIGIT</span>
+                </div>
+                <p class="desc">{t.pinDesc}</p>
+                <form onSubmit={handlePinSubmit}>
+                  <PinInput6
+                    value={pinInput}
+                    disabled={pinBusy}
+                    onChange={(digits) => {
+                      setPinInput(digits);
+                      if (pinError) setPinError(null);
+                    }}
+                  />
+                  {pinError && (
+                    <div class="pin-error" role="alert">
+                      {pinError}
+                    </div>
+                  )}
+                  <button
+                    type="submit"
+                    class="btn-primary full"
+                    disabled={pinBusy || pinInput.replace(/\D+/g, '').length !== 6}
+                  >
+                    {pinBusy ? t.pinVerifying : t.pinSubmit}
+                  </button>
+                </form>
+              </section>
+            ) : (
+              <>
+                {tab === 'overview' && (
+                  <OverviewTab
+                    t={t}
+                    lang={lang}
+                    status={status}
+                    screen={screen}
+                    loading={loading}
+                    screenLoading={screenLoading}
+                    onRefresh={() => void loadAll()}
+                    onRefreshScreen={() => void loadScreen()}
+                    onSyncTime={() => void handleSyncTime(false)}
+                    onDeviceAction={handleDeviceAction}
+                    onUploadFiles={handleUploadFiles}
+                    onSyncWeather={handleSyncWeather}
+                    onGoLibrary={() => setTab('library')}
+                    onNotify={showToast}
+                    onConfirm={askConfirm}
+                  />
+                )}
+                {tab === 'library' && (
+                  <LibraryTab
+                    t={t}
+                    fonts={fonts}
+                    activeFont={status?.font || ''}
+                    onSelectFont={handleSelectFont}
+                    onNotify={showToast}
+                    onConfirm={askConfirm}
+                    onChanged={loadAll}
+                  />
+                )}
+                {tab === 'files' && (
+                  <FileManagerTab
+                    t={t}
+                    sdAvailable={Boolean(status?.sd)}
+                    activeFont={status?.font || ''}
+                    onSelectFont={handleSelectFont}
+                    onNotify={showToast}
+                    onConfirm={askConfirm}
+                    onChanged={loadAll}
+                  />
+                )}
+                {tab === 'settings' && (
+                  <SettingsTab
+                    t={t}
+                    status={status}
+                    theme={theme}
+                    onThemeChange={setTheme}
+                    onLanguageChange={handleLanguageChange}
+                    onSave={handleSaveConfig}
+                    onReset={handleResetConfig}
+                    onNotify={showToast}
+                    onConfirm={askConfirm}
+                  />
+                )}
+              </>
+            )}
+          </main>
+        </div>
+
+        {/* Mobile Bottom Navigation */}
+        {!isLocked && (
+          <nav class="bottom-nav" aria-label="Primary Mobile">
+            <div class="bottom-nav-inner">
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  class={`nav-btn${tab === item.id ? ' active' : ''}`}
+                  onClick={() => setTab(item.id)}
+                >
+                  {item.icon(17)}
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+          </nav>
+        )}
+      </div>
     </>
   );
 }

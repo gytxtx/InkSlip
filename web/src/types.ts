@@ -1,6 +1,35 @@
 export type Lang = 'zh' | 'en';
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type TabId = 'home' | 'files' | 'fonts' | 'settings';
+export type TabId = 'overview' | 'library' | 'files' | 'settings';
+export type DeviceActionName = 'full_refresh' | 'exit_transfer' | 'sleep' | 'reboot';
+
+export interface ActiveBookSummary {
+  name: string;
+  path: string;
+  sd: boolean;
+  size: number;
+  resumeOffset: number;
+  progressPct: number;
+  bookmarkCount: number;
+}
+
+export interface ForecastDayForm {
+  label: string;
+  cond: string;
+  low: string;
+  high: string;
+}
+
+export interface WeatherData {
+  hasData: boolean;
+  city: string;
+  cond: string;
+  temp: string;
+  min: string;
+  max: string;
+  humi: string;
+  forecast: ForecastDayForm[];
+}
 
 export interface DeviceStatus {
   ip: string;
@@ -41,6 +70,12 @@ export interface DeviceStatus {
   rtcVerified: boolean;
   ssid: string;
   ntpServer: string;
+  version?: string;
+  timeText?: string;
+  dateText?: string;
+  lunarText?: string;
+  activeBook?: ActiveBookSummary | null;
+  weatherData?: WeatherData;
 }
 
 export interface BookItem {
@@ -48,6 +83,25 @@ export interface BookItem {
   path: string;
   size: number;
   sd: boolean;
+  active?: boolean;
+  deleted?: boolean;
+  resumeOffset?: number;
+  progressPct?: number;
+  bookmarkCount?: number;
+}
+
+export interface BookmarkEntry {
+  offset: number;
+  pct: number;
+}
+
+export interface BookBookmarksResult {
+  path: string;
+  sd: boolean;
+  size: number;
+  resumeOffset: number;
+  progressPct: number;
+  bookmarks: BookmarkEntry[];
 }
 
 export interface FontItem {
@@ -55,6 +109,8 @@ export interface FontItem {
   path: string;
   size: number;
   sd?: boolean;
+  pixelSize?: number;
+  glyphCount?: number;
 }
 
 export interface FsEntry {
@@ -79,13 +135,6 @@ export interface WifiNetwork {
   ssid: string;
   rssi: number;
   enc: boolean;
-}
-
-export interface ForecastDayForm {
-  label: string;
-  cond: string;
-  low: string;
-  high: string;
 }
 
 export interface WeatherForm {
@@ -122,4 +171,19 @@ export interface ConfigForm {
 export interface TimeSyncResult {
   ok: boolean;
   rtc: boolean;
+}
+
+export interface ScreenSnapshot {
+  width: number;
+  height: number;
+  portrait: boolean;
+  bytes: Uint8Array;
+}
+
+export interface ConfirmOptions {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
 }

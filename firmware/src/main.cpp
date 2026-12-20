@@ -454,6 +454,7 @@ void setup() {
     g_app.bindBookmarks(&g_bookmarks);
     g_web.bindWeather(&g_weather, &g_weatherStore);
     g_web.bindDiagnostics(&g_refresh, &g_readingStats, g_tempStr, g_humiStr);
+    g_web.bindScreenAndTime(&g_canvas, g_clockText.time, g_clockText.date, g_lunarStr, &g_bookmarks);
 
     restoreReadingSession();
 
@@ -475,6 +476,30 @@ void loop() {
         if (connecting && !g_web.connecting()) {
             pushTelemetryToApp();
             flushResult(g_app.forceFullRedraw());
+        }
+        switch (g_web.consumeDeviceAction()) {
+            case drivers::WebTransferService::DeviceAction::kFullRefresh:
+                pushTelemetryToApp();
+                flushResult(g_app.forceFullRedraw());
+                break;
+            case drivers::WebTransferService::DeviceAction::kExitTransfer:
+                g_lastActivityMs = millis();
+                handleKey(input::InputEvent::kMidHold2s);
+                break;
+            case drivers::WebTransferService::DeviceAction::kSleep:
+                enterSafeDeepSleep(ui::SleepReason::kManual);
+                break;
+            case drivers::WebTransferService::DeviceAction::kReboot:
+                g_web.stop();
+                g_app.saveProgress();
+                g_library.closeActiveBook();
+                g_fontStream.close();
+                g_storage.unmountSd();
+                delay(50);
+                ESP.restart();
+                break;
+            case drivers::WebTransferService::DeviceAction::kNone:
+                break;
         }
     }
     const uint32_t now = millis();
