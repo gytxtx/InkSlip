@@ -20,22 +20,25 @@ export function EinkScreenCanvas({ snapshot, emptyText, onCanvasReady }: EinkScr
     const cvs = canvasRef.current;
     if (!cvs || !snapshot) return;
     const { width, height, bytes } = snapshot;
-    cvs.width = width;
-    cvs.height = height;
+    if (cvs.width !== width) cvs.width = width;
+    if (cvs.height !== height) cvs.height = height;
     const ctx = cvs.getContext('2d');
     if (!ctx) return;
 
     const img = ctx.createImageData(width, height);
     const data = img.data;
     const rowBytes = (width + 7) >> 3;
+    const bytesLen = bytes.length;
+    const bitMasks = [0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01];
 
     for (let y = 0; y < height; y++) {
       const rowStart = y * rowBytes;
-      for (let x = 0; x < width; x++) {
+      const fullRow = rowStart + rowBytes <= bytesLen;
+      let p = y * width * 4;
+      for (let x = 0; x < width; x++, p += 4) {
         const byteIdx = rowStart + (x >> 3);
-        const bitMask = 0x80 >> (x & 7);
-        const isPaper = byteIdx < bytes.length ? (bytes[byteIdx] & bitMask) !== 0 : true;
-        const p = (y * width + x) * 4;
+        const isPaper =
+          (!fullRow && byteIdx >= bytesLen) || (bytes[byteIdx] & bitMasks[x & 7]) !== 0;
         // Authentic e-ink paper off-white (#F2F1EC) vs deep ink (#121212)
         if (isPaper) {
           data[p] = 242;

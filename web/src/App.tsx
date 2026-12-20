@@ -170,13 +170,12 @@ export function App() {
       langRef.current = nextLang;
       cacheLocale(nextLang);
 
-      // Status is enough to render the console; fetch the rest in the background
-      // (requests stay serialized by enqueue()).
+      // Status is enough to render the console; fonts load in the background.
+      // The screen preview is fetched only on manual refresh.
       setLoading(false);
       void fetchFonts()
         .then(setFonts)
         .catch(() => undefined);
-      void loadScreen();
 
       if (!s.timeValid) {
         void handleSyncTime(true);
@@ -191,7 +190,7 @@ export function App() {
     } finally {
       setLoading(false);
     }
-  }, [handleSyncTime, loadScreen, showToast]);
+  }, [handleSyncTime, showToast]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
