@@ -110,4 +110,4 @@ python ../tools/check_sim.py .pio/build/native_sim/program
 - **ESP32-C3（`esp32c3_generic`，仅编译验证）**：Flash `1,364,556 / 1,507,328 B`（90.5%），静态 RAM `59,380 / 327,680 B`（18.1%）。
 - **ESP32-S3（`esp32s3_generic`，仅编译验证）**：Flash `1,333,829 / 1,507,328 B`（88.5%），静态 RAM `65,304 / 327,680 B`（19.9%）。
 
-可通过 `INKSLIP_FONT` 指定生成字体，或设置 `INKSLIP_FULL_FONT=0` 编出仅含 12 px UI 字库的精简固件。新板型与墨水屏移植细节见 [PORTING.md](PORTING.md)。
+UI 默认使用随仓库提供的 [Fusion Pixel 12 px 简体中文等宽版](../tools/fonts/fusion-pixel/)，正文沿用本机 16 px 字体（Windows 优先使用宋体 `simsun.ttc`）。可分别用 `INKSLIP_UI_FONT` 和 `INKSLIP_BODY_FONT` 指定字体，或用 `INKSLIP_FONT` 同时指定两者。设置 `INKSLIP_FULL_FONT=0` 可编出仅含 UI 字库的精简固件。新板型与墨水屏移植细节见 [PORTING.md](PORTING.md)。

@@ -19,7 +19,7 @@ Modern C++17 multi-platform e-paper reader firmware (primary hardware-verified t
 ### 1. 流式阅读与排版引擎
 - **零整书加载**：采用 512 B 滑窗流式 UTF-8 分页，无需将整本 TXT 读入 80 KB RAM。
 - **精细中文排版**：支持变宽字符测量、中文标点避头尾、英文整词换行、横竖屏切换、14-24 px 字号选择与 4 套排版预设（标准 / 紧凑 / 舒适 / 大字）。
-- **内置完整字库与自定义点阵字库**：构建期统一自动生成 12 px UI 中文字库（`PROGMEM`，约 260 字形）与 **16 px 完整中英文字库**（`PROGMEM`，GB2312 ∪ 《通用规范汉字表》8,105 字 + 常用符号 + 原生 16 px ASCII，约 9,048 字形），无 SD 卡也可开箱阅读中文书籍与完整显示城市名/书名；同时支持 SD 卡与内置闪存中的外部 `.rfnt` 字库及全链路多级回退。
+- **内置完整字库与自定义点阵字库**：界面默认使用 [Fusion Pixel 12 px 简体中文等宽版](tools/fonts/fusion-pixel/)，构建时仅提取界面所需字形。正文使用 **16 px 完整中英文字库**（`PROGMEM`，GB2312 ∪ 《通用规范汉字表》8,105 字 + 常用符号 + 原生 16 px ASCII，约 9,048 字形）。无需 SD 卡即可阅读中文书籍，也支持 SD 卡与内置闪存中的外部 `.rfnt` 字库及多级回退。
 - **索引、目录与书签**：每本书独立生成 `.ridx` 二进制页索引（含存储写满滑窗回退）与双副本校验 `.rbmk` 进度/书签文件（单书最多 16 个书签）；空闲期后台协同建索引与扫章节，支持目录跳转、5% 步进跳转、前后章节跳转与返回跳转前位置。
 - **文件管理与自动翻页**：支持 SD 卡与内置闪存多级目录浏览、`.txt` 阅读与 `.rfnt` 热切换、可恢复式软删除（`.txt.del`），内置可配自动翻页（15 / 30 / 45 / 60 秒，30 分钟连续保护上限）。
 
@@ -95,8 +95,8 @@ Modern C++17 multi-platform e-paper reader firmware (primary hardware-verified t
 cd firmware
 
 # 编译主平台 ESP8266 固件（输出位于 .pio/build/esp8266/firmware.bin）
-# 构建前自动探测本机字体生成 12px UI + 16px 完整内置字库；
-# 可通过环境变量自定义：INKSLIP_FONT=/path/to/font.ttc，或 INKSLIP_FULL_FONT=0 仅编 12px 精简版
+# UI 默认用随附的 Fusion Pixel 12 px，正文自动探测本机字体（Windows 优先宋体 16 px）
+# INKSLIP_UI_FONT 和 INKSLIP_BODY_FONT 可分别指定字体，INKSLIP_FULL_FONT=0 仅编入 UI 字库
 pio run -e esp8266
 
 # 烧录到 ESP8266 设备（可通过 --upload-port 指定串口）

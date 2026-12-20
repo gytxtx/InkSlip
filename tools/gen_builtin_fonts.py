@@ -22,6 +22,9 @@ Environment variables:
   INKSLIP_BODY_FONT_THRESHOLD  Optional body AA threshold override
   INKSLIP_FULL_FONT            "0" / "false" / "none" to skip 16px full font (keep 12px UI only)
 
+The default UI uses bundled Fusion Pixel 12px (monospaced, Simplified Chinese).
+The body uses the system CJK font (SimSun first on Windows).
+
 Usage:
   python tools/gen_builtin_fonts.py
   python tools/gen_builtin_fonts.py --font C:/Windows/Fonts/simsun.ttc
@@ -665,7 +668,11 @@ def run_generation(
     ui_out = gfx_dir / "builtin_ui_cjk_font_data.inc"
     full_out = gfx_dir / "builtin_full_cjk_font_data.inc"
 
-    ui_font_path, ui_disabled = resolve_font_path(cli_ui_font, "INKSLIP_UI_FONT", cli_font)
+    bundled_ui = repo_root / "tools/fonts/fusion-pixel/fusion-pixel-12px-monospaced-zh_hans.ttf"
+    ui_candidates = [str(bundled_ui), *CANDIDATE_FONTS]
+    ui_font_path, ui_disabled = resolve_font_path(
+        cli_ui_font, "INKSLIP_UI_FONT", cli_font, candidates=ui_candidates
+    )
     ui_index = resolve_int_option(cli_ui_index, "INKSLIP_UI_FONT_INDEX", cli_index, "INKSLIP_FONT_INDEX", 0)
     ui_raw_mode = resolve_str_option(cli_ui_mode, "INKSLIP_UI_FONT_MODE", cli_mode, "INKSLIP_FONT_MODE", "auto")
     ui_mode = resolve_mode(ui_raw_mode, ui_font_path)
