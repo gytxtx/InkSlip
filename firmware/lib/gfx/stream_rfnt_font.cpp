@@ -4,6 +4,59 @@
 
 namespace gfx {
 
+namespace {
+
+// Sorted ascending: 26 most frequent CJK punctuation/quote codepoints whose advanceX may be
+// either full-width or proportional depending on the source typeface (e.g. quotes in YaHei/WenKai).
+constexpr uint16_t kCommonPunctCps[StreamRfntFont::kPunctCacheCount] = {
+    0x2014u,  // —
+    0x2018u,  // ‘
+    0x2019u,  // ’
+    0x201Cu,  // “
+    0x201Du,  // ”
+    0x2026u,  // …
+    0x3000u,  // 　 (ideographic space)
+    0x3001u,  // 、
+    0x3002u,  // 。
+    0x3008u,  // 〈
+    0x3009u,  // 〉
+    0x300Au,  // 《
+    0x300Bu,  // 》
+    0x300Cu,  // 「
+    0x300Du,  // 」
+    0x300Eu,  // 『
+    0x300Fu,  // 』
+    0x3010u,  // 【
+    0x3011u,  // 】
+    0xFF01u,  // ！
+    0xFF08u,  // （
+    0xFF09u,  // ）
+    0xFF0Cu,  // ，
+    0xFF1Au,  // ：
+    0xFF1Bu,  // ；
+    0xFF1Fu,  // ？
+};
+
+int findCommonPunctSlot(uint32_t cp) {
+    if (cp < 0x2014u || cp > 0xFF1Fu) return -1;
+    int lo = 0;
+    int hi = StreamRfntFont::kPunctCacheCount;
+    while (lo < hi) {
+        const int mid = lo + ((hi - lo) >> 1);
+        const uint32_t v = kCommonPunctCps[mid];
+        if (v < cp) {
+            lo = mid + 1;
+        } else if (v > cp) {
+            hi = mid;
+        } else {
+            return mid;
+        }
+    }
+    return -1;
+}
+
+}  // namespace
+
 bool StreamRfntFont::open(const hal::IReadStream* stream) {
     close();
     if (!stream || stream->size() < sizeof(RfntHeader)) {
@@ -50,6 +103,48 @@ bool StreamRfntFont::open(const hal::IReadStream* stream) {
         if (pastAscii) break;
         idx += take;
     }
+    // Pre-cache exact advanceX for common CJK punctuation (including quotes/ellipsis that
+    // may be half-width or proportional in modern typefaces) so pagination stays seek-free
+    // and width-accurate.
+    std::memset(punctAdv_, 0, sizeof(punctAdv_));
+    for (uint8_t i = 0; i < kPunctCacheCount; ++i) {
+        RfntGlyphEntry e{};
+        if (findEntry(kCommonPunctCps[i], e)) {
+            punctAdv_[i] = e.advanceX;
+        }
+    }
+
+    // Probe whether this font covers CJK Unified Ideographs (U+4E00..U+9FFF) and record their
+    // actual em-width via lower-bound search (so ASCII-only .rfnt files do not report false CJK hits).
+    cjkIdeographAdv_ = 0;
+    if (header_.glyphCount > 0u) {
+        uint32_t lo = 0;
+        uint32_t hi = header_.glyphCount;
+        while (lo < hi) {
+            const uint32_t mid = lo + ((hi - lo) >> 1);
+            const uint32_t off = static_cast<uint32_t>(sizeof(RfntHeader)) +
+                                 mid * static_cast<uint32_t>(sizeof(RfntGlyphEntry));
+            RfntGlyphEntry e{};
+            if (stream_->readAt(off, reinterpret_cast<uint8_t*>(&e), sizeof(e)) != sizeof(e)) {
+                lo = header_.glyphCount;
+                break;
+            }
+            if (e.codepoint < 0x4E00u) {
+                lo = mid + 1u;
+            } else {
+                hi = mid;
+            }
+        }
+        if (lo < header_.glyphCount) {
+            const uint32_t off = static_cast<uint32_t>(sizeof(RfntHeader)) +
+                                 lo * static_cast<uint32_t>(sizeof(RfntGlyphEntry));
+            RfntGlyphEntry e{};
+            if (stream_->readAt(off, reinterpret_cast<uint8_t*>(&e), sizeof(e)) == sizeof(e) &&
+                e.codepoint >= 0x4E00u && e.codepoint <= 0x9FFFu) {
+                cjkIdeographAdv_ = (e.advanceX > 0u) ? e.advanceX : header_.pixelSize;
+            }
+        }
+    }
     return true;
 }
 
@@ -57,6 +152,8 @@ void StreamRfntFont::close() {
     stream_ = nullptr;
     header_ = {};
     std::memset(asciiAdv_, 0, sizeof(asciiAdv_));
+    std::memset(punctAdv_, 0, sizeof(punctAdv_));
+    cjkIdeographAdv_ = 0;
     for (uint16_t i = 0; i < kCacheSlots; ++i) {
         cache_[i].valid = false;
     }
@@ -101,14 +198,22 @@ bool StreamRfntFont::measureAdvance(uint32_t codepoint, uint8_t& outAdvance) con
         }
         return false;
     }
-    // Standard CJK ideographs and full-width punctuation share fixed em-width advanceX == pixelSize.
-    if ((codepoint >= 0x4E00u && codepoint <= 0x9FFFu) ||
-        (codepoint >= 0x3000u && codepoint <= 0x303Fu) ||
-        (codepoint >= 0xFF01u && codepoint <= 0xFF5Eu) ||
-        codepoint == 0x2014u || codepoint == 0x2018u || codepoint == 0x2019u ||
-        codepoint == 0x201Cu || codepoint == 0x201Du || codepoint == 0x2026u) {
-        outAdvance = header_.pixelSize;
-        return true;
+    // CJK Unified Ideographs share a consistent em-width when present in this .rfnt.
+    if (codepoint >= 0x4E00u && codepoint <= 0x9FFFu) {
+        if (cjkIdeographAdv_ != 0u) {
+            outAdvance = cjkIdeographAdv_;
+            return true;
+        }
+        return false;
+    }
+    const int punctSlot = findCommonPunctSlot(codepoint);
+    if (punctSlot >= 0) {
+        const uint8_t adv = punctAdv_[punctSlot];
+        if (adv != 0u) {
+            outAdvance = adv;
+            return true;
+        }
+        return false;
     }
     for (uint16_t i = 0; i < kCacheSlots; ++i) {
         if (cache_[i].valid && cache_[i].codepoint == codepoint) {

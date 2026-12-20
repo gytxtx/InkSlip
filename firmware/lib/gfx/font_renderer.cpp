@@ -32,6 +32,24 @@ uint8_t tabAdvancePx(uint8_t effPx) {
     return (wide > 255u) ? 255u : static_cast<uint8_t>(wide);
 }
 
+bool isAsciiWordCp(uint32_t cp) {
+    return (cp >= 'A' && cp <= 'Z') ||
+           (cp >= 'a' && cp <= 'z') ||
+           (cp >= '0' && cp <= '9') ||
+           cp == '_' || cp == '-';
+}
+
+bool isLeadingIndentCp(uint32_t cp) {
+    return cp == ' ' || cp == '\t' || cp == 0x3000u;
+}
+
+bool isStretchableGap(uint32_t prevCp, uint32_t curCp, bool hasNonAscii) {
+    if (!hasNonAscii) {
+        return prevCp == ' ';
+    }
+    return !(isAsciiWordCp(prevCp) && isAsciiWordCp(curCp));
+}
+
 }  // namespace
 
 uint8_t FontRenderer::nativePixelSize() const {
@@ -171,6 +189,104 @@ uint16_t FontRenderer::drawText(Canvas& canvas, int16_t x, int16_t y,
 uint16_t FontRenderer::drawText(Canvas& canvas, int16_t x, int16_t y,
                                 const char* utf8, bool black) const {
     return utf8 ? drawText(canvas, x, y, utf8, std::strlen(utf8), black) : 0;
+}
+
+uint16_t FontRenderer::drawTextJustified(Canvas& canvas, int16_t x, int16_t y,
+                                         uint16_t targetWidth, const char* utf8,
+                                         size_t len, bool black) const {
+    if (!utf8 || len == 0) return 0;
+
+    // Trim trailing ASCII spaces on soft-wrapped lines so the last visible word meets the right edge.
+    size_t trimLen = len;
+    while (trimLen > 0 && utf8[trimLen - 1] == ' ') {
+        --trimLen;
+    }
+    if (trimLen == 0) return 0;
+
+    uint16_t usedW = 0;
+    uint16_t asciiSpaceGaps = 0;
+    uint16_t cjkGaps = 0;
+    bool hasNonAscii = false;
+    bool pastIndent = false;
+    bool hasPrev = false;
+    uint32_t prevCp = 0;
+
+    size_t pos = 0;
+    while (pos < trimLen) {
+        const Utf8Result r = decodeUtf8(utf8 + pos, trimLen - pos);
+        if (r.bytesConsumed == 0) break;
+        usedW = static_cast<uint16_t>(usedW + measureCodepoint(r.codepoint));
+        if (!isZeroWidthCodepoint(r.codepoint)) {
+            if (r.codepoint >= 0x80u && r.codepoint != 0x3000u) {
+                hasNonAscii = true;
+            }
+            if (!pastIndent && !isLeadingIndentCp(r.codepoint)) {
+                pastIndent = true;
+            }
+            if (pastIndent && hasPrev) {
+                if (prevCp == ' ') {
+                    ++asciiSpaceGaps;
+                }
+                if (!(isAsciiWordCp(prevCp) && isAsciiWordCp(r.codepoint))) {
+                    ++cjkGaps;
+                }
+            }
+            if (pastIndent) {
+                hasPrev = true;
+                prevCp = r.codepoint;
+            }
+        }
+        pos += r.bytesConsumed;
+    }
+
+    const uint16_t gapCount = hasNonAscii ? cjkGaps : asciiSpaceGaps;
+    if (usedW == 0u || usedW >= targetWidth || gapCount == 0u) {
+        return drawText(canvas, x, y, utf8, trimLen, black);
+    }
+
+    const uint16_t slack = static_cast<uint16_t>(targetWidth - usedW);
+    const uint8_t eff = pixelSize();
+    const uint16_t maxPerGap = hasNonAscii
+                                   ? static_cast<uint16_t>((eff >= 16u) ? (eff / 4u) : 3u)
+                                   : static_cast<uint16_t>((eff >= 12u) ? (eff / 2u) : 6u);
+    if (static_cast<uint32_t>(slack) > static_cast<uint32_t>(gapCount) * maxPerGap) {
+        return drawText(canvas, x, y, utf8, trimLen, black);
+    }
+
+    const uint16_t baseExtra = static_cast<uint16_t>(slack / gapCount);
+    const uint16_t remExtra = static_cast<uint16_t>(slack % gapCount);
+    uint16_t errAcc = 0;
+
+    int16_t cx = x;
+    pastIndent = false;
+    hasPrev = false;
+    prevCp = 0;
+    pos = 0;
+    while (pos < trimLen) {
+        const Utf8Result r = decodeUtf8(utf8 + pos, trimLen - pos);
+        if (r.bytesConsumed == 0) break;
+        if (!isZeroWidthCodepoint(r.codepoint)) {
+            if (!pastIndent && !isLeadingIndentCp(r.codepoint)) {
+                pastIndent = true;
+            }
+            if (pastIndent && hasPrev && isStretchableGap(prevCp, r.codepoint, hasNonAscii)) {
+                uint16_t extra = baseExtra;
+                errAcc = static_cast<uint16_t>(errAcc + remExtra);
+                if (errAcc >= gapCount) {
+                    errAcc = static_cast<uint16_t>(errAcc - gapCount);
+                    ++extra;
+                }
+                cx = static_cast<int16_t>(cx + static_cast<int16_t>(extra));
+            }
+            if (pastIndent) {
+                hasPrev = true;
+                prevCp = r.codepoint;
+            }
+        }
+        cx = static_cast<int16_t>(cx + drawCodepoint(canvas, cx, y, r.codepoint, black));
+        pos += r.bytesConsumed;
+    }
+    return static_cast<uint16_t>(cx - x);
 }
 
 uint16_t FontRenderer::drawTextEllipsis(Canvas& canvas, int16_t x, int16_t y,

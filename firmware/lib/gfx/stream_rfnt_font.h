@@ -12,6 +12,7 @@ class StreamRfntFont : public IFontSource {
 public:
     static constexpr uint16_t kCacheSlots = 36;
     static constexpr size_t   kMaxGlyphBytes = 72;  // Supports up to 24x24 1-bit CJK glyphs (72 B)
+    static constexpr uint8_t  kPunctCacheCount = 26;
 
     bool open(const hal::IReadStream* stream);
     void close();
@@ -45,7 +46,9 @@ private:
 
     const hal::IReadStream* stream_ = nullptr;
     RfntHeader header_{};
-    uint8_t asciiAdv_[95]{};  // Cached advanceX for U+0020..U+007E (0 = absent)
+    uint8_t asciiAdv_[95]{};                // Cached advanceX for U+0020..U+007E (0 = absent)
+    uint8_t punctAdv_[kPunctCacheCount]{};  // Cached exact advanceX for common CJK punctuation
+    uint8_t cjkIdeographAdv_ = 0;           // Cached CJK ideograph em-width (0 = no CJK ideographs)
 
     mutable CacheSlot cache_[kCacheSlots]{};
     mutable uint32_t useTick_ = 0;

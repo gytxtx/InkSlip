@@ -54,6 +54,30 @@ def pack_1bit_rows(img, threshold: int) -> bytes:
     return bytes(out)
 
 
+def bake_left_bearing(
+    gw: int, gh: int, off_x: int, adv: int, pixel_size: int, packed: bytes
+) -> tuple[int, bytes]:
+    """Bake positive horizontal left bearing (x0) into a 1-bit MSB-first glyph bitmap."""
+    if gw <= 0 or gh <= 0 or off_x <= 0:
+        return gw, packed
+    limit = min(255, max(adv, pixel_size))
+    pad_x = min(off_x, max(0, limit - gw))
+    if pad_x <= 0:
+        return gw, packed
+    new_gw = gw + pad_x
+    src_rb = (gw + 7) // 8
+    dst_rb = (new_gw + 7) // 8
+    out = bytearray(dst_rb * gh)
+    for y in range(gh):
+        sbase = y * src_rb
+        dbase = y * dst_rb
+        for sx in range(gw):
+            if packed[sbase + (sx >> 3)] & (0x80 >> (sx & 7)):
+                tx = sx + pad_x
+                out[dbase + (tx >> 3)] |= (0x80 >> (tx & 7))
+    return new_gw, bytes(out)
+
+
 def compute_vertical_shift(font, pixel_size: int, mode: str) -> int:
     """Normalize excessive top bearing (e.g. Microsoft YaHei) so CJK glyphs fit inside [0, pixel_size]."""
     sample_chars = ["\u56fd", "\u6c38", "\u58a8", "\u4e00", "H", "g"]  # 国 永 墨 一 H g
@@ -137,6 +161,7 @@ def main():
             draw.fontmode = "1"
             draw.text((-x0, -y0), ch, fill=255, font=font)
             packed = pack_1bit_rows(img, 128)
+            off_x = x0
             off_y = max(-128, min(127, y0 - v_shift))
         else:
             bbox2 = font_2x.getbbox(ch, mode="L")
@@ -157,8 +182,10 @@ def main():
             gh = max(1, (gh2 + 1) // 2)
             img = img2.resize((gw, gh), Image.Resampling.BILINEAR)
             packed = pack_1bit_rows(img, args.threshold)
-            off_y = max(-128, min(127, (y0 // 2) - v_shift))
+            off_x = int(round(x0 / 2.0))
+            off_y = max(-128, min(127, int(round(y0 / 2.0)) - v_shift))
 
+        gw, packed = bake_left_bearing(gw, gh, off_x, adv, args.size, packed)
         bmp_off = base_offset + len(bitmaps)
         bitmaps.extend(packed)
         entries.append((cp, bmp_off, min(255, gw), min(255, gh), min(255, adv), off_y))

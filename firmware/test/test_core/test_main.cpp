@@ -1469,8 +1469,39 @@ void test_font_renderer_tab_zero_width_and_list_clamping() {
     TEST_ASSERT_EQUAL_UINT8(24u, bodyFont.targetPixelSize());
 }
 
+void test_font_renderer_justified_cjk_english_and_excessive_slack() {
+    gfx::BuiltinAsciiFont ascii(16, 18);
+    gfx::FontRenderer renderer(&ascii);
+    gfx::Canvas canvas;
+
+    // 1) CJK line ("一二三四" = 64px at 16px) justified to 70px (+2px across 3 gaps).
+    canvas.clear(true);
+    const char cjk4[] = "\xE4\xB8\x80\xE4\xBA\x8C\xE4\xB8\x89\xE5\x9B\x9B";
+    TEST_ASSERT_EQUAL_UINT16(70u, renderer.drawTextJustified(canvas, 0, 0, 70u, cjk4, std::strlen(cjk4), true));
+
+    // 2) Indented CJK ("\t一二三四" = 32 + 64 = 96px) justified to 102px keeps leading tab untouched.
+    canvas.clear(true);
+    const char indented[] = "\t\xE4\xB8\x80\xE4\xBA\x8C\xE4\xB8\x89\xE5\x9B\x9B";
+    TEST_ASSERT_EQUAL_UINT16(102u, renderer.drawTextJustified(canvas, 0, 0, 102u, indented, std::strlen(indented), true));
+    // First visible glyph ('一' missing box border starts at x + 1) must still start at x = 33, not shifted.
+    TEST_ASSERT_FALSE(canvas.getPixel(32, 1));
+    TEST_ASSERT_TRUE(canvas.getPixel(33, 1));
+
+    // 3) Pure ASCII line with trailing space ("ab cd ") trims trailing space and stretches only word space.
+    canvas.clear(true);
+    const char eng[] = "ab cd ";
+    const uint16_t naturalW = renderer.measureText("ab cd", 5);  // 7+7+5+7+7 = 33px
+    TEST_ASSERT_EQUAL_UINT16(33u, naturalW);
+    TEST_ASSERT_EQUAL_UINT16(39u, renderer.drawTextJustified(canvas, 0, 0, 39u, eng, std::strlen(eng), true));
+
+    // 4) Excessive slack (> maxPerGap * gaps) falls back cleanly to natural left-aligned width.
+    canvas.clear(true);
+    TEST_ASSERT_EQUAL_UINT16(33u, renderer.drawTextJustified(canvas, 0, 0, 100u, eng, std::strlen(eng), true));
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_font_renderer_justified_cjk_english_and_excessive_slack);
     RUN_TEST(test_font_renderer_tab_zero_width_and_list_clamping);
     RUN_TEST(test_qr_code_encoder_and_wifi_payload);
     RUN_TEST(test_transfer_page_qr_layout_and_toggle);

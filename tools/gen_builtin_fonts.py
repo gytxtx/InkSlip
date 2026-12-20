@@ -38,7 +38,7 @@ import os
 import pathlib
 import sys
 
-GENERATOR_VERSION = "v3"
+GENERATOR_VERSION = "v4"
 
 UI_EXTRA_CHARS = (
     "°±晴阴多云雨雪雾霾风雷阵小中大暴转冻冰雹沙尘扬浮微轻度冷热温今明后天昨日时分"
@@ -388,8 +388,32 @@ def render_glyph(font, font_2x, ch: str, mode: str, threshold: int, v_shift: int
         gh = max(1, (gh2 + 1) // 2)
         img = img2.resize((gw, gh), Image.Resampling.BILINEAR)
         packed = pack_1bit_rows(img, threshold)
-        off_y = max(-128, min(127, (y0 // 2) - v_shift))
-        return min(255, gw), min(255, gh), adv, x0 // 2, off_y, packed
+        off_y = max(-128, min(127, int(round(y0 / 2.0)) - v_shift))
+        return min(255, gw), min(255, gh), adv, int(round(x0 / 2.0)), off_y, packed
+
+
+def bake_left_bearing(
+    gw: int, gh: int, off_x: int, adv: int, pixel_size: int, packed: bytes
+) -> tuple[int, bytes]:
+    """Bake positive horizontal left bearing (x0) into a 1-bit MSB-first glyph bitmap."""
+    if gw <= 0 or gh <= 0 or off_x <= 0:
+        return gw, packed
+    limit = min(255, max(adv, pixel_size))
+    pad_x = min(off_x, max(0, limit - gw))
+    if pad_x <= 0:
+        return gw, packed
+    new_gw = gw + pad_x
+    src_rb = (gw + 7) // 8
+    dst_rb = (new_gw + 7) // 8
+    out = bytearray(dst_rb * gh)
+    for y in range(gh):
+        sbase = y * src_rb
+        dbase = y * dst_rb
+        for sx in range(gw):
+            if packed[sbase + (sx >> 3)] & (0x80 >> (sx & 7)):
+                tx = sx + pad_x
+                out[dbase + (tx >> 3)] |= (0x80 >> (tx & 7))
+    return new_gw, bytes(out)
 
 
 def blit_into_16x16(gw: int, gh: int, off_x: int, off_y: int, packed: bytes) -> bytes:
@@ -440,7 +464,7 @@ def generate_ui_data(
     entries = []
     bitmaps = bytearray()
     for cp in ui_cps:
-        gw, gh, adv, _ox, off_y, packed = render_glyph(
+        gw, gh, adv, off_x, off_y, packed = render_glyph(
             font, font_2x, chr(cp), mode, threshold, v_shift, Image, ImageDraw
         )
         if (
@@ -450,6 +474,7 @@ def generate_ui_data(
             and (gw, gh, packed) == notdef_sig
         ):
             continue
+        gw, packed = bake_left_bearing(gw, gh, off_x, adv, size, packed)
         bmp_off = len(bitmaps)
         if bmp_off > 0xFFFF:
             raise ValueError(f"12px UI bitmap pool exceeded uint16_t offset limit ({bmp_off} > 65535)")
@@ -540,6 +565,7 @@ def generate_full_data(
             fixed_cps.append(cp)
             fixed_bitmaps.append(cell)
         else:
+            gw, packed = bake_left_bearing(gw, gh, off_x, adv, size, packed)
             bmp_off = len(prop_bitmaps)
             prop_bitmaps.extend(packed)
             prop_entries.append((cp, bmp_off, gw, gh, adv, off_y))

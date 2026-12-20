@@ -502,8 +502,62 @@ void test_paginator_tab_indent_and_zero_width_chars() {
     TEST_ASSERT_EQUAL_STRING(text, collectVisibleBytes(stream, page).c_str());
 }
 
+void test_stream_rfnt_font_proportional_quotes_and_ascii_only_cjk() {
+    // 1) 16px .rfnt with proportional 8px quotes ('“'=0x201C, '”'=0x201D), 'A', and '中',
+    //    but WITHOUT '。' (0x3002).
+    constexpr uint32_t kCount = 4;
+    const uint32_t bmpBase = sizeof(gfx::RfntHeader) + kCount * sizeof(gfx::RfntGlyphEntry);
+    std::vector<uint8_t> buf(bmpBase + 8, 0);
+
+    gfx::RfntHeader hdr{};
+    std::memcpy(hdr.magic, "RFNT", 4);
+    hdr.version = 1;
+    hdr.pixelSize = 16;
+    hdr.lineHeight = 18;
+    hdr.ascent = 14;
+    hdr.glyphCount = kCount;
+    std::memcpy(buf.data(), &hdr, sizeof(hdr));
+
+    const gfx::RfntGlyphEntry entries[kCount] = {
+        {0x0041u, bmpBase + 0, 8, 2, 8, 0},   // 'A'
+        {0x201Cu, bmpBase + 2, 6, 2, 8, 0},   // '“' proportional 8px
+        {0x201Du, bmpBase + 4, 6, 2, 8, 0},   // '”' proportional 8px
+        {0x4E2Du, bmpBase + 6, 8, 2, 16, 0},  // '中' full-width 16px
+    };
+    std::memcpy(buf.data() + sizeof(hdr), entries, sizeof(entries));
+
+    hal::MemoryReadStream stream(reinterpret_cast<const char*>(buf.data()), buf.size());
+    gfx::StreamRfntFont font;
+    TEST_ASSERT_TRUE(font.open(&stream));
+
+    uint8_t adv = 0;
+    TEST_ASSERT_TRUE(font.measureAdvance(0x201Cu, adv));
+    TEST_ASSERT_EQUAL_UINT8(8u, adv);
+    TEST_ASSERT_TRUE(font.measureAdvance(0x201Du, adv));
+    TEST_ASSERT_EQUAL_UINT8(8u, adv);
+    TEST_ASSERT_FALSE(font.measureAdvance(0x3002u, adv));  // Absent '。' must not claim full-width
+    TEST_ASSERT_TRUE(font.measureAdvance(0x4E2Du, adv));
+    TEST_ASSERT_EQUAL_UINT8(16u, adv);
+    TEST_ASSERT_EQUAL_UINT32(0u, font.cacheMisses());
+
+    // 2) ASCII-only .rfnt must not falsely claim CJK ideograph coverage in measureAdvance.
+    const uint32_t asciiBmp = sizeof(gfx::RfntHeader) + sizeof(gfx::RfntGlyphEntry);
+    std::vector<uint8_t> asciiBuf(asciiBmp + 2, 0);
+    hdr.glyphCount = 1;
+    std::memcpy(asciiBuf.data(), &hdr, sizeof(hdr));
+    const gfx::RfntGlyphEntry a0{0x0041u, asciiBmp, 8, 2, 8, 0};
+    std::memcpy(asciiBuf.data() + sizeof(hdr), &a0, sizeof(a0));
+
+    hal::MemoryReadStream asciiStream(reinterpret_cast<const char*>(asciiBuf.data()), asciiBuf.size());
+    TEST_ASSERT_TRUE(font.open(&asciiStream));
+    TEST_ASSERT_TRUE(font.measureAdvance(0x0041u, adv));
+    TEST_ASSERT_EQUAL_UINT8(8u, adv);
+    TEST_ASSERT_FALSE(font.measureAdvance(0x4E2Du, adv));
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_stream_rfnt_font_proportional_quotes_and_ascii_only_cjk);
     RUN_TEST(test_paginator_tab_indent_and_zero_width_chars);
     RUN_TEST(test_reader_remains_usable_when_index_storage_is_full);
     RUN_TEST(test_bookmark_record_rejects_damaged_offsets);

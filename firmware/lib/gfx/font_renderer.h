@@ -50,6 +50,11 @@ public:
     uint16_t drawText(Canvas& canvas, int16_t x, int16_t y, const char* utf8,
                       bool black = true) const;
 
+    // Draw UTF-8 string justified to targetWidth by distributing modest slack across gaps.
+    // Falls back to left-aligned drawText when slack is zero or exceeds natural spacing limits.
+    uint16_t drawTextJustified(Canvas& canvas, int16_t x, int16_t y, uint16_t targetWidth,
+                               const char* utf8, size_t len, bool black = true) const;
+
     // Draw UTF-8 string clipped to maxWidth, appending "..." if truncated.
     uint16_t drawTextEllipsis(Canvas& canvas, int16_t x, int16_t y, uint16_t maxWidth,
                               const char* utf8, bool black = true) const;
