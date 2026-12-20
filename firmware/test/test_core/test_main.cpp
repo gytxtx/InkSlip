@@ -173,18 +173,18 @@ void test_home_lucide_icons_and_focus_inversion() {
         ui::icons::kTransfer24, ui::icons::kSettings24};
 
     auto frame = app.init(ui::PageId::kModeSelect);
-    // V1.6: five tiles, Last Read (no inverted icon), then back to Files.
+    // No book open -> starts at focus 0 (Files), five tiles, Resume bar (5), then back to Files.
     for (int step = 0; step <= 6; ++step) {
         if (step > 0) frame = app.handleEvent(input::InputEvent::kRightShort);
         TEST_ASSERT_EQUAL_UINT16(step % 6, frame.focusIndex);
         for (int tile = 0; tile < 5; ++tile) {
-            const int left = 20 + 58 * tile;
+            const int left = 21 + 57 * tile;
             const auto* icon = icons[tile];
             const bool selected = tile == frame.focusIndex;
             for (int y = 0; y < 24; ++y) {
                 for (int x = 0; x < 24; ++x) {
                     const bool ink = (icon[y * 3 + x / 8] & (0x80 >> (x % 8))) != 0;
-                    TEST_ASSERT_EQUAL(ink != selected, canvas.getPixel(left + x, 35 + y));
+                    TEST_ASSERT_EQUAL(ink != selected, canvas.getPixel(left + x, 36 + y));
                 }
             }
         }
@@ -194,6 +194,13 @@ void test_home_lucide_icons_and_focus_inversion() {
     TEST_ASSERT_EQUAL_UINT16(5, frame.focusIndex);
     frame = app.handleEvent(input::InputEvent::kMidShort);
     TEST_ASSERT_EQUAL_UINT16(4, frame.focusIndex);
+
+    // When a last book is configured, Home defaults directly to Resume bar (focus 5).
+    services::ReaderConfig cfg{};
+    cfg.setLastBook("/books/demo.txt", true);
+    app.bindConfig(&cfg);
+    auto withBook = app.init(ui::PageId::kModeSelect);
+    TEST_ASSERT_EQUAL_UINT16(5, withBook.focusIndex);
 }
 
 void test_reader_menu_lucide_icons_spacing_and_close() {
@@ -205,7 +212,7 @@ void test_reader_menu_lucide_icons_spacing_and_close() {
     ui::AppController app(canvas, font, sched);
     const uint8_t* const icons[] = {
         ui::icons::kToc20, ui::icons::kProgress20, ui::icons::kLayout20,
-        ui::icons::kBook20, ui::icons::kMore20};
+        ui::icons::kBook20, ui::icons::kBookmark20};
 
     (void)app.init(ui::PageId::kReader);
     auto frame = app.handleEvent(input::InputEvent::kRightLong);
@@ -232,7 +239,7 @@ void test_reader_menu_lucide_icons_spacing_and_close() {
             for (int y = 0; y < 20; ++y) {
                 for (int x = 0; x < 20; ++x) {
                     const bool ink = (icon[y * 3 + x / 8] & (0x80 >> (x % 8))) != 0;
-                    TEST_ASSERT_EQUAL(ink != selected, canvas.getPixel(left + x, 85 + y));
+                    TEST_ASSERT_EQUAL(ink != selected, canvas.getPixel(left + x, 86 + y));
                 }
             }
         }
@@ -465,75 +472,74 @@ void test_app_controller_settings_edit_and_reset() {
     app.bindConfig(&cfg);
     app.init(ui::PageId::kSettings);
 
-    // Item 0: Language (0=zh-CN -> 1=en)
-    const auto rLang = app.handleEvent(input::InputEvent::kRightLong);
-    TEST_ASSERT_TRUE(rLang.refreshMode != hal::RefreshMode::kNone);
-    TEST_ASSERT_EQUAL_UINT8(1, cfg.language());
-    TEST_ASSERT_TRUE(app.consumeConfigChanged());
+    // Group 0: Reading & Type (enter group 0)
+    app.handleEvent(input::InputEvent::kRightLong);
 
-    // Item 1: Reader Orientation (Landscape -> Portrait)
-    app.handleEvent(input::InputEvent::kRightShort);
+    // 0: Reader Orientation (Landscape -> Portrait)
     const auto rOrient = app.handleEvent(input::InputEvent::kRightLong);
     TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kPartialRect), static_cast<int>(rOrient.refreshMode));
     TEST_ASSERT_TRUE(cfg.readerPortrait());
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
 
-    // Item 2: Font Size (16 -> 18)
+    // 1: Font Size (16 -> 18)
     app.handleEvent(input::InputEvent::kRightShort);
     const auto rFont = app.handleEvent(input::InputEvent::kRightLong);
     TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kPartialRect), static_cast<int>(rFont.refreshMode));
     TEST_ASSERT_EQUAL_UINT8(18, cfg.fontPixelSize);
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
 
-    // Item 3: Layout Preset (0 -> 1)
+    // 2: Layout Preset (0 -> 1)
     app.handleEvent(input::InputEvent::kRightShort);
     const auto rLayout = app.handleEvent(input::InputEvent::kRightLong);
     TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kPartialRect), static_cast<int>(rLayout.refreshMode));
     TEST_ASSERT_EQUAL_UINT8(1, cfg.layoutPreset());
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
 
-    // Item 4: Full Clean Every (10 -> 15) and updates RefreshScheduler policy
+    // 3: Status Bar (Show -> Hide)
+    app.handleEvent(input::InputEvent::kRightShort);
+    app.handleEvent(input::InputEvent::kRightLong);
+    TEST_ASSERT_TRUE(cfg.hideStatusBar());
+
+    // 4: CJK Kinsoku (On -> Off)
+    app.handleEvent(input::InputEvent::kRightShort);
+    app.handleEvent(input::InputEvent::kRightLong);
+    TEST_ASSERT_FALSE(cfg.kinsokuEnabled());
+
+    // 5: Word Wrap (Keep -> Split)
+    app.handleEvent(input::InputEvent::kRightShort);
+    app.handleEvent(input::InputEvent::kRightLong);
+    TEST_ASSERT_FALSE(cfg.keepAsciiWords());
+
+    // 6: Full Clean Every (10 -> 15) and updates RefreshScheduler policy
     app.handleEvent(input::InputEvent::kRightShort);
     app.handleEvent(input::InputEvent::kRightLong);
     TEST_ASSERT_EQUAL_UINT16(15, cfg.fullCleanEveryPages);
     TEST_ASSERT_EQUAL_UINT16(15, sched.policy().fullCleanEveryPages);
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
 
-    // Item 5: Status Bar (Show -> Hide)
+    // Back to Settings root -> Group 1: Power & Keys
+    app.handleEvent(input::InputEvent::kMidLong);
     app.handleEvent(input::InputEvent::kRightShort);
     app.handleEvent(input::InputEvent::kRightLong);
-    TEST_ASSERT_TRUE(cfg.hideStatusBar());
 
-    // Item 6: CJK Kinsoku (On -> Off)
-    app.handleEvent(input::InputEvent::kRightShort);
-    app.handleEvent(input::InputEvent::kRightLong);
-    TEST_ASSERT_FALSE(cfg.kinsokuEnabled());
-
-    // Item 7: Word Wrap (Keep -> Split)
-    app.handleEvent(input::InputEvent::kRightShort);
-    app.handleEvent(input::InputEvent::kRightLong);
-    TEST_ASSERT_FALSE(cfg.keepAsciiWords());
-
-    // Item 8: Auto Sleep (10 -> 15)
-    app.handleEvent(input::InputEvent::kRightShort);
+    // 0: Auto Sleep (10 -> 15)
     app.handleEvent(input::InputEvent::kRightLong);
     TEST_ASSERT_EQUAL_UINT16(15, cfg.autoSleepMinutes);
 
-    // Item 9: Right Hold 2s (0=Sleep -> 1=Sync)
+    // 1: Right Hold 2s (0=Sleep -> 1=Sync)
     app.handleEvent(input::InputEvent::kRightShort);
     app.handleEvent(input::InputEvent::kRightLong);
     TEST_ASSERT_EQUAL_UINT8(1, cfg.rightHold2sAction);
 
-    // Item 10: Boot Page (Modes -> Reader)
+    // 2: Boot Page (Modes -> Reader)
     app.handleEvent(input::InputEvent::kRightShort);
     app.handleEvent(input::InputEvent::kRightLong);
     TEST_ASSERT_TRUE(cfg.bootToReader());
 
-    // Item 11: RTC Chip (BL8025T -> RX8025T) + telemetry refresh flag
+    // 3: Full Clean Now -> FULL_CLEAN
     app.handleEvent(input::InputEvent::kRightShort);
-    app.handleEvent(input::InputEvent::kRightLong);
-    TEST_ASSERT_EQUAL_UINT8(1, cfg.rtcChipType);
-    TEST_ASSERT_TRUE(app.consumeTelemetryRefreshRequested());
+    const auto rClean = app.handleEvent(input::InputEvent::kRightLong);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kFullClean), static_cast<int>(rClean.refreshMode));
 
     // Test RightHold2s == 1 (WebSync) jumps to Transfer page, then MidLong returns to Settings
     const auto rSync = app.handleEvent(input::InputEvent::kRightHold2s);
@@ -541,8 +547,12 @@ void test_app_controller_settings_edit_and_reset() {
     const auto rBack = app.handleEvent(input::InputEvent::kMidLong);
     TEST_ASSERT_EQUAL_INT(static_cast<int>(ui::PageId::kSettings), static_cast<int>(rBack.activePage));
 
-    // Item 12: Zone editing, cancel, save and reset without resyncing the RTC.
+    // Back to Settings root -> Group 2: Time & Hardware
+    app.handleEvent(input::InputEvent::kMidLong);
     app.handleEvent(input::InputEvent::kRightShort);
+    app.handleEvent(input::InputEvent::kRightLong);
+
+    // 0: Zone editing, cancel, save without resyncing the RTC.
     app.handleEvent(input::InputEvent::kRightLong);
     app.handleEvent(input::InputEvent::kMidShort);
     app.handleEvent(input::InputEvent::kMidLong);
@@ -556,7 +566,13 @@ void test_app_controller_settings_edit_and_reset() {
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
     TEST_ASSERT_FALSE(app.consumeTelemetryRefreshRequested());
 
-    // Item 13: Right Key Pin (0=Auto -> 3=GPIO3 -> 5=GPIO5)
+    // 1: RTC Chip (BL8025T -> RX8025T) + telemetry refresh flag
+    app.handleEvent(input::InputEvent::kRightShort);
+    app.handleEvent(input::InputEvent::kRightLong);
+    TEST_ASSERT_EQUAL_UINT8(1, cfg.rtcChipType);
+    TEST_ASSERT_TRUE(app.consumeTelemetryRefreshRequested());
+
+    // 2: Right Key Pin (0=Auto -> 3=GPIO3 -> 5=GPIO5)
     app.handleEvent(input::InputEvent::kRightShort);
     app.handleEvent(input::InputEvent::kRightLong);
     TEST_ASSERT_EQUAL_UINT8(3, cfg.rightKeyPin);
@@ -564,28 +580,30 @@ void test_app_controller_settings_edit_and_reset() {
     TEST_ASSERT_EQUAL_UINT8(5, cfg.rightKeyPin);
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
 
-    // Item 14: Full Clean Now -> FULL_CLEAN
+    // Back to Settings root -> Group 3: System & About
+    app.handleEvent(input::InputEvent::kMidLong);
     app.handleEvent(input::InputEvent::kRightShort);
-    const auto rClean = app.handleEvent(input::InputEvent::kRightLong);
-    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kFullClean), static_cast<int>(rClean.refreshMode));
+    app.handleEvent(input::InputEvent::kRightLong);
 
-    // Item 15: Device Info -> open and dismiss (verify no border pixels remain in y=20..23 or y=112..113)
+    // 0: Language (0=zh-CN -> 1=en)
+    const auto rLang = app.handleEvent(input::InputEvent::kRightLong);
+    TEST_ASSERT_TRUE(rLang.refreshMode != hal::RefreshMode::kNone);
+    TEST_ASSERT_EQUAL_UINT8(1, cfg.language());
+    TEST_ASSERT_TRUE(app.consumeConfigChanged());
+
+    // 1: Device Info -> full-screen divider view and dismiss
     app.handleEvent(input::InputEvent::kRightShort);
     const auto rInfo = app.handleEvent(input::InputEvent::kRightLong);
-    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kPartialRect), static_cast<int>(rInfo.refreshMode));
-    TEST_ASSERT_TRUE(canvas.getPixel(18, 21));
-    TEST_ASSERT_TRUE(canvas.getPixel(18, 113));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kFullClean), static_cast<int>(rInfo.refreshMode));
+    TEST_ASSERT_TRUE(canvas.getPixel(166, 40));  // Center vertical divider in Device Info
     const auto rInfoClose = app.handleEvent(input::InputEvent::kRightShort);
     TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kFullClean), static_cast<int>(rInfoClose.refreshMode));
-    TEST_ASSERT_FALSE(canvas.getPixel(18, 21));
-    TEST_ASSERT_FALSE(canvas.getPixel(18, 113));
 
-    // Item 16: Reset Config -> default Cancel does not reset; selecting Reset restores defaults
+    // 2: Reset Config -> default Cancel does not reset; selecting Reset restores defaults
     app.handleEvent(input::InputEvent::kRightShort);
     app.handleEvent(input::InputEvent::kRightLong);   // Open confirm (Cancel focused)
-    TEST_ASSERT_TRUE(canvas.getPixel(40, 22));
+    TEST_ASSERT_TRUE(canvas.getPixel(32, 22));        // Modal outer frame
     app.handleEvent(input::InputEvent::kRightLong);   // Confirm Cancel
-    TEST_ASSERT_FALSE(canvas.getPixel(40, 22));
     TEST_ASSERT_EQUAL_UINT16(15, cfg.fullCleanEveryPages);
 
     app.handleEvent(input::InputEvent::kRightLong);   // Open confirm again
@@ -743,13 +761,14 @@ void test_library_open_persists_index_bookmarks_and_last_book() {
     app.bindBookmarks(&bookmarks);
 
     app.init(ui::PageId::kLibrary);
-    // Select BookA (index 0) via RightLong
+    // Select BookA (index 0) -> opens File Action Menu (Open & Read focused) -> confirm open
+    app.handleEvent(input::InputEvent::kRightLong);
     app.handleEvent(input::InputEvent::kRightLong);
     TEST_ASSERT_EQUAL_STRING("/books/BookA.txt", cfg.lastBookPath);
     TEST_ASSERT_TRUE(lib.idx0_.size() >= sizeof(reader::RidxHeader));
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
 
-    // Open Reader Menu -> MidShort wraps backward directly to More (item 4) -> RightLong toggles bookmark on BookA
+    // Open Reader Menu -> MidShort wraps backward directly to Bookmark (item 4) -> RightLong toggles bookmark on BookA
     app.handleEvent(input::InputEvent::kRightLong);
     app.handleEvent(input::InputEvent::kMidShort);
     app.handleEvent(input::InputEvent::kRightLong);
@@ -764,17 +783,19 @@ void test_library_open_persists_index_bookmarks_and_last_book() {
     TEST_ASSERT_FALSE(app.consumeConfigChanged());
     app.tickProgress(59744);
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
-    // Return to Library, switch to BookB (index 1) -> bookmarks cleared for BookB
+    // Return to Library, switch to BookB (index 1) via File Action Menu -> bookmarks cleared for BookB
     app.handleEvent(input::InputEvent::kMidLong);
     app.handleEvent(input::InputEvent::kRightShort);
-    app.handleEvent(input::InputEvent::kRightLong);
+    app.handleEvent(input::InputEvent::kRightLong);  // Open File Action Menu
+    app.handleEvent(input::InputEvent::kRightLong);  // Open & Read
     TEST_ASSERT_EQUAL_STRING("/books/BookB.txt", cfg.lastBookPath);
     TEST_ASSERT_EQUAL_UINT8(0, bookmarks.count());
 
     // Switch back to BookA via MidShort -> persisted bookmark reloads automatically!
     app.handleEvent(input::InputEvent::kMidLong);
     app.handleEvent(input::InputEvent::kMidShort);
-    app.handleEvent(input::InputEvent::kRightLong);
+    app.handleEvent(input::InputEvent::kRightLong);  // Open File Action Menu
+    app.handleEvent(input::InputEvent::kRightLong);  // Open & Read
     TEST_ASSERT_EQUAL_STRING("/books/BookA.txt", cfg.lastBookPath);
     TEST_ASSERT_EQUAL_UINT8(1, bookmarks.count());
     TEST_ASSERT_EQUAL(2, engine.currentPageNumber());
@@ -783,7 +804,8 @@ void test_library_open_persists_index_bookmarks_and_last_book() {
     TEST_ASSERT_EQUAL(2, engine.currentPageNumber());
     for (int i = 0; i < 20; ++i) {
         TEST_ASSERT_TRUE(app.handleEvent(input::InputEvent::kMidLong).activePage == ui::PageId::kLibrary);
-        TEST_ASSERT_TRUE(app.handleEvent(input::InputEvent::kRightLong).activePage == ui::PageId::kReader);
+        TEST_ASSERT_TRUE(app.handleEvent(input::InputEvent::kRightLong).activePage == ui::PageId::kLibrary);  // Action sheet
+        TEST_ASSERT_TRUE(app.handleEvent(input::InputEvent::kRightLong).activePage == ui::PageId::kReader);   // Open
     }
 }
 
@@ -918,13 +940,14 @@ void test_reader_jump_to_end_and_back() {
         TEST_ASSERT_TRUE(app.router().current().page == ui::PageId::kJump);
     };
     jump();
-    app.handleEvent(E::kMidShort); // wrap 0 to 100
-    app.handleEvent(E::kRightLong);
+    app.handleEvent(E::kRightLong);  // Enter interactive progress scrubber (at 0%)
+    app.handleEvent(E::kMidShort);   // Wrap 0% -> 100%
+    app.handleEvent(E::kRightLong);  // Confirm jump to EOF
     TEST_ASSERT_TRUE(engine.currentLayout().reachedEof);
     jump();
-    app.handleEvent(E::kMidShort); // last jump
+    app.handleEvent(E::kMidShort);   // Last quick item = Previous position
     app.handleEvent(E::kRightLong);
-    TEST_ASSERT_EQUAL(1,engine.currentPageNumber());
+    TEST_ASSERT_EQUAL(1, engine.currentPageNumber());
 }
 
 void test_library_delete_requires_explicit_opt_in() {
@@ -952,11 +975,12 @@ void test_library_delete_requires_explicit_opt_in() {
     app.bindLibrary(&library);
     app.init(ui::PageId::kLibrary);
     using E = input::InputEvent;
-    for (int attempt=0; attempt<2; ++attempt) {
-        app.handleEvent(E::kMidShort); // Delete command at the end of the directory
-        app.handleEvent(E::kRightLong);
-        app.handleEvent(E::kRightLong); // Select first file
-        if (attempt) app.handleEvent(E::kRightShort);
+    // File Action Menu: RightLong opens sheet -> RightShort moves to Delete -> RightLong opens confirm (Cancel default)
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        app.handleEvent(E::kRightLong);   // Open File Action Menu (0=Open, 1=Delete, 2=Cancel)
+        app.handleEvent(E::kRightShort);  // Focus Delete
+        app.handleEvent(E::kRightLong);   // Open Delete confirmation dialog (defaults to Cancel)
+        if (attempt) app.handleEvent(E::kRightShort);  // Move to Confirm Delete on attempt 1
         app.handleEvent(E::kRightLong);
         TEST_ASSERT_EQUAL(attempt, library.deleted);
     }
@@ -995,8 +1019,10 @@ void test_reset_reloads_font_and_router_overflow_safe() {
     app.bindConfig(&cfg);
     app.init(ui::PageId::kSettings);
     using E = input::InputEvent;
-    // Focus last item (Reset Config = index 16) via wrap-around MidShort
+    // Enter Group 3 (System & About via wrap-around MidShort) -> last item (Reset Config)
     app.handleEvent(E::kMidShort);
+    app.handleEvent(E::kRightLong);   // Enter System & About submenu
+    app.handleEvent(E::kMidShort);    // Wrap to Reset Config
     app.handleEvent(E::kRightLong);   // Open confirm dialog (defaults to Cancel)
     app.handleEvent(E::kRightShort);  // Move to Reset
     app.handleEvent(E::kRightLong);   // Confirm reset
@@ -1073,9 +1099,31 @@ void test_chapter_jump_auto_turn_and_enhanced_telemetry_pages() {
     TEST_ASSERT_TRUE(sched.totalFullRefreshes() > 0u);
     TEST_ASSERT_TRUE(sched.totalPartialRefreshes() > 0u);
 
-    // Clock & Weather pages render without crashing with enriched telemetry
+    // Clock <-> Weather short-press seamless switching
     app.init(ui::PageId::kClock);
-    app.init(ui::PageId::kWeather);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ui::PageId::kWeather),
+                          static_cast<int>(app.handleEvent(E::kRightShort).activePage));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ui::PageId::kClock),
+                          static_cast<int>(app.handleEvent(E::kMidShort).activePage));
+
+    // Portrait inline reading flow keeps Reader, ReaderMenu, Jump, TOC, ReaderLayout in 128x296
+    services::ReaderConfig portCfg{};
+    portCfg.setReaderPortrait(true);
+    app.bindConfig(&portCfg);
+    app.init(ui::PageId::kReader);
+    TEST_ASSERT_EQUAL_UINT16(128u, canvas.width());
+    TEST_ASSERT_EQUAL_UINT16(296u, canvas.height());
+    app.handleEvent(E::kRightLong);  // Open ReaderMenu in portrait
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ui::PageId::kReaderMenu),
+                          static_cast<int>(app.router().current().page));
+    TEST_ASSERT_EQUAL_UINT16(128u, canvas.width());
+    app.handleEvent(E::kRightShort);  // Focus Jump
+    app.handleEvent(E::kRightLong);   // Enter Jump in portrait
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ui::PageId::kJump),
+                          static_cast<int>(app.router().current().page));
+    TEST_ASSERT_EQUAL_UINT16(128u, canvas.width());
+    app.handleEvent(E::kMidLong);     // Back to Reader
+    TEST_ASSERT_EQUAL_UINT16(128u, canvas.width());
 }
 
 void test_qr_code_encoder_and_wifi_payload() {

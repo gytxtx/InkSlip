@@ -154,6 +154,32 @@ const char* const kStrings[kStrCount][2] = {
     {"上一章", "Prev Chapter"},
     {"下一章", "Next Chapter"},
     {"请在传书页同步天气", "Sync weather in Transfer"},
+
+    // Redesigned UI strings
+    {"续读", "READ"},
+    {"暂无阅读记录", "No recent book"},
+    {"打开阅读", "Open & Read"},
+    {"启用字库", "Use Font"},
+    {"恢复文件", "Restore File"},
+    {"删除文件", "Delete File"},
+    {"在读", "Read"},
+    {"启用", "Active"},
+    {"恢复", "Restore"},
+    {"返回上级", "Parent Folder"},
+    {"已加书签", "Bookmarked"},
+    {"添加书签", "Add Mark"},
+    {"按进度跳转", "Progress Slider"},
+    {"短按中/右:±5%  长按右:跳", "MID/R:±5%  Hold R:Go"},
+    {"短按±5% 长按右跳", "±5% Hold R:Go"},
+    {"短按切天气", "KEY:Weather"},
+    {"今日", "Day"},
+    {"阅读与排版", "Reading & Type"},
+    {"电源与交互", "Power & Keys"},
+    {"时间与硬件", "Time & Hardware"},
+    {"系统与关于", "System & About"},
+    {"休眠中", "Sleeping"},
+    {"电量低于3.3V，请充电", "Battery <3.3V. Charge USB"},
+    {"提示", "Notice"},
 };
 
 }  // namespace

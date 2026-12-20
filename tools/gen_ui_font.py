@@ -52,7 +52,7 @@ def main() -> None:
     parser.add_argument("--out-dir", default="firmware/lib/gfx")
     args = parser.parse_args()
 
-    extra_chars = "晴阴多云雨雪雾霾风雷阵小中大暴转冻冰雹沙尘扬浮微轻度冷热温今明后天昨日时分"
+    extra_chars = "°晴阴多云雨雪雾霾风雷阵小中大暴转冻冰雹沙尘扬浮微轻度冷热温今明后天昨日时分"
     src_text = "\n".join(pathlib.Path(p).read_text(encoding="utf-8") for p in args.src) + "\n" + extra_chars
     cps = sorted({ord(ch) for ch in src_text if 0x80 <= ord(ch) <= 0xFFFF})
     if not cps:

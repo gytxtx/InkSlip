@@ -93,7 +93,10 @@ static char g_humiStr[12] = "--.-%";
 static char g_indoorRangeStr[40] = "";
 static char g_outdoorSummary[32] = "--";
 static char g_outdoorDetail[64] = "";
+static char g_outdoorTempStr[12] = "";
+static char g_outdoorExtraStr[28] = "";
 static char g_forecastStr[3][40]{};
+static char g_forecastRangeStr[3][16]{};
 static char g_sessionDurStr[16] = "";
 
 static void updateWeatherStrings() {
@@ -102,8 +105,36 @@ static void updateWeatherStrings() {
     services::WeatherStore::formatSummary(g_weather, g_outdoorSummary, sizeof(g_outdoorSummary), stale);
     if (g_weather.hasData()) {
         services::WeatherStore::formatDetail(g_weather, g_outdoorDetail, sizeof(g_outdoorDetail), stale);
+        const int whole = static_cast<int>(g_weather.tempTenths / 10);
+        const int frac = static_cast<int>(g_weather.tempTenths >= 0 ? (g_weather.tempTenths % 10)
+                                                                    : (-(g_weather.tempTenths % 10)));
+        if (frac == 0) {
+            std::snprintf(g_outdoorTempStr, sizeof(g_outdoorTempStr), "%dC", whole);
+        } else {
+            std::snprintf(g_outdoorTempStr, sizeof(g_outdoorTempStr), "%d.%dC", whole, frac);
+        }
+        if (g_weather.minTenths != services::WeatherSnapshot::kTempUnset &&
+            g_weather.maxTenths != services::WeatherSnapshot::kTempUnset) {
+            if (g_weather.humidityPct <= 100u) {
+                std::snprintf(g_outdoorExtraStr, sizeof(g_outdoorExtraStr), "%d~%dC %u%%",
+                              static_cast<int>(g_weather.minTenths / 10),
+                              static_cast<int>(g_weather.maxTenths / 10),
+                              static_cast<unsigned>(g_weather.humidityPct));
+            } else {
+                std::snprintf(g_outdoorExtraStr, sizeof(g_outdoorExtraStr), "%d~%dC",
+                              static_cast<int>(g_weather.minTenths / 10),
+                              static_cast<int>(g_weather.maxTenths / 10));
+            }
+        } else if (g_weather.humidityPct <= 100u) {
+            std::snprintf(g_outdoorExtraStr, sizeof(g_outdoorExtraStr), "RH %u%%",
+                          static_cast<unsigned>(g_weather.humidityPct));
+        } else {
+            g_outdoorExtraStr[0] = '\0';
+        }
     } else {
         g_outdoorDetail[0] = '\0';
+        g_outdoorTempStr[0] = '\0';
+        g_outdoorExtraStr[0] = '\0';
     }
     for (uint8_t i = 0; i < 3; ++i) {
         if (i < g_weather.forecastCount && g_weather.days[i].label[0] != '\0') {
@@ -111,8 +142,12 @@ static void updateWeatherStrings() {
                           g_weather.days[i].label, g_weather.days[i].cond,
                           static_cast<int>(g_weather.days[i].lowC),
                           static_cast<int>(g_weather.days[i].highC));
+            std::snprintf(g_forecastRangeStr[i], sizeof(g_forecastRangeStr[i]), "%d/%dC",
+                          static_cast<int>(g_weather.days[i].lowC),
+                          static_cast<int>(g_weather.days[i].highC));
         } else {
             g_forecastStr[i][0] = '\0';
+            g_forecastRangeStr[i][0] = '\0';
         }
     }
 }
@@ -141,7 +176,16 @@ static void pushTelemetryToApp() {
     tel.clockSource = g_clock.onRtc() ? "RTC" : (g_clock.valid() ? "SW" : "--");
     tel.outdoorWeather = g_outdoorSummary;
     tel.outdoorDetail = g_outdoorDetail;
-    for (int i = 0; i < 3; ++i) tel.forecastLines[i] = g_forecastStr[i];
+    tel.outdoorTemp = g_outdoorTempStr;
+    tel.outdoorCond = g_weather.hasData() ? g_weather.condition : "";
+    tel.outdoorCity = g_weather.hasData() ? g_weather.city : "";
+    tel.outdoorExtra = g_outdoorExtraStr;
+    for (int i = 0; i < 3; ++i) {
+        tel.forecastLines[i] = g_forecastStr[i];
+        if (i < g_weather.forecastCount && g_weather.days[i].label[0] != '\0') {
+            tel.forecastDays[i] = {g_weather.days[i].label, g_weather.days[i].cond, g_forecastRangeStr[i]};
+        }
+    }
     tel.indoorTemp = g_tempStr;
     tel.indoorHumi = g_humiStr;
     tel.indoorRange = g_indoorRangeStr;
@@ -827,12 +871,11 @@ int main(int argc, char** argv) {
         return runInteractive(app, engine, canvas, simCfg);
     }
 
-    // Snapshot mode for CI & regression
+    // Snapshot mode for CI & regression (Home starts on Focus 5 = Resume bar since sample/book is bound)
     (void)app.init(ui::PageId::kModeSelect);
     writePbm("sim_preview.pbm", canvas);
 
-    // Focus 5 = Last Read bar -> enter Reader directly
-    (void)app.handleEvent(input::InputEvent::kMidShort);
+    // Focus 5 = Resume bar -> enter Reader directly with single RightLong
     (void)app.handleEvent(input::InputEvent::kRightLong);   // Enter Reader (page 1)
     writePbm("sim_reader.pbm", canvas);
 
@@ -846,8 +889,9 @@ int main(int argc, char** argv) {
     (void)app.handleEvent(input::InputEvent::kMidLong);     // Enter Library
     writePbm("sim_library.pbm", canvas);
 
-    (void)app.handleEvent(input::InputEvent::kMidHold2s);   // Mode Select
-    (void)app.handleEvent(input::InputEvent::kRightShort);  // Focus Clock
+    (void)app.handleEvent(input::InputEvent::kMidHold2s);   // Mode Select (focus 5 = Resume)
+    (void)app.handleEvent(input::InputEvent::kRightShort);  // Focus 0 = Files
+    (void)app.handleEvent(input::InputEvent::kRightShort);  // Focus 1 = Clock
     (void)app.handleEvent(input::InputEvent::kRightLong);   // Enter Clock
     writePbm("sim_clock.pbm", canvas);
 

@@ -3,13 +3,16 @@
 #include <cstdio>
 #include <cstring>
 #include "app_info.h"
+#include "display_numerals.h"
+#include "icons.h"
 #include "telemetry.h"
-#include "widgets.h"
 #include "view_helpers.h"
+#include "widgets.h"
 
 namespace ui {
 
 namespace {
+
 enum SettingsItem : uint16_t {
     kSetLanguage = 0,
     kSetOrientation,
@@ -30,6 +33,48 @@ enum SettingsItem : uint16_t {
     kSetResetConfig,
     kSettingsCount,
     kSetAutoTurn = kSettingsCount,
+};
+
+constexpr uint8_t kSettingsGroupCount = 4;
+
+const StrId kGroupLabelIds[kSettingsGroupCount] = {
+    StrId::kSetGrpReading,
+    StrId::kSetGrpPower,
+    StrId::kSetGrpHardware,
+    StrId::kSetGrpSystem,
+};
+
+const uint8_t* const kGroupIcons[kSettingsGroupCount] = {
+    icons::kType16,
+    icons::kPower16,
+    icons::kClock16,
+    icons::kInfo16,
+};
+
+const SettingsItem kGrpReadingItems[] = {
+    kSetOrientation, kSetFontSize, kSetLayout, kSetStatusBar,
+    kSetKinsoku, kSetWordWrap, kSetFullClean,
+};
+const SettingsItem kGrpPowerItems[] = {
+    kSetAutoSleep, kSetRightHold2s, kSetBootPage, kSetManualClean,
+};
+const SettingsItem kGrpHardwareItems[] = {
+    kSetZone, kSetRtcChip, kSetRightKeyPin,
+};
+const SettingsItem kGrpSystemItems[] = {
+    kSetLanguage, kSetDeviceInfo, kSetResetConfig,
+};
+
+struct SettingsGroupDef {
+    const SettingsItem* items;
+    uint16_t count;
+};
+
+const SettingsGroupDef kSettingsGroups[kSettingsGroupCount] = {
+    {kGrpReadingItems, static_cast<uint16_t>(sizeof(kGrpReadingItems) / sizeof(kGrpReadingItems[0]))},
+    {kGrpPowerItems, static_cast<uint16_t>(sizeof(kGrpPowerItems) / sizeof(kGrpPowerItems[0]))},
+    {kGrpHardwareItems, static_cast<uint16_t>(sizeof(kGrpHardwareItems) / sizeof(kGrpHardwareItems[0]))},
+    {kGrpSystemItems, static_cast<uint16_t>(sizeof(kGrpSystemItems) / sizeof(kGrpSystemItems[0]))},
 };
 
 constexpr uint16_t kReaderLayoutCount = 8;
@@ -86,6 +131,19 @@ uint16_t nextPresetValue(uint16_t current, const uint16_t (&presets)[N]) {
 
 }  // namespace
 
+uint16_t AppController::activeSettingsCount() const {
+    if (settingsGroup_ < 0 || settingsGroup_ >= kSettingsGroupCount) {
+        return kSettingsGroupCount;
+    }
+    return kSettingsGroups[settingsGroup_].count;
+}
+
+uint16_t AppController::settingIdAt(uint16_t idx) const {
+    if (settingsGroup_ < 0 || settingsGroup_ >= kSettingsGroupCount) return 0u;
+    const auto& grp = kSettingsGroups[settingsGroup_];
+    return static_cast<uint16_t>(grp.items[idx % grp.count]);
+}
+
 RenderResult AppController::handleSettings(input::InputEvent ev) {
     auto& cur = router_.current();
     if (settingsOverlay_ == SettingsOverlay::kZone) {
@@ -102,7 +160,7 @@ RenderResult AppController::handleSettings(input::InputEvent ev) {
             }
             settingsOverlay_ = SettingsOverlay::kNone;
             renderSettingsFull();
-            return commit(display_sched::RefreshHint::kRegionPartial);
+            return commit(display_sched::RefreshHint::kForceFullClean);
         }
         return unchanged();
     }
@@ -116,7 +174,7 @@ RenderResult AppController::handleSettings(input::InputEvent ev) {
             resetConfirmOkSelected_ = !resetConfirmOkSelected_;
             drawConfirmDialog(canvas_, uiFont_, text(StrId::kResetTitle),
                               text(StrId::kResetMsg), text(StrId::kResetCancel),
-                              text(StrId::kResetOk), resetConfirmOkSelected_);
+                              text(StrId::kResetOk), resetConfirmOkSelected_, icons::kInfo16);
             return commit(display_sched::RefreshHint::kRegionPartial);
         }
         if (ev == input::InputEvent::kRightLong) {
@@ -143,11 +201,12 @@ RenderResult AppController::handleSettings(input::InputEvent ev) {
         return unchanged();
     }
 
-    if (ev == input::InputEvent::kMidShort || ev == input::InputEvent::kRightShort) {
-        const uint16_t prev = cur.focusIndex;
+    const uint16_t count = activeSettingsCount();
+    if ((ev == input::InputEvent::kMidShort || ev == input::InputEvent::kRightShort) && count > 0) {
+        const uint16_t prev = cur.focusIndex % count;
         cur.focusIndex = (ev == input::InputEvent::kRightShort)
-                             ? static_cast<uint16_t>((cur.focusIndex + 1u) % kSettingsCount)
-                             : static_cast<uint16_t>((cur.focusIndex + kSettingsCount - 1u) % kSettingsCount);
+                             ? static_cast<uint16_t>((prev + 1u) % count)
+                             : static_cast<uint16_t>((prev + count - 1u) % count);
         const uint16_t prevPage = prev / kListPageRows;
         const uint16_t nextPage = cur.focusIndex / kListPageRows;
         if (prevPage != nextPage) {
@@ -158,11 +217,26 @@ RenderResult AppController::handleSettings(input::InputEvent ev) {
         renderSettingsRowAt(cur.focusIndex % kListPageRows, cur.focusIndex, true);
         return commit(display_sched::RefreshHint::kRegionPartial);
     }
+
     if (ev == input::InputEvent::kRightLong) {
-        return activateSettingItem(cur.focusIndex);
+        if (settingsGroup_ < 0) {
+            settingsRootFocus_ = cur.focusIndex % kSettingsGroupCount;
+            settingsGroup_ = static_cast<int8_t>(settingsRootFocus_);
+            cur.focusIndex = 0;
+            renderSettingsFull();
+            return commit(display_sched::RefreshHint::kForceFullClean);
+        }
+        return activateSettingItem(settingIdAt(cur.focusIndex));
     }
+
     if (ev == input::InputEvent::kMidLong) {
         flushPendingLayoutIfNeeded();
+        if (settingsGroup_ >= 0) {
+            settingsGroup_ = -1;
+            cur.focusIndex = settingsRootFocus_;
+            renderSettingsFull();
+            return commit(display_sched::RefreshHint::kForceFullClean);
+        }
         if (router_.pop()) {
             renderCurrentPageFull();
             return commit(display_sched::RefreshHint::kForceFullClean);
@@ -173,19 +247,20 @@ RenderResult AppController::handleSettings(input::InputEvent ev) {
 
 RenderResult AppController::handleReaderLayout(input::InputEvent ev) {
     auto& cur = router_.current();
+    const uint16_t pageRows = canvas_.isPortrait() ? kListPageRowsPortrait : kListPageRows;
     if (ev == input::InputEvent::kMidShort || ev == input::InputEvent::kRightShort) {
         const uint16_t prev = cur.focusIndex;
         cur.focusIndex = (ev == input::InputEvent::kRightShort)
                              ? static_cast<uint16_t>((cur.focusIndex + 1u) % kReaderLayoutCount)
                              : static_cast<uint16_t>((cur.focusIndex + kReaderLayoutCount - 1u) % kReaderLayoutCount);
-        const uint16_t prevPage = prev / kListPageRows;
-        const uint16_t nextPage = cur.focusIndex / kListPageRows;
+        const uint16_t prevPage = prev / pageRows;
+        const uint16_t nextPage = cur.focusIndex / pageRows;
         if (prevPage != nextPage) {
             renderReaderLayoutFull();
             return commit(display_sched::RefreshHint::kRegionPartial);
         }
-        renderReaderLayoutRowAt(prev % kListPageRows, prev, false);
-        renderReaderLayoutRowAt(cur.focusIndex % kListPageRows, cur.focusIndex, true);
+        renderReaderLayoutRowAt(prev % pageRows, prev, false);
+        renderReaderLayoutRowAt(cur.focusIndex % pageRows, cur.focusIndex, true);
         return commit(display_sched::RefreshHint::kRegionPartial);
     }
     if (ev == input::InputEvent::kRightLong) {
@@ -203,36 +278,42 @@ RenderResult AppController::handleReaderLayout(input::InputEvent ev) {
 }
 
 void AppController::renderReaderLayoutFull() {
+    canvas_.setPortrait(isPortraitPage(PageId::kReaderLayout));
     canvas_.clear(true);
+    const uint16_t pageRows = canvas_.isPortrait() ? kListPageRowsPortrait : kListPageRows;
     const uint16_t focus = router_.current().focusIndex % kReaderLayoutCount;
-    const uint16_t curPage = focus / kListPageRows;
-    const uint16_t totalPages = static_cast<uint16_t>((kReaderLayoutCount + kListPageRows - 1) / kListPageRows);
+    const uint16_t curPage = focus / pageRows;
+    const uint16_t totalPages = static_cast<uint16_t>((kReaderLayoutCount + pageRows - 1) / pageRows);
 
     char pageBuf[16];
     std::snprintf(pageBuf, sizeof(pageBuf), "%u/%u",
                   static_cast<unsigned>(curPage + 1), static_cast<unsigned>(totalPages));
     drawHeaderBar(canvas_, uiFont_, text(StrId::kMenuType), pageBuf);
 
-    const uint16_t startIdx = curPage * kListPageRows;
-    for (uint16_t row = 0; row < kListPageRows; ++row) {
-        const uint16_t idx = startIdx + row;
+    const uint16_t startIdx = static_cast<uint16_t>(curPage * pageRows);
+    for (uint16_t row = 0; row < pageRows; ++row) {
+        const uint16_t idx = static_cast<uint16_t>(startIdx + row);
         if (idx < kReaderLayoutCount) {
             renderReaderLayoutRowAt(row, idx, idx == focus);
         } else {
-            canvas_.fillRect(layout::kMarginX, static_cast<int16_t>(kListTopY + row * kListRowH),
-                             gfx::Canvas::kWidth - layout::kMarginX * 2, kListRowH, false);
+            canvas_.fillRect(layout::kMarginX, static_cast<int16_t>(kListTopY + row * kListRowStep),
+                             static_cast<int16_t>(canvas_.width() - layout::kMarginX * 2), kListRowH, false);
         }
     }
+    drawScrollbar(canvas_, kListTopY, static_cast<int16_t>(pageRows * kListRowStep - 2),
+                  kReaderLayoutCount, pageRows, curPage);
 }
 
 void AppController::renderReaderLayoutRowAt(uint16_t visibleRow, uint16_t itemIndex, bool selected) {
     if (itemIndex >= kReaderLayoutCount) return;
+    const uint16_t pageRows = canvas_.isPortrait() ? kListPageRowsPortrait : kListPageRows;
     const SettingsItem setting = kReaderLayoutItems[itemIndex];
-    const int16_t y = static_cast<int16_t>(kListTopY + visibleRow * kListRowH);
+    const int16_t y = static_cast<int16_t>(kListTopY + visibleRow * kListRowStep);
     char valBuf[24];
     formatSettingValue(setting, valBuf, sizeof(valBuf));
-    drawListRow(canvas_, uiFont_, y, kListRowH,
-                text(kSettingsLabelIds[setting]), valBuf, selected);
+    ListRowOptions opts{};
+    opts.hasScrollbar = kReaderLayoutCount > pageRows;
+    drawListRow(canvas_, uiFont_, y, kListRowH, text(kSettingsLabelIds[setting]), valBuf, selected, opts);
 }
 
 void AppController::formatSettingValue(uint16_t itemIndex, char* out, size_t outCap) const {
@@ -333,6 +414,32 @@ void AppController::formatSettingValue(uint16_t itemIndex, char* out, size_t out
     }
 }
 
+void AppController::formatSettingsGroupSummary(uint8_t group, char* out, size_t outCap) const {
+    char a[16]{};
+    char b[16]{};
+    switch (group) {
+        case 0:  // Reading & Type
+            formatSettingValue(kSetFontSize, a, sizeof(a));
+            formatSettingValue(kSetOrientation, b, sizeof(b));
+            std::snprintf(out, outCap, "%s / %s", a, b);
+            break;
+        case 1:  // Power & Keys
+            formatSettingValue(kSetAutoSleep, a, sizeof(a));
+            formatSettingValue(kSetRightHold2s, b, sizeof(b));
+            std::snprintf(out, outCap, "%s / %s", a, b);
+            break;
+        case 2:  // Time & Hardware
+            formatZone(out, outCap, config_->utcOffsetMinutes);
+            break;
+        case 3:  // System & About
+            formatSettingValue(kSetLanguage, out, outCap);
+            break;
+        default:
+            out[0] = '\0';
+            break;
+    }
+}
+
 RenderResult AppController::activateSettingItem(uint16_t itemIndex) {
     bool modified = false;
     switch (itemIndex) {
@@ -344,6 +451,12 @@ RenderResult AppController::activateSettingItem(uint16_t itemIndex) {
         case kSetOrientation:
             config_->setReaderPortrait(!config_->readerPortrait());
             readerLayoutDirty_ = true;
+            configChanged_ = true;
+            if (router_.current().page == PageId::kReaderLayout) {
+                // Immediately reflect portrait/landscape switch in inline Reader Layout!
+                renderReaderLayoutFull();
+                return commit(display_sched::RefreshHint::kForceFullClean);
+            }
             modified = true;
             break;
         case kSetFontSize:
@@ -399,7 +512,7 @@ RenderResult AppController::activateSettingItem(uint16_t itemIndex) {
             zoneDraft_ = config_->utcOffsetMinutes;
             settingsOverlay_ = SettingsOverlay::kZone;
             renderZone();
-            return commit(display_sched::RefreshHint::kRegionPartial);
+            return commit(display_sched::RefreshHint::kForceFullClean);
         case kSetRightKeyPin:
             if (config_->rightKeyPin == 0u) {
                 config_->rightKeyPin = 3u;
@@ -415,19 +528,20 @@ RenderResult AppController::activateSettingItem(uint16_t itemIndex) {
         case kSetDeviceInfo:
             settingsOverlay_ = SettingsOverlay::kDeviceInfo;
             renderDeviceInfoOverlay();
-            return commit(display_sched::RefreshHint::kRegionPartial);
+            return commit(display_sched::RefreshHint::kForceFullClean);
         case kSetResetConfig:
             settingsOverlay_ = SettingsOverlay::kResetConfirm;
-            resetConfirmOkSelected_ = false;  // Default to Cancel for safety
+            resetConfirmOkSelected_ = false;
             drawConfirmDialog(canvas_, uiFont_, text(StrId::kResetTitle),
                               text(StrId::kResetMsg), text(StrId::kResetCancel),
-                              text(StrId::kResetOk), false);
+                              text(StrId::kResetOk), false, icons::kInfo16);
             return commit(display_sched::RefreshHint::kRegionPartial);
         case kSetAutoTurn:
             autoTurnSeconds_ = nextPresetValue(autoTurnSeconds_, kAutoTurnPresets);
             if (router_.current().page == PageId::kReaderLayout) {
+                const uint16_t pageRows = canvas_.isPortrait() ? kListPageRowsPortrait : kListPageRows;
                 const auto focus = router_.current().focusIndex;
-                renderReaderLayoutRowAt(focus % kListPageRows, focus, true);
+                renderReaderLayoutRowAt(focus % pageRows, focus, true);
                 return commit(display_sched::RefreshHint::kRegionPartial);
             }
             break;
@@ -438,10 +552,12 @@ RenderResult AppController::activateSettingItem(uint16_t itemIndex) {
     if (modified) {
         configChanged_ = true;
         if (router_.current().page == PageId::kReaderLayout) {
+            const uint16_t pageRows = canvas_.isPortrait() ? kListPageRowsPortrait : kListPageRows;
             const auto focus = router_.current().focusIndex;
-            renderReaderLayoutRowAt(focus % kListPageRows, focus, true);
+            renderReaderLayoutRowAt(focus % pageRows, focus, true);
         } else {
-            renderSettingsRowAt(itemIndex % kListPageRows, itemIndex, true);
+            const uint16_t focus = router_.current().focusIndex;
+            renderSettingsRowAt(focus % kListPageRows, focus, true);
         }
         return commit(display_sched::RefreshHint::kRegionPartial);
     }
@@ -452,90 +568,134 @@ void AppController::renderZone() {
     canvas_.clear(true);
     char value[16];
     formatZone(value, sizeof(value), zoneDraft_);
-    drawHeaderBar(canvas_, uiFont_, text(StrId::kSetZone), nullptr);
-    drawListRow(canvas_, uiFont_, 28, 24, text(StrId::kClockHeader), value, true);
-    uiFont_.drawText(canvas_, 12, 66, text(StrId::kZoneKeys), true);
-    uiFont_.drawText(canvas_, 12, 92, text(StrId::kZoneConfirm), true);
+    drawHeaderBar(canvas_, uiFont_, text(StrId::kSetZone), "UTC");
+
+    const uint16_t numW = gfx::measureDisplayNumerals(value, gfx::DisplayNumeralSize::kMedium);
+    const int16_t numX = static_cast<int16_t>((gfx::Canvas::kWidth - static_cast<int16_t>(numW)) / 2);
+    gfx::drawDisplayNumerals(canvas_, numX, 34, value, gfx::DisplayNumeralSize::kMedium, true);
+
+    canvas_.drawDottedHLine(12, 72, static_cast<int16_t>(gfx::Canvas::kWidth - 24), 2, true);
+    const char* k1 = text(StrId::kZoneKeys);
+    const char* k2 = text(StrId::kZoneConfirm);
+    const uint16_t w1 = uiFont_.measureText(k1);
+    const uint16_t w2 = uiFont_.measureText(k2);
+    uiFont_.drawTextEllipsis(canvas_,
+                             (w1 + 16 < gfx::Canvas::kWidth) ? static_cast<int16_t>((gfx::Canvas::kWidth - w1) / 2) : 8,
+                             82, static_cast<uint16_t>(gfx::Canvas::kWidth - 16), k1, true);
+    uiFont_.drawTextEllipsis(canvas_,
+                             (w2 + 16 < gfx::Canvas::kWidth) ? static_cast<int16_t>((gfx::Canvas::kWidth - w2) / 2) : 8,
+                             102, static_cast<uint16_t>(gfx::Canvas::kWidth - 16), k2, true);
 }
 
 void AppController::renderSettingsFull() {
     canvas_.clear(true);
-    const uint16_t focus = router_.current().focusIndex % kSettingsCount;
+    const uint16_t count = activeSettingsCount();
+    const uint16_t focus = (count > 0) ? (router_.current().focusIndex % count) : 0;
     const uint16_t curPage = focus / kListPageRows;
-    const uint16_t totalPages = static_cast<uint16_t>((kSettingsCount + kListPageRows - 1) / kListPageRows);
+    const uint16_t totalPages = (count == 0) ? 1 : static_cast<uint16_t>((count + kListPageRows - 1) / kListPageRows);
 
     char pageBuf[16];
     std::snprintf(pageBuf, sizeof(pageBuf), "%u/%u",
                   static_cast<unsigned>(curPage + 1), static_cast<unsigned>(totalPages));
-    drawHeaderBar(canvas_, uiFont_, text(StrId::kSettingsHeader), pageBuf);
+    const char* header = (settingsGroup_ < 0)
+                             ? text(StrId::kSettingsHeader)
+                             : text(kGroupLabelIds[settingsGroup_]);
+    drawHeaderBar(canvas_, uiFont_, header, pageBuf);
 
-    const uint16_t startIdx = curPage * kListPageRows;
+    const uint16_t startIdx = static_cast<uint16_t>(curPage * kListPageRows);
     for (uint16_t row = 0; row < kListPageRows; ++row) {
-        const uint16_t idx = startIdx + row;
-        if (idx < kSettingsCount) {
+        const uint16_t idx = static_cast<uint16_t>(startIdx + row);
+        if (idx < count) {
             renderSettingsRowAt(row, idx, idx == focus);
         } else {
-            canvas_.fillRect(layout::kMarginX, static_cast<int16_t>(kListTopY + row * kListRowH),
+            canvas_.fillRect(layout::kMarginX, static_cast<int16_t>(kListTopY + row * kListRowStep),
                              gfx::Canvas::kWidth - layout::kMarginX * 2, kListRowH, false);
         }
     }
+    drawScrollbar(canvas_, kListTopY, static_cast<int16_t>(kListPageRows * kListRowStep - 2),
+                  count, kListPageRows, curPage);
 }
 
 void AppController::renderSettingsRowAt(uint16_t visibleRow, uint16_t itemIndex, bool selected) {
-    if (itemIndex >= kSettingsCount) return;
-    const int16_t y = static_cast<int16_t>(kListTopY + visibleRow * kListRowH);
-    char valBuf[24];
-    formatSettingValue(itemIndex, valBuf, sizeof(valBuf));
-    drawListRow(canvas_, uiFont_, y, kListRowH,
-                text(kSettingsLabelIds[itemIndex]), valBuf, selected);
+    const uint16_t count = activeSettingsCount();
+    if (itemIndex >= count) return;
+    const int16_t y = static_cast<int16_t>(kListTopY + visibleRow * kListRowStep);
+    char valBuf[32]{};
+    ListRowOptions opts{};
+    opts.hasScrollbar = count > kListPageRows;
+
+    if (settingsGroup_ < 0) {
+        opts.leftIcon = kGroupIcons[itemIndex];
+        opts.chevron = true;
+        formatSettingsGroupSummary(static_cast<uint8_t>(itemIndex), valBuf, sizeof(valBuf));
+        drawListRow(canvas_, uiFont_, y, kListRowH, text(kGroupLabelIds[itemIndex]), valBuf, selected, opts);
+        return;
+    }
+
+    const uint16_t settingId = settingIdAt(itemIndex);
+    formatSettingValue(settingId, valBuf, sizeof(valBuf));
+    drawListRow(canvas_, uiFont_, y, kListRowH, text(kSettingsLabelIds[settingId]), valBuf, selected, opts);
 }
 
 void AppController::renderDeviceInfoOverlay() {
-    const int16_t x = 18;
-    const int16_t y = 14;
-    const int16_t w = 260;
-    const int16_t h = 100;
-    canvas_.fillRect(x, y, w, h, false);
-    canvas_.drawRect(x, y, w, h, true);
-    canvas_.drawRect(static_cast<int16_t>(x + 1), static_cast<int16_t>(y + 1),
-                     static_cast<int16_t>(w - 2), static_cast<int16_t>(h - 2), true);
+    canvas_.clear(true);
+    drawHeaderBar(canvas_, uiFont_, text(StrId::kDevInfoTitle), app_info::kVersion);
 
-    uiFont_.drawTextEllipsis(canvas_, static_cast<int16_t>(x + 10), static_cast<int16_t>(y + 8),
-                             static_cast<uint16_t>(w - 20), text(StrId::kDevInfoTitle), true);
-    canvas_.drawHLine(static_cast<int16_t>(x + 8), static_cast<int16_t>(y + 24),
-                      static_cast<int16_t>(w - 16), true);
+    auto drawTagPair = [&](int16_t x, int16_t y, int16_t tagW, const char* tag,
+                           const char* value, uint16_t maxValW) {
+        canvas_.fillRect(x, y, tagW, 15, true);
+        const uint16_t tw = uiFont_.measureText(tag);
+        uiFont_.drawText(canvas_, static_cast<int16_t>(x + (tagW - static_cast<int16_t>(tw)) / 2),
+                         static_cast<int16_t>(y + (15 - uiFont_.pixelSize()) / 2), tag, false);
+        uiFont_.drawTextEllipsis(canvas_, static_cast<int16_t>(x + tagW + 5),
+                                 static_cast<int16_t>(y + (15 - uiFont_.pixelSize()) / 2),
+                                 maxValW, value, true);
+    };
 
-    char line1[64];
-    std::snprintf(line1, sizeof(line1), text(StrId::kDevInfoFwBatFmt),
-                  app_info::kName, app_info::kVersion,
-                  static_cast<unsigned>(telemetry_.batteryPct));
-    uiFont_.drawTextEllipsis(canvas_, static_cast<int16_t>(x + 10), static_cast<int16_t>(y + 30),
-                             static_cast<uint16_t>(w - 20), line1, true);
-
-    char line2[64];
-    std::snprintf(line2, sizeof(line2), text(StrId::kDevInfoSdFmt),
+    char fwVal[32];
+    std::snprintf(fwVal, sizeof(fwVal), "%s", app_info::kName);
+    char sdVal[32];
+    std::snprintf(sdVal, sizeof(sdVal), "%s (%s)",
                   telemetry_.sdReady ? text(StrId::kDevInfoSdReady) : text(StrId::kDevInfoSdNone),
                   telemetry_.sdDiag ? telemetry_.sdDiag : "-");
-    uiFont_.drawTextEllipsis(canvas_, static_cast<int16_t>(x + 10), static_cast<int16_t>(y + 48),
-                             static_cast<int16_t>(w - 20), line2, true);
-
-    char line3[80];
     const char* fontName = (config_->activeFontPath[0] != '\0')
                                ? baseFileName(config_->activeFontPath)
                                : text(StrId::kDevInfoFontBuiltin);
-    if (telemetry_.freeHeapBytes > 0) {
-        std::snprintf(line3, sizeof(line3), "%s %uK F%u/P%u", fontName,
-                      static_cast<unsigned>(telemetry_.freeHeapBytes / 1024u),
-                      static_cast<unsigned>(scheduler_.totalFullRefreshes()),
-                      static_cast<unsigned>(scheduler_.totalPartialRefreshes()));
-    } else {
-        std::snprintf(line3, sizeof(line3), text(StrId::kDevInfoFontFmt), fontName);
-    }
-    uiFont_.drawTextEllipsis(canvas_, static_cast<int16_t>(x + 10), static_cast<int16_t>(y + 66),
-                             static_cast<int16_t>(w - 20), line3, true);
 
-    uiFont_.drawTextEllipsis(canvas_, static_cast<int16_t>(x + 10), static_cast<int16_t>(y + 84),
-                             static_cast<uint16_t>(w - 20), text(StrId::kDevInfoCloseHint), true);
+    char batVal[16];
+    std::snprintf(batVal, sizeof(batVal), "%u%%", static_cast<unsigned>(telemetry_.batteryPct));
+    char heapVal[16];
+    if (telemetry_.freeHeapBytes > 0) {
+        std::snprintf(heapVal, sizeof(heapVal), "%u.%uK",
+                      static_cast<unsigned>(telemetry_.freeHeapBytes / 1024u),
+                      static_cast<unsigned>(((telemetry_.freeHeapBytes % 1024u) * 10u) / 1024u));
+    } else {
+        std::snprintf(heapVal, sizeof(heapVal), "--");
+    }
+    char epdVal[24];
+    std::snprintf(epdVal, sizeof(epdVal), "F%u/P%u",
+                  static_cast<unsigned>(scheduler_.totalFullRefreshes()),
+                  static_cast<unsigned>(scheduler_.totalPartialRefreshes()));
+
+    // Left column (x=8..164)
+    drawTagPair(8, 28, 38, "FW", fwVal, 110);
+    drawTagPair(8, 52, 38, "SD", sdVal, 110);
+    drawTagPair(8, 76, 38, "FONT", fontName, 110);
+
+    // Center vertical divider
+    canvas_.drawVLine(166, 26, 70, true);
+
+    // Right column (x=174..290)
+    drawTagPair(174, 28, 38, "BAT", batVal, 72);
+    drawTagPair(174, 52, 38, "HEAP", heapVal, 72);
+    drawTagPair(174, 76, 38, "EPD", epdVal, 72);
+
+    canvas_.drawDottedHLine(8, 102, static_cast<int16_t>(gfx::Canvas::kWidth - 16), 2, true);
+    const char* hint = text(StrId::kDevInfoCloseHint);
+    const uint16_t hw = uiFont_.measureText(hint);
+    uiFont_.drawTextEllipsis(canvas_,
+                             (hw + 16 < gfx::Canvas::kWidth) ? static_cast<int16_t>((gfx::Canvas::kWidth - hw) / 2) : 8,
+                             109, static_cast<uint16_t>(gfx::Canvas::kWidth - 16), hint, true);
 }
 
 }  // namespace ui

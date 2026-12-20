@@ -160,6 +160,32 @@ enum class StrId : uint16_t {
     kNextChapter,
     kWeatherNoData,
 
+    // Redesigned UI strings (Home, File Action Menu, Reader, Jump, Clock/Weather, Grouped Settings, Sleep/Notice)
+    kResumeBadge,
+    kNoRecentBook,
+    kActOpenRead,
+    kActUseFont,
+    kActRestore,
+    kActDelete,
+    kTagReading,
+    kTagActive,
+    kTagRestore,
+    kFileParentShort,
+    kMenuBookmarked,
+    kMenuAddBookmark,
+    kJumpSlider,
+    kJumpHintLand,
+    kJumpHintPort,
+    kClockToWeatherHint,
+    kWeatherDayPrefix,
+    kSetGrpReading,
+    kSetGrpPower,
+    kSetGrpHardware,
+    kSetGrpSystem,
+    kSleepStatus,
+    kSleepLowBatMsg,
+    kNoticeTitle,
+
     kCount,
 };
 

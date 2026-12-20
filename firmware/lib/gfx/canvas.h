@@ -30,6 +30,8 @@ public:
 
     void drawHLine(int16_t x, int16_t y, int16_t len, bool black = true);
     void drawVLine(int16_t x, int16_t y, int16_t len, bool black = true);
+    void drawDottedHLine(int16_t x, int16_t y, int16_t len, uint8_t step = 2, bool black = true);
+    void drawDottedVLine(int16_t x, int16_t y, int16_t len, uint8_t step = 2, bool black = true);
     void drawRect(int16_t x, int16_t y, int16_t w, int16_t h, bool black = true);
     void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, bool black = true);
     void invertRect(int16_t x, int16_t y, int16_t w, int16_t h);
@@ -37,6 +39,8 @@ public:
     // Draw 1-bit MSB-first monochrome bitmap (bit 1 = foreground ink).
     void drawBitmap1Bpp(int16_t x, int16_t y, const uint8_t* bitmap,
                         int16_t w, int16_t h, bool black = true);
+    void drawBitmap1BppProgmem(int16_t x, int16_t y, const uint8_t* bitmap,
+                               int16_t w, int16_t h, bool black = true);
     void drawBitmap1BppScaled(int16_t x, int16_t y, const uint8_t* bitmap,
                               int16_t srcW, int16_t srcH,
                               int16_t dstW, int16_t dstH, bool black = true);

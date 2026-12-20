@@ -2,6 +2,12 @@
 
 #include <algorithm>
 #include <cstring>
+#if defined(FIRMWARE_TARGET_ESP8266)
+#include <pgmspace.h>
+#define CANVAS_READ_PGM_BYTE(ptr) pgm_read_byte(ptr)
+#else
+#define CANVAS_READ_PGM_BYTE(ptr) (*(ptr))
+#endif
 
 namespace gfx {
 
@@ -97,6 +103,20 @@ void Canvas::drawVLine(int16_t x, int16_t y, int16_t len, bool black) {
     markDirty(x, y0, 1, static_cast<int16_t>(y1 - y0));
 }
 
+void Canvas::drawDottedHLine(int16_t x, int16_t y, int16_t len, uint8_t step, bool black) {
+    if (len <= 0 || step == 0) return;
+    for (int16_t i = 0; i < len; i = static_cast<int16_t>(i + step)) {
+        setPixel(static_cast<int16_t>(x + i), y, black);
+    }
+}
+
+void Canvas::drawDottedVLine(int16_t x, int16_t y, int16_t len, uint8_t step, bool black) {
+    if (len <= 0 || step == 0) return;
+    for (int16_t i = 0; i < len; i = static_cast<int16_t>(i + step)) {
+        setPixel(x, static_cast<int16_t>(y + i), black);
+    }
+}
+
 void Canvas::drawRect(int16_t x, int16_t y, int16_t w, int16_t h, bool black) {
     if (w <= 0 || h <= 0) {
         return;
@@ -180,6 +200,27 @@ void Canvas::drawBitmap1Bpp(int16_t x, int16_t y, const uint8_t* bitmap,
         }
         for (int16_t col = 0; col < w; ++col) {
             const uint8_t b = bitmap[row * srcRowBytes + (col >> 3)];
+            if (b & (0x80u >> (col & 7))) {
+                setPixel(static_cast<int16_t>(x + col), dy, black);
+            }
+        }
+    }
+}
+
+void Canvas::drawBitmap1BppProgmem(int16_t x, int16_t y, const uint8_t* bitmap,
+                                   int16_t w, int16_t h, bool black) {
+    if (!bitmap || w <= 0 || h <= 0) {
+        return;
+    }
+    const int16_t ch = static_cast<int16_t>(height());
+    const int16_t srcRowBytes = static_cast<int16_t>((w + 7) / 8);
+    for (int16_t row = 0; row < h; ++row) {
+        const int16_t dy = static_cast<int16_t>(y + row);
+        if (dy < 0 || dy >= ch) {
+            continue;
+        }
+        for (int16_t col = 0; col < w; ++col) {
+            const uint8_t b = CANVAS_READ_PGM_BYTE(bitmap + row * srcRowBytes + (col >> 3));
             if (b & (0x80u >> (col & 7))) {
                 setPixel(static_cast<int16_t>(x + col), dy, black);
             }

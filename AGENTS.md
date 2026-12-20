@@ -2,13 +2,17 @@
 
 ## Shell
 
-- Run shell commands with **PowerShell 7+** (`pwsh -NoProfile -Command '...'`); never invoke Windows PowerShell 5.1 (`powershell.exe`).
+- Run shell commands with any modern shell (e.g., PowerShell 7+ `pwsh`, Bash, zsh); never invoke Windows PowerShell 5.x (`powershell.exe`).
 
 ## Icons
 
 - Source every UI icon exclusively from **Lucide SVG** (`lucide-preact` in `web/`, official Lucide SVG sources in `firmware/lib/ui/icons.h`).
 - Keep `web/src/components/Icons.tsx` as a thin wrapper/re-export over `lucide-preact`.
 - Never hand-draw `<svg>` icon paths, draw icon shapes with CSS gradients/borders, or generate custom icon images.
+
+## Text Separators
+
+- Choose ASCII separators by context (e.g., double spaces `  ` for clock/weather pairs, ` / ` for paired setting summaries, ` - ` for title-status headers); never use middle-dot characters (`U+00B7`, `U+2022`, `U+30FB`, etc.).
 
 ## Firmware (`firmware/`)
 

@@ -23,6 +23,12 @@ struct RenderResult {
     uint16_t focusIndex = 0;
 };
 
+struct ForecastDayTelemetry {
+    const char* label = "";
+    const char* cond = "";
+    const char* tempRange = "";
+};
+
 struct SystemTelemetry {
     uint8_t batteryPct = 86;
     const char* timeText = "17:45";
@@ -34,7 +40,12 @@ struct SystemTelemetry {
     const char* indoorRange = "";
     const char* outdoorWeather = "Clear 14C";
     const char* outdoorDetail = "";
+    const char* outdoorTemp = "";
+    const char* outdoorCond = "";
+    const char* outdoorCity = "";
+    const char* outdoorExtra = "";
     const char* forecastLines[3] = {"", "", ""};
+    ForecastDayTelemetry forecastDays[3]{};
     const char* sessionTimeText = "";
     const char* ipAddress = "192.168.4.1";
     const char* wifiSsid = "";
@@ -103,6 +114,22 @@ private:
         kResetConfirm,
     };
 
+    enum class LibraryOverlay : uint8_t {
+        kNone = 0,
+        kActionSheet,
+        kDeleteConfirm,
+    };
+
+    bool isPortraitPage(PageId page) const {
+        return config_->readerPortrait() &&
+               (page == PageId::kReader || page == PageId::kReaderMenu ||
+                page == PageId::kToc || page == PageId::kJump ||
+                page == PageId::kReaderLayout);
+    }
+    bool hasLastBook() const;
+    uint16_t defaultHomeFocus() const;
+    const char* currentChapterTitle() const;
+
     RenderResult handleModeSelect(input::InputEvent ev);
     RenderResult handleReader(input::InputEvent ev);
     RenderResult handleReaderMenu(input::InputEvent ev);
@@ -115,6 +142,7 @@ private:
         const auto& cur = router_.current();
         return {hal::RefreshMode::kNone, {}, cur.page, cur.focusIndex};
     }
+
     void renderCurrentPageFull();
     void renderModeSelectFull();
     void renderModeTileAt(uint16_t index, bool selected);
@@ -126,8 +154,11 @@ private:
     uint16_t libraryRowCount() const;
     void renderLibraryFull();
     void renderLibraryRowAt(uint16_t visibleRow, uint16_t itemIndex, bool selected);
+    void renderLibraryActionSheet();
+    uint8_t libraryActionCount(const hal::BookEntry& entry) const;
     void renderTocFull();
     void renderJump();
+    void renderJumpScrubber();
     uint16_t jumpCount() const;
     uint32_t jumpTarget(uint16_t item) const;
     RenderResult jumpTo(uint32_t offset);
@@ -140,7 +171,10 @@ private:
     void renderSettingsRowAt(uint16_t visibleRow, uint16_t itemIndex, bool selected);
     void renderDeviceInfoOverlay();
     void renderZone();
+    uint16_t activeSettingsCount() const;
+    uint16_t settingIdAt(uint16_t idx) const;
     void formatSettingValue(uint16_t itemIndex, char* out, size_t outCap) const;
+    void formatSettingsGroupSummary(uint8_t group, char* out, size_t outCap) const;
     RenderResult activateSettingItem(uint16_t itemIndex);
     void flushPendingLayoutIfNeeded();
     bool attachBook(const char* path, const char* name, bool fromSd);
@@ -166,9 +200,12 @@ private:
     bool readerLayoutDirty_ = false;
     int16_t zoneDraft_ = 0;
     SettingsOverlay settingsOverlay_ = SettingsOverlay::kNone;
+    int8_t settingsGroup_ = -1;       // -1 = root 4-group menu, 0..3 = submenu
+    uint16_t settingsRootFocus_ = 0;  // Saved root focus when entering a submenu
     bool resetConfirmOkSelected_ = false;
-    bool choosingDelete_ = false;
-    bool libraryDeleteConfirm_ = false;
+
+    LibraryOverlay libraryOverlay_ = LibraryOverlay::kNone;
+    uint8_t libraryActionFocus_ = 0;
     bool libraryDeleteOkSelected_ = false;
 
     // Optional real subsystems (gracefully fall back to built-in demo when null)
@@ -187,6 +224,8 @@ private:
     bool noticeVisible_ = false;
     bool hasPreviousPosition_ = false;
     uint32_t previousPosition_ = 0;
+    bool jumpScrubbing_ = false;
+    uint8_t jumpDraftPct_ = 0;
     uint16_t autoTurnSeconds_ = 0;
     bool transferShowWebQr_ = false;
 };

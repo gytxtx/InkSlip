@@ -16,7 +16,9 @@ inline const char* const kLibraryMeta[kLibraryCount] = {"42%", "12%", "88%", nul
 
 constexpr int16_t kListTopY = 24;
 constexpr int16_t kListRowH = 22;
+constexpr int16_t kListRowStep = 24;
 constexpr uint16_t kListPageRows = 4;
+constexpr uint16_t kListPageRowsPortrait = 10;
 
 inline const char* baseFileName(const char* path) {
     if (!path || path[0] == '\0') return "builtin";
