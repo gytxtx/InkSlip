@@ -43,12 +43,18 @@ export function EinkSlipCard({
   const [wallBusy, setWallBusy] = useState(false);
 
   useEffect(() => {
-    if (noteLoaded) return;
+    if (noteLoaded || hasSleepNote === undefined) return;
     setNoteLoaded(true);
-    void fetchSleepNote().then((data) => {
-      if (data) setNote(data);
-    });
-  }, [noteLoaded]);
+    if (!hasSleepNote) {
+      setNote({ title: '', body: '', qr: '' });
+      return;
+    }
+    void fetchSleepNote()
+      .then((data) => {
+        if (data) setNote(data);
+      })
+      .catch(() => undefined);
+  }, [hasSleepNote, noteLoaded]);
 
   useEffect(() => {
     const lum = cachedLumRef.current;

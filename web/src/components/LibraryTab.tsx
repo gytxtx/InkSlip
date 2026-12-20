@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
+  AuthRequiredError,
   deleteBook,
   deleteBookBookmark,
   deleteFsItem,
@@ -40,7 +41,12 @@ import {
 interface LibraryTabProps {
   sdAvailable: boolean;
   t: Messages;
+  books: BookItem[];
+  booksLoaded: boolean;
+  onBooksLoaded: (books: BookItem[]) => void;
   fonts: FontItem[];
+  fontsLoaded: boolean;
+  onEnsureFonts: () => Promise<void>;
   activeFont: string;
   onSelectFont: (path: string) => Promise<void>;
   onNotify: (msg: string) => void;
@@ -54,7 +60,12 @@ type BookSubFilter = 'active' | 'trash';
 export function LibraryTab({
   sdAvailable,
   t,
+  books,
+  booksLoaded,
+  onBooksLoaded,
   fonts,
+  fontsLoaded,
+  onEnsureFonts,
   activeFont,
   onSelectFont,
   onNotify,
@@ -62,7 +73,6 @@ export function LibraryTab({
   onChanged,
 }: LibraryTabProps) {
   const [section, setSection] = useState<LibSection>('books');
-  const [books, setBooks] = useState<BookItem[]>([]);
   const [booksLoading, setBooksLoading] = useState(false);
   const [bookFilter, setBookFilter] = useState<BookSubFilter>('active');
   const [query, setQuery] = useState('');
@@ -90,17 +100,23 @@ export function LibraryTab({
     setBooksLoading(true);
     try {
       const list = await fetchBooks();
-      setBooks(list);
-    } catch {
-      onNotify(t.errConn);
+      onBooksLoaded(list);
+    } catch (err) {
+      if (!(err instanceof AuthRequiredError)) onNotify(t.errConn);
     } finally {
       setBooksLoading(false);
     }
-  }, [onNotify, t.errConn]);
+  }, [onBooksLoaded, onNotify, t.errConn]);
 
   useEffect(() => {
-    void loadBooks();
-  }, [loadBooks]);
+    if (!booksLoaded) void loadBooks();
+  }, [booksLoaded, loadBooks]);
+
+  useEffect(() => {
+    if (section === 'fonts' && !fontsLoaded) {
+      void onEnsureFonts();
+    }
+  }, [section, fontsLoaded, onEnsureFonts]);
 
   const activeBooksCount = useMemo(() => books.filter((b) => !b.deleted).length, [books]);
   const trashBooksCount = useMemo(() => books.filter((b) => Boolean(b.deleted)).length, [books]);
@@ -130,6 +146,7 @@ export function LibraryTab({
     );
     setUploadPct(null);
     if (bookInputRef.current) bookInputRef.current.value = '';
+    if (res.unauthorized) return;
     onNotify(
       res.ok
         ? res.transcodedEnc
@@ -169,6 +186,7 @@ export function LibraryTab({
     );
     setUploadPct(null);
     if (fontInputRef.current) fontInputRef.current.value = '';
+    if (res.unauthorized) return;
     onNotify(res.ok ? t.fontUploadOk : res.conflict ? t.conflict : t.uploadFail);
     await onChanged(true);
   }
@@ -180,8 +198,8 @@ export function LibraryTab({
     try {
       const res = await fetchBookBookmarks(book.path, book.sd);
       setBmkData(res);
-    } catch {
-      onNotify(t.errConn);
+    } catch (err) {
+      if (!(err instanceof AuthRequiredError)) onNotify(t.errConn);
       setBmkTarget(null);
     } finally {
       setBmkLoading(false);
@@ -292,6 +310,7 @@ export function LibraryTab({
     setBusyKey(key);
     try {
       const res = await deleteFsItem(book.sd, book.path, true);
+      if (res.status === 401) return;
       onNotify(res.ok ? t.fmPurged : res.status === 409 ? t.fmInUse : t.delFail);
       if (res.ok) {
         await loadBooks();
@@ -355,8 +374,9 @@ export function LibraryTab({
     setBusyKey(`font:${font.path}`);
     try {
       const res = await deleteFsItem(Boolean(font.sd), font.path, true);
+      if (res.status === 401) return;
       onNotify(res.ok ? t.fmPurged : res.status === 409 ? t.fmInUse : t.delFail);
-      if (res.ok) await onChanged();
+      if (res.ok) await onChanged(true);
     } finally {
       setBusyKey(null);
     }
@@ -372,8 +392,12 @@ export function LibraryTab({
             class="btn-sm btn-outline"
             disabled={booksLoading}
             onClick={() => {
-              void loadBooks();
-              void onChanged();
+              if (section === 'books') {
+                void loadBooks();
+                void onChanged(false);
+              } else {
+                void onChanged(true);
+              }
             }}
           >
             <IconRefresh size={13} />
@@ -401,7 +425,8 @@ export function LibraryTab({
         >
           <IconType size={14} />
           <span>
-            {t.libTabFonts} ({fonts.length})
+            {t.libTabFonts}
+            {fontsLoaded ? ` (${fonts.length})` : ''}
           </span>
         </button>
       </div>
@@ -632,7 +657,9 @@ export function LibraryTab({
             </div>
           )}
 
-          {fonts.length === 0 ? (
+          {!fontsLoaded && fonts.length === 0 ? (
+            <div class="empty-state muted">...</div>
+          ) : fonts.length === 0 ? (
             <div class="empty-state muted">{t.noFonts}</div>
           ) : (
             <div class="list">

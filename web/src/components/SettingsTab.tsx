@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { scanWifi, uploadOtaFirmware } from '../api';
+import { AuthRequiredError, scanWifi, uploadOtaFirmware } from '../api';
 import type { Messages } from '../i18n';
 import { SUPPORTED_LOCALES, formatBytes } from '../i18n';
 import { CONFIG_BACKUP_SCHEMA, configKeys, defaultDeviceConfig, fontSizes, parseConfigBackup } from '../deviceConfig';
@@ -96,8 +96,8 @@ export function SettingsTab({
       const list = await scanWifi();
       setNetworks(list);
       if (list.length === 0) onNotify(t.scanEmpty);
-    } catch {
-      onNotify(t.scanFail);
+    } catch (err) {
+      if (!(err instanceof AuthRequiredError)) onNotify(t.scanFail);
     } finally {
       setScanning(false);
     }
@@ -115,6 +115,7 @@ export function SettingsTab({
     setOtaPct(0);
     try {
       const res = await uploadOtaFirmware(otaFile, (pct) => setOtaPct(pct));
+      if (res.status === 401) return;
       if (res.ok) {
         onNotify(t.otaOk);
         setOtaFile(null);

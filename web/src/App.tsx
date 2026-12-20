@@ -23,6 +23,7 @@ import {
   IconGrid,
   IconLock,
   IconMoon,
+  IconRefresh,
   IconSliders,
   IconSun,
 } from './components/Icons';
@@ -39,6 +40,7 @@ import {
   resolveLocale,
 } from './i18n';
 import type {
+  BookItem,
   ConfigForm,
   ConfirmOptions,
   DeviceActionName,
@@ -52,6 +54,8 @@ import type {
 } from './types';
 
 const THEME_KEY = 'eink_web_theme';
+
+type AuthState = 'checking' | 'locked' | 'authenticated' | 'error';
 
 function loadSavedTheme(): ThemeMode {
   try {
@@ -68,14 +72,18 @@ export function App() {
   const [lang, setLang] = useState<Lang>(detectInitialLocale);
   const [theme, setTheme] = useState<ThemeMode>(loadSavedTheme);
   const [status, setStatus] = useState<DeviceStatus | null>(null);
+  const [books, setBooks] = useState<BookItem[]>([]);
+  const [booksLoaded, setBooksLoaded] = useState(false);
   const [fonts, setFonts] = useState<FontItem[]>([]);
+  const [fontsLoaded, setFontsLoaded] = useState(false);
   const [screen, setScreen] = useState<ScreenSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [screenLoading, setScreenLoading] = useState(false);
-  const [authState, setAuthState] = useState<'checking' | 'locked' | 'authenticated'>('checking');
+  const [authState, setAuthState] = useState<AuthState>('checking');
   const [pinInput, setPinInput] = useState('');
   const [pinBusy, setPinBusy] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
+  const [lockCountdown, setLockCountdown] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [confirmState, setConfirmState] = useState<{
     options: ConfirmOptions;
@@ -83,10 +91,22 @@ export function App() {
   } | null>(null);
 
   const toastTimer = useRef<number | null>(null);
+  const fontsLoadingRef = useRef(false);
   const langRef = useRef<Lang>(lang);
   langRef.current = lang;
+  const authStateRef = useRef<AuthState>(authState);
+  authStateRef.current = authState;
 
   const t = I18N[lang];
+
+  const resetSessionData = useCallback(() => {
+    setStatus(null);
+    setBooks([]);
+    setBooksLoaded(false);
+    setFonts([]);
+    setFontsLoaded(false);
+    setScreen(null);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -116,6 +136,14 @@ export function App() {
   }, [lang]);
 
   useEffect(() => {
+    if (lockCountdown <= 0) return;
+    const id = window.setTimeout(() => {
+      setLockCountdown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearTimeout(id);
+  }, [lockCountdown]);
+
+  useEffect(() => {
     const mq = typeof window !== 'undefined' && window.matchMedia
       ? window.matchMedia('(prefers-color-scheme: dark)')
       : null;
@@ -138,6 +166,7 @@ export function App() {
   const handleSyncTime = useCallback(
     async (silent = false) => {
       const result = await syncTime();
+      if (authStateRef.current !== 'authenticated') return;
       const curT = I18N[langRef.current];
       if (!result) {
         if (!silent) showToast(curT.timeFail);
@@ -158,23 +187,34 @@ export function App() {
     } catch (err) {
       if (err instanceof AuthRequiredError) {
         setAuthState('locked');
-        setStatus(null);
+        resetSessionData();
       }
     } finally {
       setScreenLoading(false);
     }
-  }, []);
+  }, [resetSessionData]);
 
   const loadFonts = useCallback(async () => {
+    if (fontsLoadingRef.current) return;
+    fontsLoadingRef.current = true;
     try {
-      setFonts(await fetchFonts());
+      const list = await fetchFonts();
+      setFonts(list);
+      setFontsLoaded(true);
     } catch {
       // ignore background font fetch errors
+    } finally {
+      fontsLoadingRef.current = false;
     }
   }, []);
 
+  const ensureFontsLoaded = useCallback(async () => {
+    if (!fontsLoaded) await loadFonts();
+  }, [fontsLoaded, loadFonts]);
+
   const loadStatus = useCallback(
-    async (withFonts = false) => {
+    async (withFonts = false, invalidateBooks = false): Promise<boolean> => {
+      if (invalidateBooks) setBooksLoaded(false);
       setLoading(true);
       try {
         const s = await fetchStatus();
@@ -188,37 +228,44 @@ export function App() {
         setLoading(false);
         if (withFonts) void loadFonts();
         if (!s.timeValid) void handleSyncTime(true);
+        return true;
       } catch (err) {
         if (err instanceof AuthRequiredError) {
           setAuthState('locked');
-          setStatus(null);
-        } else {
+          resetSessionData();
+        } else if (authStateRef.current === 'checking' || authStateRef.current === 'error') {
+          setAuthState('error');
+        } else if (authStateRef.current === 'authenticated') {
           showToast(I18N[langRef.current].errConn);
         }
+        return false;
       } finally {
         setLoading(false);
       }
     },
-    [handleSyncTime, loadFonts, showToast],
+    [handleSyncTime, loadFonts, resetSessionData, showToast],
   );
 
-  const loadAll = useCallback(() => loadStatus(true), [loadStatus]);
+  const handleBooksLoaded = useCallback((list: BookItem[]) => {
+    setBooks(list);
+    setBooksLoaded(true);
+  }, []);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
       setAuthState('locked');
-      setStatus(null);
+      resetSessionData();
     });
     return () => setUnauthorizedHandler(null);
-  }, []);
+  }, [resetSessionData]);
 
   useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+    void loadStatus(false);
+  }, [loadStatus]);
 
   async function handlePinSubmit(e: Event) {
     e.preventDefault();
-    if (pinBusy) return;
+    if (pinBusy || lockCountdown > 0) return;
     const digits = pinInput.replace(/\D+/g, '');
     if (digits.length !== 6) {
       setPinError(t.pinInvalid);
@@ -229,13 +276,19 @@ export function App() {
     try {
       const res = await authenticatePin(digits);
       if (res.ok) {
-        setPinInput('');
+        setLockCountdown(0);
         setPinError(null);
-        await loadAll();
+        const ok = await loadStatus(false);
+        if (ok) {
+          setPinInput('');
+        } else if (authStateRef.current !== 'authenticated') {
+          setPinError(t.errConn);
+        }
       } else if (res.status === 0) {
         setPinError(t.errConn);
       } else if (res.retryAfter > 0) {
-        setPinError(t.pinLocked(res.retryAfter));
+        setLockCountdown(res.retryAfter);
+        setPinError(null);
       } else {
         setPinError(t.pinWrong);
       }
@@ -246,11 +299,10 @@ export function App() {
 
   function handleLockSession() {
     clearAuthToken();
-    setStatus(null);
-    setFonts([]);
-    setScreen(null);
+    resetSessionData();
     setPinInput('');
     setPinError(null);
+    setLockCountdown(0);
     setAuthState('locked');
   }
 
@@ -263,6 +315,7 @@ export function App() {
       return;
     }
     const ok = await saveLanguage(resolved);
+    if (authStateRef.current !== 'authenticated') return;
     if (ok) {
       setLang(resolved);
       langRef.current = resolved;
@@ -280,6 +333,7 @@ export function App() {
 
   async function handleDeviceAction(action: DeviceActionName) {
     const ok = await triggerDeviceAction(action);
+    if (authStateRef.current !== 'authenticated') return;
     if (!ok) {
       showToast(t.actFail);
       return;
@@ -294,12 +348,14 @@ export function App() {
 
   async function handleSelectFont(path: string) {
     const ok = await selectFont(path);
+    if (authStateRef.current !== 'authenticated') return;
     showToast(ok ? t.fontSwitched : t.fontFail);
-    await loadStatus(true);
+    await loadStatus(fontsLoaded);
   }
 
   async function handleSyncWeather(form: WeatherForm): Promise<boolean> {
     const ok = await syncWeather(form);
+    if (authStateRef.current !== 'authenticated') return false;
     showToast(ok ? t.wxOk : t.wxFail);
     if (ok) await loadStatus(false);
     return ok;
@@ -307,6 +363,7 @@ export function App() {
 
   async function handleSaveConfig(cfg: ConfigForm): Promise<boolean> {
     const ok = await saveConfig(cfg);
+    if (authStateRef.current !== 'authenticated') return false;
     showToast(ok ? t.saved : t.saveFail);
     if (ok) await loadStatus(false);
     return ok;
@@ -321,8 +378,9 @@ export function App() {
     });
     if (!confirmed) return;
     const ok = await resetConfig();
+    if (authStateRef.current !== 'authenticated') return;
     showToast(ok ? t.resetOk : t.resetFail);
-    await loadStatus(true);
+    await loadStatus(fontsLoaded);
   }
 
   const navItems: Array<{ id: TabId; label: string; icon: (sz: number) => JSX.Element }> = [
@@ -332,9 +390,10 @@ export function App() {
     { id: 'settings', label: t.navSettings, icon: (sz) => <IconSliders size={sz} /> },
   ];
 
-  const isLocked = authState === 'locked';
+  const isAuthenticated = authState === 'authenticated';
   const nextLangCode = nextLocale(lang);
   const nextLangLabel = getLocaleInfo(nextLangCode).shortLabel;
+  const activePinError = lockCountdown > 0 ? t.pinLocked(lockCountdown) : pinError;
 
   return (
     <>
@@ -351,9 +410,9 @@ export function App() {
         onResolve={resolveConfirm}
       />
 
-      <div class={`app-shell${!isLocked ? ' with-sidebar' : ''}`}>
+      <div class={`app-shell${isAuthenticated ? ' with-sidebar' : ''}`}>
         {/* Desktop Left Sidebar */}
-        {!isLocked && (
+        {isAuthenticated && (
           <aside class="sidebar" aria-label={t.ariaSidebar}>
             <div class="sidebar-top">
               <div class="brand">
@@ -428,7 +487,7 @@ export function App() {
           </aside>
         )}
 
-        {/* Mobile Header (and Locked Header) */}
+        {/* Mobile Header (and Locked/Checking Header) */}
         <div style="flex:1;min-width:0;display:flex;flex-direction:column;">
           <div class="notice-bar mono">{t.httpNotice}</div>
           <header class="mobile-header">
@@ -440,7 +499,7 @@ export function App() {
                 </div>
               </div>
               <div class="hdr-actions">
-                {authState === 'authenticated' && (
+                {isAuthenticated && (
                   <button
                     type="button"
                     class="btn-icon btn-outline"
@@ -472,7 +531,40 @@ export function App() {
           </header>
 
           <main class="workspace">
-            {isLocked ? (
+            {authState === 'checking' ? (
+              <section class="card pin-stage">
+                <div class="card-head">
+                  <div class="card-title">
+                    <IconLock size={16} />
+                    <h2>{t.appTitle}</h2>
+                  </div>
+                  <span class="pill mono">...</span>
+                </div>
+                <div class="empty-state muted">...</div>
+              </section>
+            ) : authState === 'error' ? (
+              <section class="card pin-stage">
+                <div class="card-head">
+                  <div class="card-title">
+                    <IconLock size={16} />
+                    <h2>{t.appTitle}</h2>
+                  </div>
+                </div>
+                <p class="desc">{t.errConn}</p>
+                <button
+                  type="button"
+                  class="btn-primary full"
+                  disabled={loading}
+                  onClick={() => {
+                    setAuthState('checking');
+                    void loadStatus(false);
+                  }}
+                >
+                  <IconRefresh size={14} />
+                  <span>{t.refresh}</span>
+                </button>
+              </section>
+            ) : authState === 'locked' ? (
               <section class="card pin-stage">
                 <div class="card-head">
                   <div class="card-title">
@@ -491,15 +583,15 @@ export function App() {
                       if (pinError) setPinError(null);
                     }}
                   />
-                  {pinError && (
+                  {activePinError && (
                     <div class="pin-error" role="alert">
-                      {pinError}
+                      {activePinError}
                     </div>
                   )}
                   <button
                     type="submit"
                     class="btn-primary full"
-                    disabled={pinBusy || pinInput.replace(/\D+/g, '').length !== 6}
+                    disabled={pinBusy || lockCountdown > 0 || pinInput.replace(/\D+/g, '').length !== 6}
                   >
                     {pinBusy ? t.pinVerifying : t.pinSubmit}
                   </button>
@@ -515,7 +607,7 @@ export function App() {
                     screen={screen}
                     loading={loading}
                     screenLoading={screenLoading}
-                    onRefresh={() => void loadAll()}
+                    onRefresh={() => void loadStatus(false)}
                     onRefreshScreen={() => void loadScreen()}
                     onSyncTime={() => void handleSyncTime(false)}
                     onDeviceAction={handleDeviceAction}
@@ -523,19 +615,28 @@ export function App() {
                     onGoLibrary={() => setTab('library')}
                     onNotify={showToast}
                     onConfirm={askConfirm}
-                    onRefreshStatus={(withFonts) => void loadStatus(Boolean(withFonts))}
+                    onRefreshStatus={(withFonts, invalidateBooks) =>
+                      void loadStatus(Boolean(withFonts), Boolean(invalidateBooks))
+                    }
                   />
                 )}
                 {tab === 'library' && (
                   <LibraryTab
                     t={t}
                     sdAvailable={Boolean(status?.sd)}
+                    books={books}
+                    booksLoaded={booksLoaded}
+                    onBooksLoaded={handleBooksLoaded}
                     fonts={fonts}
+                    fontsLoaded={fontsLoaded}
+                    onEnsureFonts={ensureFontsLoaded}
                     activeFont={status?.font || ''}
                     onSelectFont={handleSelectFont}
                     onNotify={showToast}
                     onConfirm={askConfirm}
-                    onChanged={(withFonts) => loadStatus(Boolean(withFonts))}
+                    onChanged={async (withFonts) => {
+                      await loadStatus(Boolean(withFonts));
+                    }}
                   />
                 )}
                 {tab === 'files' && (
@@ -546,7 +647,9 @@ export function App() {
                     onSelectFont={handleSelectFont}
                     onNotify={showToast}
                     onConfirm={askConfirm}
-                    onChanged={(withFonts) => loadStatus(Boolean(withFonts))}
+                    onChanged={async (withFonts) => {
+                      await loadStatus(Boolean(withFonts), true);
+                    }}
                   />
                 )}
                 {tab === 'settings' && (
@@ -568,7 +671,7 @@ export function App() {
         </div>
 
         {/* Mobile Bottom Navigation */}
-        {!isLocked && (
+        {isAuthenticated && (
           <nav class="bottom-nav" aria-label={t.ariaMobileNav}>
             <div class="bottom-nav-inner">
               {navItems.map((item) => (

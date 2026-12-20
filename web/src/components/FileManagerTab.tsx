@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
+  AuthRequiredError,
   deleteFsItem,
   downloadFsFile,
   fetchFsList,
@@ -123,8 +124,8 @@ export function FileManagerTab({
       try {
         const res = await fetchFsList(targetSd, targetDir);
         setListing(res);
-      } catch {
-        onNotify(t.errConn);
+      } catch (err) {
+        if (!(err instanceof AuthRequiredError)) onNotify(t.errConn);
       } finally {
         setLoading(false);
       }
@@ -188,6 +189,7 @@ export function FileManagerTab({
     );
     setUploadState(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
+    if (res.unauthorized) return;
     onNotify(
       res.ok
         ? res.transcodedEnc
@@ -210,6 +212,7 @@ export function FileManagerTab({
     }
     const targetPath = joinPath(dir, clean);
     const res = await mkdirFs(useSd, targetPath);
+    if (res.status === 401) return;
     if (res.ok) {
       setMkdirOpen(false);
       setMkdirName('');
@@ -233,11 +236,13 @@ export function FileManagerTab({
     setBusyPath(renameTarget.path);
     try {
       const res = await renameFs(useSd, renameTarget.path, toPath);
+      if (res.status === 401) return;
       if (res.ok) {
+        const isFont = renameTarget.font || toPath.toLowerCase().endsWith('.rfnt');
         setRenameTarget(null);
         onNotify(t.fmRenameOk);
         await loadDir(useSd, dir);
-        await onChanged();
+        await onChanged(isFont);
       } else {
         onNotify(t.fmRenameFail);
       }
@@ -276,10 +281,11 @@ export function FileManagerTab({
     setBusyPath(entry.path);
     try {
       const res = await deleteFsItem(useSd, entry.path, permanent);
+      if (res.status === 401) return;
       if (res.ok) {
         onNotify(permanent || entry.dir ? t.fmPurged : t.deleted);
         await loadDir(useSd, dir);
-        await onChanged();
+        await onChanged(entry.font);
       } else if (res.status === 409) {
         onNotify(entry.dir ? t.fmDirNotEmpty : t.fmInUse);
       } else {

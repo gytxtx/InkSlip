@@ -247,10 +247,16 @@ function mockDeviceApi(): Plugin {
     name: 'mock-esp8266-api',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
+        if (req.url === '/favicon.ico') {
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
         if (!req.url?.startsWith('/api/')) return next();
 
         const method = req.method || 'GET';
-        if (method !== 'GET' && req.headers['x-reader'] !== '1') {
+        const readerHdr = String(req.headers['x-reader'] || '').trim();
+        if (method !== 'GET' && readerHdr !== '1') {
           res.statusCode = 403;
           res.end('missing request header');
           return;
@@ -275,7 +281,8 @@ function mockDeviceApi(): Plugin {
           return;
         }
 
-        if (process.env.MOCK_AUTH === '1' && req.headers['x-reader-token'] !== mockToken) {
+        const tokenHdr = String(req.headers['x-reader-token'] || '').trim();
+        if (process.env.MOCK_AUTH === '1' && tokenHdr !== mockToken) {
           res.statusCode = 401;
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ error: 'pin_required' }));

@@ -36,6 +36,7 @@ export function triggerBrowserDownload(source: Blob | string, filename: string):
 export interface SequentialUploadResult {
   ok: boolean;
   conflict: boolean;
+  unauthorized: boolean;
   transcodedEnc: string;
 }
 
@@ -58,8 +59,13 @@ export async function uploadFilesSequential(
     opts.onProgress?.(i + 1, files.length, 0);
     const res = await uploader(target, (pct) => opts.onProgress?.(i + 1, files.length, pct));
     if (!res.ok) {
-      return { ok: false, conflict: res.status === 409, transcodedEnc };
+      return {
+        ok: false,
+        conflict: res.status === 409,
+        unauthorized: res.status === 401,
+        transcodedEnc,
+      };
     }
   }
-  return { ok: true, conflict: false, transcodedEnc };
+  return { ok: true, conflict: false, unauthorized: false, transcodedEnc };
 }

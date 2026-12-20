@@ -233,24 +233,45 @@ export function PinInput6({ value, disabled, onChange }: PinInput6Props) {
   const refs = useRef<Array<HTMLInputElement | null>>([]);
   const digits = value.replace(/\D+/g, '').slice(0, 6);
 
-  function setAt(idx: number, raw: string) {
+  function setAt(idx: number, inputEl: HTMLInputElement) {
+    const raw = inputEl.value;
     const clean = raw.replace(/\D+/g, '');
+    const prevChar = digits[idx] || '';
+
     if (!clean) {
-      const arr = digits.padEnd(6, ' ').split('');
-      arr[idx] = ' ';
-      onChange(arr.join('').replace(/\s+/g, ''));
+      if (raw === '' && prevChar) {
+        onChange(digits.slice(0, idx) + digits.slice(idx + 1));
+      } else {
+        inputEl.value = prevChar;
+      }
       return;
     }
+
+    // Overwriting a filled cell without selection produces 2 digits (old + new).
+    if (clean.length === 2 && prevChar) {
+      const nextChar = clean[0] === prevChar ? clean[1] : clean[0];
+      const next = digits.slice(0, idx) + nextChar + digits.slice(idx + 1);
+      onChange(next.slice(0, 6));
+      inputEl.value = nextChar;
+      if (idx < 5) refs.current[idx + 1]?.focus();
+      return;
+    }
+
     if (clean.length > 1) {
-      const merged = (digits.slice(0, idx) + clean).slice(0, 6);
+      const start = Math.min(idx, digits.length);
+      const merged = (
+        clean.length >= 6 ? clean : digits.slice(0, start) + clean + digits.slice(start + clean.length)
+      ).slice(0, 6);
       onChange(merged);
       refs.current[Math.min(5, merged.length)]?.focus();
       return;
     }
-    const chars = Array.from({ length: 6 }, (_, i) => digits[i] || '');
-    chars[idx] = clean[0];
-    onChange(chars.join('').slice(0, 6));
-    if (idx < 5) refs.current[idx + 1]?.focus();
+
+    const pos = Math.min(idx, digits.length);
+    const next = (digits.slice(0, pos) + clean[0] + digits.slice(pos + (pos < digits.length ? 1 : 0))).slice(0, 6);
+    onChange(next);
+    inputEl.value = next[idx] || '';
+    if (pos < 5) refs.current[pos + 1]?.focus();
   }
 
   return (
@@ -280,12 +301,17 @@ export function PinInput6({ value, disabled, onChange }: PinInput6Props) {
           class={`pin-cell mono${digits[i] ? ' filled' : ''}`}
           value={digits[i] || ''}
           autoFocus={i === 0}
-          onInput={(e) => setAt(i, (e.currentTarget as HTMLInputElement).value)}
+          onFocus={(e) => (e.currentTarget as HTMLInputElement).select()}
+          onInput={(e) => setAt(i, e.currentTarget as HTMLInputElement)}
           onKeyDown={(e) => {
-            if (e.key === 'Backspace' && !digits[i] && i > 0) {
+            if (e.key === 'Backspace') {
               e.preventDefault();
-              onChange(digits.slice(0, i - 1) + digits.slice(i));
-              refs.current[i - 1]?.focus();
+              if (digits[i]) {
+                onChange(digits.slice(0, i) + digits.slice(i + 1));
+              } else if (i > 0) {
+                onChange(digits.slice(0, i - 1) + digits.slice(i));
+                refs.current[i - 1]?.focus();
+              }
             } else if (e.key === 'ArrowLeft' && i > 0) {
               refs.current[i - 1]?.focus();
             } else if (e.key === 'ArrowRight' && i < 5) {

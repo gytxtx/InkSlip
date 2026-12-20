@@ -53,7 +53,7 @@ interface OverviewTabProps {
   onGoLibrary: () => void;
   onNotify: (msg: string) => void;
   onConfirm: (opts: ConfirmOptions) => Promise<boolean>;
-  onRefreshStatus: (withFonts?: boolean) => void;
+  onRefreshStatus: (withFonts?: boolean, invalidateBooks?: boolean) => void;
 }
 
 function emptyForecast() {
@@ -158,6 +158,7 @@ export function OverviewTab({
           onProgress: (cur, total, pct) => setUploadState({ cur, total, pct }),
         },
       );
+      if (res.unauthorized) return;
       if (res.ok) {
         onNotify(
           res.transcodedEnc
@@ -169,7 +170,7 @@ export function OverviewTab({
       } else {
         onNotify(res.conflict ? t.conflict : t.uploadFail);
       }
-      onRefreshStatus(hasFonts);
+      onRefreshStatus(hasFonts, true);
     } finally {
       setUploadState(null);
     }
@@ -704,7 +705,7 @@ export function OverviewTab({
             hasSleepNote={status?.hasSleepNote}
             hasSleepWallpaper={status?.hasSleepWallpaper}
             onNotify={onNotify}
-            onChanged={onRefresh}
+            onChanged={() => onRefreshStatus(false)}
           />
         </div>
       </div>

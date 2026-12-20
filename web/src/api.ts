@@ -17,6 +17,12 @@ import type {
 import { triggerBrowserDownload } from './utils/browser';
 
 const TOKEN_KEY = 'eink_web_token';
+const DEFAULT_TIMEOUT_MS = 15000;
+const WIFI_SCAN_TIMEOUT_MS = 30000;
+const UPLOAD_IDLE_TIMEOUT_MS = 30000;
+
+let memoryToken = '';
+let authEpoch = 0;
 
 export class AuthRequiredError extends Error {
   constructor() {
@@ -26,29 +32,45 @@ export class AuthRequiredError extends Error {
 }
 
 export function getAuthToken(): string {
+  if (memoryToken) return memoryToken;
   try {
-    return sessionStorage.getItem(TOKEN_KEY) || '';
+    memoryToken = sessionStorage.getItem(TOKEN_KEY) || '';
+    return memoryToken;
   } catch {
     return '';
   }
 }
 
 export function setAuthToken(token: string): void {
+  if (token !== memoryToken) authEpoch++;
+  memoryToken = token;
   try {
     if (token) sessionStorage.setItem(TOKEN_KEY, token);
     else sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // keep in-memory token active in restricted WebViews / private mode
+  }
+}
+
+export function clearAuthToken(): void {
+  authEpoch++;
+  memoryToken = '';
+  try {
+    sessionStorage.removeItem(TOKEN_KEY);
   } catch {
     // ignore storage errors in restricted contexts
   }
 }
 
-export function clearAuthToken(): void {
-  setAuthToken('');
-}
-
 let onUnauthorized: (() => void) | null = null;
 export function setUnauthorizedHandler(fn: (() => void) | null): void {
   onUnauthorized = fn;
+}
+
+function handleUnauthorized(sentEpoch: number): void {
+  if (sentEpoch !== authEpoch) return;
+  clearAuthToken();
+  onUnauthorized?.();
 }
 
 // Serialize all HTTP requests so ESP8266WebServer (single-connection synchronous) never stalls.
@@ -62,7 +84,15 @@ function enqueue<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-async function rawRequest(url: string, init: RequestInit = {}): Promise<Response> {
+async function rawRequest(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  enqueuedEpoch = authEpoch,
+): Promise<Response> {
+  if (url !== '/api/auth' && enqueuedEpoch !== authEpoch) {
+    throw new AuthRequiredError();
+  }
   const headers: Record<string, string> = {
     ...(init.headers as Record<string, string> | undefined),
     'X-Reader': '1',
@@ -70,24 +100,40 @@ async function rawRequest(url: string, init: RequestInit = {}): Promise<Response
   const token = getAuthToken();
   if (token) headers['X-Reader-Token'] = token;
 
-  const res = await fetch(url, {
-    ...init,
-    headers,
-    cache: 'no-store',
-  });
-  if (res.status === 401 && url !== '/api/auth') {
-    clearAuthToken();
-    onUnauthorized?.();
+  const sentEpoch = authEpoch;
+  const ctrl = timeoutMs > 0 && typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? window.setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, {
+      ...init,
+      headers,
+      cache: 'no-store',
+      signal: ctrl?.signal ?? init.signal,
+    });
+    if (res.status === 401 && url !== '/api/auth') {
+      handleUnauthorized(sentEpoch);
+    }
+    return res;
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
   }
-  return res;
 }
 
-function request(url: string, init: RequestInit = {}): Promise<Response> {
-  return enqueue(() => rawRequest(url, init));
+function request(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+): Promise<Response> {
+  const enqueuedEpoch = authEpoch;
+  return enqueue(() => rawRequest(url, init, timeoutMs, enqueuedEpoch));
 }
 
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await request(url, init);
+async function requestJson<T>(
+  url: string,
+  init?: RequestInit,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+): Promise<T> {
+  const res = await request(url, init, timeoutMs);
   if (res.status === 401) throw new AuthRequiredError();
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json() as Promise<T>;
@@ -108,7 +154,8 @@ async function requestStatus(
   try {
     const res = await request(url, init);
     return { ok: res.ok, status: res.status };
-  } catch {
+  } catch (err) {
+    if (err instanceof AuthRequiredError) return { ok: false, status: 401 };
     return { ok: false, status: 0 };
   }
 }
@@ -125,24 +172,43 @@ function uploadMultipartXhr(
   file: File,
   onProgress?: (pct: number) => void,
 ): Promise<{ ok: boolean; status: number; text: string }> {
+  const enqueuedEpoch = authEpoch;
   return enqueue(
     () =>
       new Promise((resolve) => {
+        if (enqueuedEpoch !== authEpoch) {
+          resolve({ ok: false, status: 401, text: '' });
+          return;
+        }
         const xhr = new XMLHttpRequest();
+        const sentEpoch = authEpoch;
+        let idleTimer: number | null = null;
+        const resetIdleTimer = () => {
+          if (idleTimer !== null) window.clearTimeout(idleTimer);
+          idleTimer = window.setTimeout(() => xhr.abort(), UPLOAD_IDLE_TIMEOUT_MS);
+        };
+        const clearIdleTimer = () => {
+          if (idleTimer !== null) {
+            window.clearTimeout(idleTimer);
+            idleTimer = null;
+          }
+        };
+
         xhr.open('POST', url, true);
         xhr.setRequestHeader('X-Reader', '1');
         const token = getAuthToken();
         if (token) xhr.setRequestHeader('X-Reader-Token', token);
 
         xhr.upload.onprogress = (ev) => {
+          resetIdleTimer();
           if (onProgress && ev.lengthComputable && ev.total > 0) {
             onProgress(Math.min(100, Math.round((ev.loaded * 100) / ev.total)));
           }
         };
         xhr.onload = () => {
+          clearIdleTimer();
           if (xhr.status === 401) {
-            clearAuthToken();
-            onUnauthorized?.();
+            handleUnauthorized(sentEpoch);
           }
           resolve({
             ok: xhr.status >= 200 && xhr.status < 300,
@@ -150,9 +216,16 @@ function uploadMultipartXhr(
             text: xhr.responseText || '',
           });
         };
-        xhr.onerror = () => resolve({ ok: false, status: 0, text: '' });
-        xhr.onabort = () => resolve({ ok: false, status: 0, text: 'aborted' });
+        xhr.onerror = () => {
+          clearIdleTimer();
+          resolve({ ok: false, status: 0, text: '' });
+        };
+        xhr.onabort = () => {
+          clearIdleTimer();
+          resolve({ ok: false, status: 0, text: 'aborted' });
+        };
 
+        resetIdleTimer();
         const fd = new FormData();
         fd.append('file', file, file.name);
         xhr.send(fd);
@@ -191,7 +264,8 @@ export async function authenticatePin(pin: string): Promise<PinAuthResult> {
 export const fetchStatus = (): Promise<DeviceStatus> => requestJson('/api/status');
 export const fetchBooks = (): Promise<BookItem[]> => requestJson('/api/books');
 export const fetchFonts = (): Promise<FontItem[]> => requestJson('/api/fonts');
-export const scanWifi = (): Promise<WifiNetwork[]> => requestJson('/api/wifi/scan');
+export const scanWifi = (): Promise<WifiNetwork[]> =>
+  requestJson('/api/wifi/scan', undefined, WIFI_SCAN_TIMEOUT_MS);
 
 export const fetchBookBookmarks = (path: string, sd: boolean): Promise<BookBookmarksResult> =>
   requestJson(`/api/book/bookmarks?path=${encodeURIComponent(path)}&sd=${sd ? 1 : 0}`);
@@ -281,7 +355,11 @@ export async function uploadFsFile(
 
 export async function downloadFsFile(sd: boolean, path: string, filename: string): Promise<boolean> {
   try {
-    const res = await request(`/api/fs/download?sd=${sd ? 1 : 0}&path=${encodeURIComponent(path)}`);
+    const res = await request(
+      `/api/fs/download?sd=${sd ? 1 : 0}&path=${encodeURIComponent(path)}`,
+      {},
+      0,
+    );
     if (!res.ok) return false;
     triggerBrowserDownload(await res.blob(), filename || 'download');
     return true;
@@ -335,14 +413,14 @@ export const restoreFsItem = (sd: boolean, path: string): Promise<boolean> =>
 export async function uploadOtaFirmware(
   file: File,
   onProgress?: (pct: number) => void,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; status: number; error?: string }> {
   const res = await uploadMultipartXhr('/api/ota', file, onProgress);
-  if (res.ok) return { ok: true };
+  if (res.ok) return { ok: true, status: res.status };
   try {
     const parsed = JSON.parse(res.text) as { error?: string };
-    return { ok: false, error: parsed.error || `HTTP ${res.status}` };
+    return { ok: false, status: res.status, error: parsed.error || `HTTP ${res.status}` };
   } catch {
-    return { ok: false, error: res.text || `HTTP ${res.status}` };
+    return { ok: false, status: res.status, error: res.text || `HTTP ${res.status}` };
   }
 }
 
