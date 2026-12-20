@@ -114,14 +114,22 @@ function renderFrame(data) {
   const img = ctx.createImageData(data.w, data.h);
   const hex = data.fb;
   const rowBytes = (data.w + 7) >> 3;
+  const px = img.data;
   for (let y = 0; y < data.h; y++) {
-    for (let x = 0; x < data.w; x++) {
-      const byteIdx = y * rowBytes + (x >> 3);
-      const byteVal = parseInt(hex.substr(byteIdx * 2, 2), 16);
-      const isWhite = (byteVal & (0x80 >> (x & 7))) !== 0;
-      const p = (y * data.w + x) * 4;
-      const c = isWhite ? 248 : 18;
-      img.data[p] = c; img.data[p+1] = c; img.data[p+2] = c; img.data[p+3] = 255;
+    const rowOff = y * rowBytes;
+    let p = y * data.w * 4;
+    for (let bx = 0; bx < rowBytes; bx++) {
+      const byteVal = parseInt(hex.slice((rowOff + bx) * 2, (rowOff + bx) * 2 + 2), 16);
+      const maxBit = Math.min(8, data.w - (bx << 3));
+      for (let bit = 0; bit < maxBit; bit++, p += 4) {
+        const isWhite = (byteVal & (0x80 >> bit)) !== 0;
+        if (isWhite) {
+          px[p] = 242; px[p + 1] = 241; px[p + 2] = 236;
+        } else {
+          px[p] = 18; px[p + 1] = 18; px[p + 2] = 18;
+        }
+        px[p + 3] = 255;
+      }
     }
   }
   ctx.putImageData(img, 0, 0);

@@ -890,6 +890,10 @@ def get_icon_specs() -> List[Tuple[str, int, List[Tuple[str, str]]]]:
 
 def generate_icons_header(repo_root: pathlib.Path) -> Dict[Tuple[int, str], Tuple[str, bytes]]:
     icons_dir = repo_root / "web/node_modules/lucide-preact/dist/esm/icons"
+    if not icons_dir.is_dir():
+        raise FileNotFoundError(
+            f"Lucide icons not found at {icons_dir}; run `npm ci` inside web/ first."
+        )
     groups = get_icon_specs()
 
     h_lines = [
@@ -909,12 +913,8 @@ def generate_icons_header(repo_root: pathlib.Path) -> Dict[Tuple[int, str], Tupl
     cpp_lines = [
         '#include "icons.h"',
         "",
-        "#if defined(FIRMWARE_TARGET_ESP8266)",
-        "#include <pgmspace.h>",
-        "#define INKSLIP_ICON_PROGMEM PROGMEM",
-        "#else",
-        "#define INKSLIP_ICON_PROGMEM",
-        "#endif",
+        '#include "progmem.h"',
+        "#define INKSLIP_ICON_PROGMEM INKSLIP_PROGMEM",
         "",
         "namespace ui {",
         "namespace icons {",
@@ -1136,15 +1136,10 @@ uint16_t drawDisplayNumerals(Canvas& canvas, int16_t x, int16_t y,
         '#include "display_numerals.h"',
         "",
         "#include <cstring>",
+        '#include "progmem.h"',
         '#include "utf8.h"',
-        "#if defined(FIRMWARE_TARGET_ESP8266)",
-        "#include <pgmspace.h>",
-        "#define DISP_NUM_PROGMEM PROGMEM",
-        "#define DISP_NUM_MEMCPY(dst, src, n) memcpy_P((dst), (src), (n))",
-        "#else",
-        "#define DISP_NUM_PROGMEM",
-        "#define DISP_NUM_MEMCPY(dst, src, n) std::memcpy((dst), (src), (n))",
-        "#endif",
+        "#define DISP_NUM_PROGMEM INKSLIP_PROGMEM",
+        "#define DISP_NUM_MEMCPY(dst, src, n) INKSLIP_PGM_MEMCPY((dst), (src), (n))",
         "",
         "namespace gfx {",
         "",
@@ -1185,7 +1180,12 @@ uint16_t drawDisplayNumerals(Canvas& canvas, int16_t x, int16_t y,
     const NumeralGlyph* table = (size == DisplayNumeralSize::kLarge) ? kLargeGlyphs : kMedGlyphs;
     const uint8_t count = (size == DisplayNumeralSize::kLarge) ? kLargeCount : kMedCount;
     bmpBase = (size == DisplayNumeralSize::kLarge) ? kLargeBitmaps : kMedBitmaps;
-    for (uint8_t i = 0; i < count; ++i) {
+    // Fast O(1) direct index for ASCII digits '0'..'9' (always entries 0..9).
+    if (cp >= '0' && cp <= '9') {
+        DISP_NUM_MEMCPY(&out, &table[cp - '0'], sizeof(NumeralGlyph));
+        return out.codepoint == cp;
+    }
+    for (uint8_t i = 10u; i < count; ++i) {
         NumeralGlyph g{};
         DISP_NUM_MEMCPY(&g, &table[i], sizeof(NumeralGlyph));
         if (g.codepoint == cp) {

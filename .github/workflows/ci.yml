@@ -14,13 +14,15 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: Install CJK bitmap font and PlatformIO
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-wqy-zenhei
-          pip install -U platformio pillow
+      - name: Install PlatformIO and Pillow
+        run: pip install -U platformio pillow
       - name: Check unified localization catalogs & generated outputs
         run: python tools/gen_i18n.py --check
+      - name: Typecheck web console
+        working-directory: web
+        run: |
+          npm ci
+          npm run typecheck
       - name: Run native unit tests
         working-directory: firmware
         run: pio test -e native_test
@@ -45,11 +47,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: Install CJK bitmap font and PlatformIO
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-wqy-zenhei
-          pip install -U platformio pillow
+      - name: Install PlatformIO and Pillow
+        run: pip install -U platformio pillow
       - name: Build ESP8266 firmware (primary hardware-verified target)
         working-directory: firmware
         run: pio run -e esp8266
@@ -65,11 +64,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: Install CJK bitmap font and PlatformIO
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-wqy-zenhei
-          pip install -U platformio pillow
+      - name: Install PlatformIO and Pillow
+        run: pip install -U platformio pillow
       - name: Build ${{ matrix.env }} firmware (compile-verification baseline)
         working-directory: firmware
         run: pio run -e ${{ matrix.env }}
