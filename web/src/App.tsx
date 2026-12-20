@@ -170,11 +170,13 @@ export function App() {
       langRef.current = nextLang;
       cacheLocale(nextLang);
 
-      const f = await fetchFonts();
-      setFonts(f);
-
-      const snap = await fetchScreenSnapshot();
-      if (snap) setScreen(snap);
+      // Status is enough to render the console; fetch the rest in the background
+      // (requests stay serialized by enqueue()).
+      setLoading(false);
+      void fetchFonts()
+        .then(setFonts)
+        .catch(() => undefined);
+      void loadScreen();
 
       if (!s.timeValid) {
         void handleSyncTime(true);
@@ -189,7 +191,7 @@ export function App() {
     } finally {
       setLoading(false);
     }
-  }, [handleSyncTime, showToast]);
+  }, [handleSyncTime, loadScreen, showToast]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
