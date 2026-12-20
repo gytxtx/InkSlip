@@ -21,7 +21,7 @@
 - **Storage & config isolation**: Keep MicroSD strictly read-only during reading (store indexes/bookmarks in LittleFS `/idx/`). Keep settings in LittleFS `/config/reader.cfg` and never touch stock EEPROM sectors. Define persisted fields in the `ConfigField` table and bump `ReaderConfig::kCurrentVersion` for incompatible format changes.
 - **UTC-only timestamps**: Store and exchange all RTC, software clock, SNTP, and `/api/time` timestamps in UTC; apply `utcOffsetMinutes` only when formatting display text.
 - **ESP8266 RAM budget (~80 KB, ~76.5% static RAM used)**: Place read-only tables and assets in `PROGMEM` and avoid adding extra full-frame buffers or heap churn.
-- **Embedded CJK UI & full fonts**: Both the 12 px UI font (`firmware/lib/gfx/builtin_ui_cjk_font_data.inc`) and 16 px full font (`firmware/lib/gfx/builtin_full_cjk_font_data.inc`, GB2312 + `tools/full_font_extra.txt` + native 16 px ASCII) are gitignored and auto-generated at build time by `tools/gen_builtin_fonts.py` via `firmware/scripts/gen_fonts_pre.py`. Configure with `INKSLIP_FONT` (or `INKSLIP_FULL_FONT=0` for UI-only builds); append custom characters to `tools/full_font_extra.txt`.
+- **Embedded Fusion Pixel font**: The UI and reader share one embedded 12 px font from `tools/fonts/fusion-pixel/`. Its generated data (`firmware/lib/gfx/builtin_ui_cjk_font_data.inc`, `firmware/lib/gfx/builtin_full_cjk_font_data.inc`) is gitignored and produced at build time by `tools/gen_builtin_fonts.py` via `firmware/scripts/gen_fonts_pre.py` (requires Pillow). Set `INKSLIP_FULL_FONT=0` for UI-only builds. Other reading fonts are external `.rfnt` files made with `tools/gen_rfnt.py`; extra characters for its `--charset full` go in `tools/full_font_extra.txt`.
 
 ## Web Console (`web/`)
 

@@ -1,66 +1,55 @@
-# InkSlip Web 管理端（Preact + Vite）
+# InkSlip Web 管理台
 
-> 返回项目主页：[README.md](../README.md)
+> [项目主页](../README.md) | [固件说明](../firmware/README.md)
 
-Standalone Preact + TypeScript + Vite management console for the InkSlip multi-platform e-paper reader firmware (`v0.1.0-alpha.1`).
+InkSlip 的离线无线传书与设备管理控制台，使用 Preact + TypeScript + Vite 构建。产物打包成单个无外链的 HTML，经 gzip 压缩后导出为 `PROGMEM` 头文件 [firmware/src/drivers/web_ui_html.h](../firmware/src/drivers/web_ui_html.h)（约 45 KB gzip），由设备在 AP 或局域网 STA 模式下直接提供，全程无需联网。
 
-InkSlip 配套的平台无关离线无线传书与设备管理控制台，采用 Preact + TypeScript + Vite 构建，打包为单个无外链的 HTML 文件并经 gzip 压缩后，导出为 `PROGMEM` 头文件 [firmware/src/drivers/web_ui_html.h](../firmware/src/drivers/web_ui_html.h)（当前约 45 KB gzip），供 ESP8266 及 ESP32 系列设备在纯离线 AP 或局域网 STA 模式下直接提供服务。
+## 功能
 
-## 功能概览
+- **认证**：输入设备屏幕上的 6 位随机 PIN（`/api/auth`）；支持中英文与明暗主题。
+- **总览**：连接模式、电量、SD 卡与内置闪存容量、可用堆内存、室内外环境、刷新与阅读统计；一键校时、同步室外天气、快捷传书。
+- **文件**：浏览 SD 卡与内置闪存，新建文件夹、上传、下载、预览、重命名、软删除与恢复。
+- **字库**：在「点阵字库」选择存储位置，上传 `.rfnt` 到 `/fonts/` 并启用。只有正文字体会切换，书名与城市名等界面文字固定使用 Fusion Pixel 12 px。
+- **设置**：Wi-Fi 扫描与连接、显示时区、排版与阅读参数、右键引脚模式、恢复默认、网页 OTA（`/api/ota`）。
 
-- **安全认证**：基于设备屏幕显示的 6 位随机 PIN 码登录（`/api/auth`），支持会话锁定与中英文 / 明暗主题切换。
-- **首页总览**：展示设备连接模式、电量、SD 卡与内置闪存容量、可用堆内存、室内外环境、刷新/阅读统计，以及一键校时、室外天气同步与快捷传书。
-- **文件管理**：支持 SD 卡与内置闪存目录浏览、新建文件夹、上传、下载、预览、重命名、软删除与恢复。
-- **字库管理**：在「点阵字库」选择内置闪存或 SD 卡，上传 `.rfnt` 至 `/fonts/` 并启用。只有正文字体会切换，书名、城市名等界面文字固定使用 Fusion Pixel 12 px。
-- **设备设置**：配置 Wi-Fi 扫描与连接、显示时区、排版与阅读参数、右键引脚模式、恢复默认设置以及网页 OTA 固件升级（`/api/ota`）。
+## 设置接口与备份
 
-## 设备设置接口与备份
+- `GET /api/status` 在 `config` 字段返回设备设置。
+- `POST /api/config` 接收使用相同字段 ID 的 URL 编码表单，支持部分更新，例如 `readerOrientation=portrait&showStatusBar=false&autoSleepMinutes=0`（`0` 表示关闭自动休眠）。重复字段、未知字段或无效值返回 HTTP 400，整次更新不生效。
+- `wifiPassword` 只可写入：省略则保留已保存密码，显式提交空值则清空。
+- 网页备份格式为 `inkslip-config-v2`，`config` 的字段与类型和状态接口一致；旧版 JSON 备份无法导入。
 
-`GET /api/status` 在 `config` 中返回设备设置。`POST /api/config` 接收使用相同 ID 和取值的 URL 编码表单，支持部分更新。例如可提交 `readerOrientation=portrait&showStatusBar=false&autoSleepMinutes=0`，其中 `0` 表示关闭自动休眠。重复字段、未知字段和无效值会返回 HTTP 400，整次更新不生效。
-
-`wifiPassword` 只接受写入。表单省略该字段时保留已保存的密码，显式提交空值可清空密码。网页备份使用 `inkslip-config-v2`，`config` 保存与状态接口相同的字段和类型。旧版 JSON 备份无法导入。
-
-## 开发与构建命令
-
-### 安装依赖
+## 开发
 
 ```bash
 cd web
 npm install
+npm run dev          # 使用内置 Mock 设备 API
 ```
 
-### 本地 UI 开发（使用内置 Mock 设备 API）
-
-```bash
-npm run dev
-```
-
-### 连接局域网真实设备调试
-
-通过 `ESP_HOST` 将 `/api/*` 请求代理到设备真实地址：
+连接真实设备调试，通过 `ESP_HOST` 把 `/api/*` 代理到设备地址：
 
 ```powershell
-# PowerShell
 $env:ESP_HOST="http://192.168.1.36"; npm run dev
 ```
 
 ```bash
-# Bash / macOS / Linux
 ESP_HOST=http://192.168.1.36 npm run dev
 ```
 
-### 类型检查、导出固件头文件与校验
+## 构建与校验
 
 ```bash
 npm run typecheck
 npm run build:fw
-```
-
-`npm run build:fw` 会生成单文件 `dist/index.html`，以最高压缩级别进行 gzip 压缩、计算内容 ETag，并自动写入 `firmware/src/drivers/web_ui_html.h`。
-
-完成后在仓库根目录运行校验脚本，确认产物无外部网络依赖且全部 API 标记完整：
-
-```bash
 cd ..
 node tools/check_web.mjs
 ```
+
+`build:fw` 生成单文件 `dist/index.html`，以最高等级 gzip 压缩并计算 ETag，写入 `firmware/src/drivers/web_ui_html.h`。该头文件由脚本生成，请勿手改，并与源码改动一起提交。`check_web.mjs` 确认产物不含外部网络依赖且全部 API 标记齐全。头文件变化后还需在 `firmware/` 运行 `pio run -e esp8266`。
+
+## 约定
+
+- 包体保持自包含，gzip 后远低于 80 KB，不引用任何外部脚本、样式或 CDN。
+- 所有设备请求经 `src/api.ts` 的串行 `enqueue()` 队列发出，避免单连接的 ESP8266WebServer 因并发而卡住。
+- 修改 `/api/*` 时同步更新 `firmware/src/drivers/web_service.cpp`、`web/src/api.ts`、`web/vite.config.ts` 中的 Mock 与 `tools/check_web.mjs` 的 `requiredTokens`。非 GET 接口需带 `X-Reader: 1`，需认证的接口需带 `X-Reader-Token`。
