@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include "path_util.h"
 
 namespace services {
 
@@ -10,55 +11,19 @@ namespace services {
 class BookUpload {
 public:
     static bool hasExtIgnoreCase(const char* name, const char* ext) {
-        if (!name || !ext) return false;
-        const size_t nLen = std::strlen(name);
-        const size_t eLen = std::strlen(ext);
-        if (nLen <= eLen) return false;
-        const char* tail = name + (nLen - eLen);
-        for (size_t i = 0; i < eLen; ++i) {
-            char a = tail[i];
-            char b = ext[i];
-            if (a >= 'A' && a <= 'Z') a = static_cast<char>(a - 'A' + 'a');
-            if (b >= 'A' && b <= 'Z') b = static_cast<char>(b - 'A' + 'a');
-            if (a != b) return false;
-        }
-        return true;
+        return PathUtil::hasExtIgnoreCase(name, ext);
     }
 
     static bool isSafeFileName(const char* name) {
-        if (!name || name[0] == '\0' || name[0] == '.' || std::strstr(name, "..") ||
-            std::strpbrk(name, "/\\:*?\"<>|")) return false;
-        const size_t len = std::strlen(name);
-        if (len == 0 || len >= 60) return false;
-        for (size_t i = 0; i < len; ++i) {
-            if (static_cast<unsigned char>(name[i]) < 32) return false;
-        }
-        // Reject internal transient / soft-delete extensions as upload names
-        if (hasExtIgnoreCase(name, ".part") || hasExtIgnoreCase(name, ".tmp") ||
-            hasExtIgnoreCase(name, ".del")) return false;
-        return true;
+        return PathUtil::isSafeFileName(name, 60u);
     }
 
     static bool isSafeDirPath(const char* dir) {
-        if (!dir || dir[0] != '/') return false;
-        const size_t len = std::strlen(dir);
-        if (len >= 64) return false;
-        if (len > 1 && dir[len - 1] == '/') return false;
-        if (std::strstr(dir, "//") || std::strstr(dir, "/.") || std::strstr(dir, "..")) return false;
-        for (size_t i = 0; i < len; ++i) {
-            const unsigned char c = static_cast<unsigned char>(dir[i]);
-            if (c < 32 || c == '\\' || c == ':' || c == '*' || c == '?' ||
-                c == '"' || c == '<' || c == '>' || c == '|') return false;
-        }
-        return true;
+        return PathUtil::isSafeAbsolutePath(dir, 64u, true);
     }
 
     static bool isProtectedDir(const char* dir) {
-        if (!dir) return true;
-        return (std::strcmp(dir, "/config") == 0 || std::strncmp(dir, "/config/", 8) == 0 ||
-                std::strcmp(dir, "/idx") == 0 || std::strncmp(dir, "/idx/", 5) == 0 ||
-                std::strcmp(dir, "/system") == 0 || std::strncmp(dir, "/system/", 8) == 0 ||
-                std::strcmp(dir, "/SYSTEM") == 0 || std::strncmp(dir, "/SYSTEM/", 8) == 0);
+        return PathUtil::isProtectedPath(dir);
     }
 
     // Quick upload helper: accepts .txt (to /books on SD or / on Flash) and .rfnt (to /fonts).

@@ -32,7 +32,7 @@ public:
 private:
     struct CacheSlot {
         uint32_t codepoint = 0;
-        uint32_t lastUsed = 0;
+        uint16_t lastUsed = 0;
         uint8_t width = 0;
         uint8_t height = 0;
         uint8_t advanceX = 0;
@@ -42,6 +42,9 @@ private:
         uint8_t bitmap[kMaxGlyphBytes]{};
     };
 
+    uint16_t nextTick() const;
+    bool lowerBound(uint32_t codepoint, uint32_t& loOut, RfntGlyphEntry& entryOut,
+                    uint32_t loStart = 0) const;
     bool findEntry(uint32_t codepoint, RfntGlyphEntry& out) const;
 
     const hal::IReadStream* stream_ = nullptr;
@@ -51,7 +54,7 @@ private:
     uint8_t cjkIdeographAdv_ = 0;           // Cached CJK ideograph em-width (0 = no CJK ideographs)
 
     mutable CacheSlot cache_[kCacheSlots]{};
-    mutable uint32_t useTick_ = 0;
+    mutable uint16_t useTick_ = 0;
     mutable uint32_t cacheHits_ = 0;
     mutable uint32_t cacheMisses_ = 0;
 };

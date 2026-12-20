@@ -5,125 +5,156 @@
 #include "app_info.h"
 #include "display_numerals.h"
 #include "icons.h"
+#include "path_util.h"
+#include "progmem.h"
 #include "utf8.h"
 
 namespace ui {
 
 namespace {
 
-bool containsToken(const char* haystack, const char* needle) {
-    if (!haystack || !needle || needle[0] == '\0') return false;
-    const size_t nlen = std::strlen(needle);
+enum class WeatherIconSlot : uint8_t {
+    kPartlyCloudy = 0,
+    kSun,
+    kCloud,
+    kRain,
+    kSnow,
+    kStorm,
+    kWind,
+};
+
+bool containsTokenP(const char* haystack, const char* pgmNeedle) {
+    if (!haystack || !pgmNeedle) return false;
+    const uint8_t first = INKSLIP_PGM_READ_U8(pgmNeedle);
+    if (first == 0u) return false;
     for (const char* p = haystack; *p != '\0'; ++p) {
         size_t i = 0;
-        while (i < nlen && p[i] != '\0') {
-            char a = p[i];
-            char b = needle[i];
-            if (a >= 'A' && a <= 'Z') a = static_cast<char>(a - 'A' + 'a');
-            if (b >= 'A' && b <= 'Z') b = static_cast<char>(b - 'A' + 'a');
+        while (true) {
+            const uint8_t nb = INKSLIP_PGM_READ_U8(pgmNeedle + i);
+            if (nb == 0u) return true;
+            if (p[i] == '\0') break;
+            const char a = services::PathUtil::toLowerAscii(p[i]);
+            const char b = services::PathUtil::toLowerAscii(static_cast<char>(nb));
             if (a != b) break;
             ++i;
         }
-        if (i == nlen) return true;
     }
     return false;
+}
+
+bool containsAnyTokenP(const char* haystack, const char* pgmList) {
+    const char* p = pgmList;
+    while (INKSLIP_PGM_READ_U8(p) != 0u) {
+        if (containsTokenP(haystack, p)) return true;
+        while (INKSLIP_PGM_READ_U8(p) != 0u) ++p;
+        ++p;
+    }
+    return false;
+}
+
+static const char kKwStormP[] INKSLIP_PROGMEM = "\xE9\x9B\xB7\0storm\0thunder\0\0";
+static const char kKwSnowP[] INKSLIP_PROGMEM = "\xE9\x9B\xAA\0snow\0sleet\0\0";
+static const char kKwRainP[] INKSLIP_PROGMEM = "\xE9\x9B\xA8\0rain\0shower\0drizzle\0\0";
+static const char kKwWindP[] INKSLIP_PROGMEM = "\xE9\xA3\x8E\0wind\0\0";
+static const char kKwPartlyP[] INKSLIP_PROGMEM = "\xE5\xA4\x9A\xE4\xBA\x91\0partly\0\0";
+static const char kKwCloudP[] INKSLIP_PROGMEM =
+    "\xE9\x98\xB4\0\xE4\xBA\x91\0\xE9\x9B\xBE\0\xE9\x9C\xBE\0cloud\0overcast\0fog\0\0";
+static const char kKwSunP[] INKSLIP_PROGMEM = "\xE6\x99\xB4\0clear\0sun\0\0";
+
+WeatherIconSlot classifyWeatherText(const char* cond) {
+    if (!cond || cond[0] == '\0') return WeatherIconSlot::kPartlyCloudy;
+    if (containsAnyTokenP(cond, kKwStormP)) return WeatherIconSlot::kStorm;
+    if (containsAnyTokenP(cond, kKwSnowP)) return WeatherIconSlot::kSnow;
+    if (containsAnyTokenP(cond, kKwRainP)) return WeatherIconSlot::kRain;
+    if (containsAnyTokenP(cond, kKwWindP)) return WeatherIconSlot::kWind;
+    if (containsAnyTokenP(cond, kKwPartlyP)) return WeatherIconSlot::kPartlyCloudy;
+    if (containsAnyTokenP(cond, kKwCloudP)) return WeatherIconSlot::kCloud;
+    if (containsAnyTokenP(cond, kKwSunP)) return WeatherIconSlot::kSun;
+    return WeatherIconSlot::kPartlyCloudy;
+}
+
+WeatherIconSlot classifyWeatherCode(uint8_t condCode, const char* fallbackCondition) {
+    switch (condCode) {
+        case 1u:  return WeatherIconSlot::kSun;           // clear
+        case 2u:  return WeatherIconSlot::kPartlyCloudy;  // cloudy
+        case 3u:                                          // overcast
+        case 4u:  return WeatherIconSlot::kCloud;         // fog
+        case 5u:                                          // drizzle
+        case 6u:                                          // rain
+        case 7u:                                          // heavyRain
+        case 9u:  return WeatherIconSlot::kRain;          // showers
+        case 8u:                                          // snow
+        case 10u: return WeatherIconSlot::kSnow;          // snowShowers
+        case 11u: return WeatherIconSlot::kStorm;         // storm
+        case 12u: return WeatherIconSlot::kWind;          // windy
+        default:  return classifyWeatherText(fallbackCondition);
+    }
+}
+
+const uint8_t* weatherIconForSlot(WeatherIconSlot slot, bool size24) {
+    switch (slot) {
+        case WeatherIconSlot::kSun:   return size24 ? icons::kSun24 : icons::kSun16;
+        case WeatherIconSlot::kCloud: return size24 ? icons::kCloud24 : icons::kCloud16;
+        case WeatherIconSlot::kRain:  return size24 ? icons::kCloudRain24 : icons::kCloudRain16;
+        case WeatherIconSlot::kSnow:  return size24 ? icons::kCloudSnow24 : icons::kCloudSnow16;
+        case WeatherIconSlot::kStorm: return size24 ? icons::kCloudLightning24 : icons::kCloudLightning16;
+        case WeatherIconSlot::kWind:  return size24 ? icons::kWind24 : icons::kWind16;
+        default:                      return size24 ? icons::kWeather24 : icons::kCloudSun16;
+    }
+}
+
+void drawModalFrame(gfx::Canvas& canvas, const gfx::FontRenderer& font,
+                    int16_t x, int16_t y, int16_t w, int16_t h,
+                    const char* title, const uint8_t* titleIcon,
+                    int16_t dividerY, int16_t padX = 9, int16_t iconYOff = 5, int16_t titleYOff = 7) {
+    // 3px white moat + crisp 0px 2px frame
+    canvas.fillRect(static_cast<int16_t>(x - 3), static_cast<int16_t>(y - 3),
+                    static_cast<int16_t>(w + 6), static_cast<int16_t>(h + 6), false);
+    canvas.drawRect(x, y, w, h, true);
+    canvas.drawRect(static_cast<int16_t>(x + 1), static_cast<int16_t>(y + 1),
+                    static_cast<int16_t>(w - 2), static_cast<int16_t>(h - 2), true);
+
+    int16_t tx = static_cast<int16_t>(x + padX);
+    if (titleIcon) {
+        canvas.drawBitmap1BppProgmem(tx, static_cast<int16_t>(y + iconYOff), titleIcon, 16, 16, true);
+        tx = static_cast<int16_t>(tx + 20);
+    }
+    if (title) {
+        font.drawTextEllipsis(canvas, tx, static_cast<int16_t>(y + titleYOff),
+                              static_cast<uint16_t>(w - (tx - x) - padX), title, true);
+    }
+    canvas.drawHLine(static_cast<int16_t>(x + 6), static_cast<int16_t>(y + dividerY),
+                     static_cast<int16_t>(w - 12), true);
+}
+
+void drawModalButton(gfx::Canvas& canvas, const gfx::FontRenderer& font,
+                     int16_t bx, int16_t by, int16_t bw, int16_t bh,
+                     const char* label, bool selected) {
+    canvas.fillRect(bx, by, bw, bh, selected);
+    canvas.drawRect(bx, by, bw, bh, true);
+    if (label && bw > 4) {
+        font.drawTextCentered(canvas, static_cast<int16_t>(bx + 2),
+                              static_cast<int16_t>(by + (bh - font.pixelSize()) / 2),
+                              static_cast<uint16_t>(bw - 4), label, !selected);
+    }
 }
 
 }  // namespace
 
 const uint8_t* weatherIcon24(const char* cond) {
-    if (!cond || cond[0] == '\0') return icons::kWeather24;
-    if (containsToken(cond, "\xE9\x9B\xB7") || containsToken(cond, "storm") || containsToken(cond, "thunder")) {
-        return icons::kCloudLightning24;
-    }
-    if (containsToken(cond, "\xE9\x9B\xAA") || containsToken(cond, "snow") || containsToken(cond, "sleet")) {
-        return icons::kCloudSnow24;
-    }
-    if (containsToken(cond, "\xE9\x9B\xA8") || containsToken(cond, "rain") || containsToken(cond, "shower") ||
-        containsToken(cond, "drizzle")) {
-        return icons::kCloudRain24;
-    }
-    if (containsToken(cond, "\xE9\xA3\x8E") || containsToken(cond, "wind")) {
-        return icons::kWind24;
-    }
-    if (containsToken(cond, "\xE5\xA4\x9A\xE4\xBA\x91") || containsToken(cond, "partly")) {
-        return icons::kWeather24;
-    }
-    if (containsToken(cond, "\xE9\x98\xB4") || containsToken(cond, "\xE4\xBA\x91") ||
-        containsToken(cond, "\xE9\x9B\xBE") || containsToken(cond, "\xE9\x9C\xBE") ||
-        containsToken(cond, "cloud") || containsToken(cond, "overcast") || containsToken(cond, "fog")) {
-        return icons::kCloud24;
-    }
-    if (containsToken(cond, "\xE6\x99\xB4") || containsToken(cond, "clear") || containsToken(cond, "sun")) {
-        return icons::kSun24;
-    }
-    return icons::kWeather24;
+    return weatherIconForSlot(classifyWeatherText(cond), true);
 }
 
 const uint8_t* weatherIcon16(const char* cond) {
-    if (!cond || cond[0] == '\0') return icons::kCloudSun16;
-    if (containsToken(cond, "\xE9\x9B\xB7") || containsToken(cond, "storm") || containsToken(cond, "thunder")) {
-        return icons::kCloudLightning16;
-    }
-    if (containsToken(cond, "\xE9\x9B\xAA") || containsToken(cond, "snow") || containsToken(cond, "sleet")) {
-        return icons::kCloudSnow16;
-    }
-    if (containsToken(cond, "\xE9\x9B\xA8") || containsToken(cond, "rain") || containsToken(cond, "shower") ||
-        containsToken(cond, "drizzle")) {
-        return icons::kCloudRain16;
-    }
-    if (containsToken(cond, "\xE9\xA3\x8E") || containsToken(cond, "wind")) {
-        return icons::kWind16;
-    }
-    if (containsToken(cond, "\xE5\xA4\x9A\xE4\xBA\x91") || containsToken(cond, "partly")) {
-        return icons::kCloudSun16;
-    }
-    if (containsToken(cond, "\xE9\x98\xB4") || containsToken(cond, "\xE4\xBA\x91") ||
-        containsToken(cond, "\xE9\x9B\xBE") || containsToken(cond, "\xE9\x9C\xBE") ||
-        containsToken(cond, "cloud") || containsToken(cond, "overcast") || containsToken(cond, "fog")) {
-        return icons::kCloud16;
-    }
-    if (containsToken(cond, "\xE6\x99\xB4") || containsToken(cond, "clear") || containsToken(cond, "sun")) {
-        return icons::kSun16;
-    }
-    return icons::kCloudSun16;
+    return weatherIconForSlot(classifyWeatherText(cond), false);
 }
 
 const uint8_t* weatherIcon24ByCode(uint8_t condCode, const char* fallbackCondition) {
-    // Matches services::WeatherCondCode (1..12); 0 = custom text fallback.
-    switch (condCode) {
-        case 1u:  return icons::kSun24;             // clear
-        case 2u:  return icons::kWeather24;         // cloudy
-        case 3u:  return icons::kCloud24;           // overcast
-        case 4u:  return icons::kCloud24;           // fog
-        case 5u:                                    // drizzle
-        case 6u:                                    // rain
-        case 7u:                                    // heavyRain
-        case 9u:  return icons::kCloudRain24;       // showers
-        case 8u:                                    // snow
-        case 10u: return icons::kCloudSnow24;       // snowShowers
-        case 11u: return icons::kCloudLightning24;  // storm
-        case 12u: return icons::kWind24;            // windy
-        default:  return weatherIcon24(fallbackCondition);
-    }
+    return weatherIconForSlot(classifyWeatherCode(condCode, fallbackCondition), true);
 }
 
 const uint8_t* weatherIcon16ByCode(uint8_t condCode, const char* fallbackCondition) {
-    switch (condCode) {
-        case 1u:  return icons::kSun16;             // clear
-        case 2u:  return icons::kCloudSun16;        // cloudy
-        case 3u:  return icons::kCloud16;           // overcast
-        case 4u:  return icons::kCloud16;           // fog
-        case 5u:                                    // drizzle
-        case 6u:                                    // rain
-        case 7u:                                    // heavyRain
-        case 9u:  return icons::kCloudRain16;       // showers
-        case 8u:                                    // snow
-        case 10u: return icons::kCloudSnow16;       // snowShowers
-        case 11u: return icons::kCloudLightning16;  // storm
-        case 12u: return icons::kWind16;            // windy
-        default:  return weatherIcon16(fallbackCondition);
-    }
+    return weatherIconForSlot(classifyWeatherCode(condCode, fallbackCondition), false);
 }
 
 void drawHeaderBar(gfx::Canvas& canvas, const gfx::FontRenderer& font,
@@ -305,15 +336,9 @@ void drawModeTile(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         canvas.drawBitmap1BppProgmem(ix, iy, icon, iconSize, iconSize, fgBlack);
     }
     if (label && w > 4) {
-        const uint16_t maxW = static_cast<uint16_t>(w - 4);
-        const uint16_t tw = font.measureText(label);
         const int16_t ty = static_cast<int16_t>(y + (compact ? 27 : 42));
-        if (tw <= maxW) {
-            const int16_t tx = static_cast<int16_t>(x + (w - static_cast<int16_t>(tw)) / 2);
-            font.drawText(canvas, tx, ty, label, fgBlack);
-        } else {
-            font.drawTextEllipsis(canvas, static_cast<int16_t>(x + 2), ty, maxW, label, fgBlack);
-        }
+        font.drawTextCentered(canvas, static_cast<int16_t>(x + 2), ty,
+                              static_cast<uint16_t>(w - 4), label, fgBlack);
     }
 }
 
@@ -422,24 +447,7 @@ void drawConfirmDialog(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const int16_t x = static_cast<int16_t>((cw - w) / 2);
     const int16_t y = static_cast<int16_t>((ch - h) / 2);
 
-    // 3px white moat + crisp 0px 2px frame
-    canvas.fillRect(static_cast<int16_t>(x - 3), static_cast<int16_t>(y - 3),
-                    static_cast<int16_t>(w + 6), static_cast<int16_t>(h + 6), false);
-    canvas.drawRect(x, y, w, h, true);
-    canvas.drawRect(static_cast<int16_t>(x + 1), static_cast<int16_t>(y + 1),
-                    static_cast<int16_t>(w - 2), static_cast<int16_t>(h - 2), true);
-
-    int16_t tx = static_cast<int16_t>(x + 9);
-    if (titleIcon) {
-        canvas.drawBitmap1BppProgmem(tx, static_cast<int16_t>(y + 5), titleIcon, 16, 16, true);
-        tx = static_cast<int16_t>(tx + 20);
-    }
-    if (title) {
-        font.drawTextEllipsis(canvas, tx, static_cast<int16_t>(y + 7),
-                              static_cast<uint16_t>(w - (tx - x) - 10), title, true);
-    }
-    canvas.drawHLine(static_cast<int16_t>(x + 6), static_cast<int16_t>(y + 23),
-                     static_cast<int16_t>(w - 12), true);
+    drawModalFrame(canvas, font, x, y, w, h, title, titleIcon, 23);
     if (message) {
         font.drawTextEllipsis(canvas, static_cast<int16_t>(x + 10),
                               static_cast<int16_t>(y + 32), static_cast<uint16_t>(w - 20), message, true);
@@ -448,30 +456,8 @@ void drawConfirmDialog(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const int16_t btnY = static_cast<int16_t>(y + h - 25);
     const int16_t btnW = static_cast<int16_t>((w - 32) / 2);
     const int16_t btnH = 18;
-    const int16_t cancelX = static_cast<int16_t>(x + 10);
-    const int16_t okX = static_cast<int16_t>(x + w - 10 - btnW);
-
-    canvas.fillRect(cancelX, btnY, btnW, btnH, !okSelected);
-    canvas.drawRect(cancelX, btnY, btnW, btnH, true);
-    if (cancelLabel) {
-        const uint16_t cwTxt = font.measureText(cancelLabel);
-        const int16_t lx = (cwTxt + 4 <= static_cast<uint16_t>(btnW))
-                               ? static_cast<int16_t>(cancelX + (btnW - static_cast<int16_t>(cwTxt)) / 2)
-                               : static_cast<int16_t>(cancelX + 2);
-        font.drawTextEllipsis(canvas, lx, static_cast<int16_t>(btnY + (btnH - font.pixelSize()) / 2),
-                              static_cast<uint16_t>(btnW - 4), cancelLabel, okSelected);
-    }
-
-    canvas.fillRect(okX, btnY, btnW, btnH, okSelected);
-    canvas.drawRect(okX, btnY, btnW, btnH, true);
-    if (okLabel) {
-        const uint16_t owTxt = font.measureText(okLabel);
-        const int16_t lx = (owTxt + 4 <= static_cast<uint16_t>(btnW))
-                               ? static_cast<int16_t>(okX + (btnW - static_cast<int16_t>(owTxt)) / 2)
-                               : static_cast<int16_t>(okX + 2);
-        font.drawTextEllipsis(canvas, lx, static_cast<int16_t>(btnY + (btnH - font.pixelSize()) / 2),
-                              static_cast<uint16_t>(btnW - 4), okLabel, !okSelected);
-    }
+    drawModalButton(canvas, font, static_cast<int16_t>(x + 10), btnY, btnW, btnH, cancelLabel, !okSelected);
+    drawModalButton(canvas, font, static_cast<int16_t>(x + w - 10 - btnW), btnY, btnW, btnH, okLabel, okSelected);
 }
 
 void drawNoticeDialog(gfx::Canvas& canvas, const gfx::FontRenderer& font,
@@ -484,21 +470,7 @@ void drawNoticeDialog(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const int16_t x = static_cast<int16_t>((cw - w) / 2);
     const int16_t y = static_cast<int16_t>((ch - h) / 2);
 
-    canvas.fillRect(static_cast<int16_t>(x - 3), static_cast<int16_t>(y - 3),
-                    static_cast<int16_t>(w + 6), static_cast<int16_t>(h + 6), false);
-    canvas.drawRect(x, y, w, h, true);
-    canvas.drawRect(static_cast<int16_t>(x + 1), static_cast<int16_t>(y + 1),
-                    static_cast<int16_t>(w - 2), static_cast<int16_t>(h - 2), true);
-
-    const uint8_t* icon = titleIcon ? titleIcon : icons::kInfo16;
-    canvas.drawBitmap1BppProgmem(static_cast<int16_t>(x + 9), static_cast<int16_t>(y + 5),
-                                 icon, 16, 16, true);
-    if (title) {
-        font.drawTextEllipsis(canvas, static_cast<int16_t>(x + 29), static_cast<int16_t>(y + 7),
-                              static_cast<uint16_t>(w - 39), title, true);
-    }
-    canvas.drawHLine(static_cast<int16_t>(x + 6), static_cast<int16_t>(y + 23),
-                     static_cast<int16_t>(w - 12), true);
+    drawModalFrame(canvas, font, x, y, w, h, title, titleIcon ? titleIcon : icons::kInfo16, 23);
     if (message) {
         font.drawTextEllipsis(canvas, static_cast<int16_t>(x + 10), static_cast<int16_t>(y + 31),
                               static_cast<uint16_t>(w - 20), message, true);
@@ -506,11 +478,7 @@ void drawNoticeDialog(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     canvas.drawDottedHLine(static_cast<int16_t>(x + 8), static_cast<int16_t>(y + h - 22),
                            static_cast<int16_t>(w - 16), 2, true);
     if (hint) {
-        const uint16_t hw = font.measureText(hint);
-        const int16_t hx = (hw + 12 <= static_cast<uint16_t>(w))
-                               ? static_cast<int16_t>(x + (w - static_cast<int16_t>(hw)) / 2)
-                               : static_cast<int16_t>(x + 6);
-        font.drawTextEllipsis(canvas, hx, static_cast<int16_t>(y + h - 18),
+        font.drawTextCentered(canvas, static_cast<int16_t>(x + 6), static_cast<int16_t>(y + h - 18),
                               static_cast<uint16_t>(w - 12), hint, true);
     }
 }
@@ -529,24 +497,7 @@ void drawActionSheet(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const int16_t x = static_cast<int16_t>((cw - w) / 2);
     const int16_t y = static_cast<int16_t>((ch - h) / 2);
 
-    // White moat + crisp 0px 2px frame
-    canvas.fillRect(static_cast<int16_t>(x - 3), static_cast<int16_t>(y - 3),
-                    static_cast<int16_t>(w + 6), static_cast<int16_t>(h + 6), false);
-    canvas.drawRect(x, y, w, h, true);
-    canvas.drawRect(static_cast<int16_t>(x + 1), static_cast<int16_t>(y + 1),
-                    static_cast<int16_t>(w - 2), static_cast<int16_t>(h - 2), true);
-
-    int16_t tx = static_cast<int16_t>(x + 8);
-    if (titleIcon) {
-        canvas.drawBitmap1BppProgmem(tx, static_cast<int16_t>(y + 4), titleIcon, 16, 16, true);
-        tx = static_cast<int16_t>(tx + 20);
-    }
-    if (title) {
-        font.drawTextEllipsis(canvas, tx, static_cast<int16_t>(y + 6),
-                              static_cast<uint16_t>(w - (tx - x) - 8), title, true);
-    }
-    canvas.drawHLine(static_cast<int16_t>(x + 6), static_cast<int16_t>(y + headerH - 2),
-                     static_cast<int16_t>(w - 12), true);
+    drawModalFrame(canvas, font, x, y, w, h, title, titleIcon, static_cast<int16_t>(headerH - 2), 8, 4, 6);
 
     const uint8_t activeIdx = static_cast<uint8_t>(focusIndex % itemCount);
     const int16_t rx = static_cast<int16_t>(x + 6);
@@ -726,20 +677,6 @@ void drawSleepNoteScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         if (pos < bodyLen && body[pos] == '\n') ++pos;
         curY = static_cast<int16_t>(curY + lineStep);
     }
-}
-
-void drawSleepScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
-                     const char* title, const char* message,
-                     const char* wakeHint, const char* timeText,
-                     uint8_t batteryPct) {
-    SleepScreenContent content{};
-    content.headerStatus = title ? title : "SLEEP";
-    content.timeText = timeText;
-    content.batteryPct = batteryPct;
-    content.icon24 = icons::kMoon24;
-    content.primaryTitle = message ? message : "";
-    content.wakeHint = wakeHint;
-    drawSleepCard(canvas, font, content);
 }
 
 void drawQrCode(gfx::Canvas& canvas, int16_t boxX, int16_t boxY,

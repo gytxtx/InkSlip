@@ -49,6 +49,7 @@ public:
     uint32_t currentFileSize() const { return stream_ ? stream_->size() : 0u; }
     uint8_t progressPercent() const;
     const PageLayout& currentLayout() const { return currentPage_; }
+    const LayoutConfig& layoutConfig() const { return paginator_.config(); }
 
 private:
     bool loadPageAtIndex(uint32_t pageIdx);

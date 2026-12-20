@@ -3,7 +3,9 @@
 #include "auto_turn.h"
 #include "font_resolver.h"
 #include "lunar_calendar.h"
+#include "path_util.h"
 #include "reading_stats.h"
+#include "sleep_note.h"
 #include "telemetry.h"
 #include "weather_cache.h"
 
@@ -387,6 +389,82 @@ void reading_stats_auto_turn_and_font_resolver() {
     TEST_ASSERT_EQUAL_STRING("/fonts/kai16.rfnt", cands[1]);
 }
 
+void weather_tenths_sleep_note_backup_and_path_util() {
+    // 1) Fixed-point temperature tenths parsing & formatting (including (-1.0, 0.0) sign!)
+    int16_t t = 0;
+    TEST_ASSERT_TRUE(services::WeatherStore::parseTenths("0", t));
+    TEST_ASSERT_EQUAL_INT16(0, t);
+    TEST_ASSERT_TRUE(services::WeatherStore::parseTenths("-0.5", t));
+    TEST_ASSERT_EQUAL_INT16(-5, t);
+    char fmt[16]{};
+    services::WeatherStore::formatTenths(t, fmt, sizeof(fmt), "C");
+    TEST_ASSERT_EQUAL_STRING("-0.5C", fmt);
+    TEST_ASSERT_TRUE(services::WeatherStore::parseTenths(" +23.45 ", t));
+    TEST_ASSERT_EQUAL_INT16(235, t);
+    services::WeatherStore::formatTenths(t, fmt, sizeof(fmt));
+    TEST_ASSERT_EQUAL_STRING("23.5", fmt);
+    TEST_ASSERT_TRUE(services::WeatherStore::parseTenths("-12.44", t));
+    TEST_ASSERT_EQUAL_INT16(-124, t);
+    TEST_ASSERT_FALSE(services::WeatherStore::parseTenths("", t));
+    TEST_ASSERT_FALSE(services::WeatherStore::parseTenths("abc", t));
+    TEST_ASSERT_FALSE(services::WeatherStore::parseTenths("12.3x", t));
+    TEST_ASSERT_FALSE(services::WeatherStore::parseTenths("71.0", t));
+    TEST_ASSERT_FALSE(services::WeatherStore::parseTenths("-61.0", t));
+
+    // 2) SleepNoteStore falls back to backup on primary corruption
+    struct DualStore : hal::IIndexStore {
+        uint8_t cur[512]{};
+        size_t curLen = 0;
+        uint8_t bak[512]{};
+        size_t bakLen = 0;
+        uint32_t size() const override { return static_cast<uint32_t>(curLen); }
+        size_t readAt(uint32_t off, uint8_t* dst, size_t len) const override {
+            if (off >= curLen) return 0;
+            const size_t n = (len < curLen - off) ? len : (curLen - off);
+            std::memcpy(dst, cur + off, n);
+            return n;
+        }
+        bool writeAt(uint32_t, const uint8_t*, size_t) override { return false; }
+        bool truncate(uint32_t) override { return false; }
+        bool replace(const uint8_t* src, size_t len) override {
+            if (len > sizeof(cur)) return false;
+            std::memcpy(bak, cur, curLen);
+            bakLen = curLen;
+            std::memcpy(cur, src, len);
+            curLen = len;
+            return true;
+        }
+        size_t previous(uint8_t* dst, size_t len) const override {
+            const size_t n = (len < bakLen) ? len : bakLen;
+            std::memcpy(dst, bak, n);
+            return n;
+        }
+    } noteStore;
+
+    services::SleepNote note1{};
+    std::strcpy(note1.title, "Desk Note");
+    std::strcpy(note1.body, "Back at 15:00");
+    TEST_ASSERT_TRUE(services::SleepNoteStore::save(noteStore, note1));
+    services::SleepNote note2{};
+    std::strcpy(note2.title, "Second");
+    TEST_ASSERT_TRUE(services::SleepNoteStore::save(noteStore, note2));
+    // Corrupt primary copy; loader must recover note1 from previous().
+    noteStore.cur[12] ^= 0x55u;
+    services::SleepNote loaded{};
+    TEST_ASSERT_TRUE(services::SleepNoteStore::load(noteStore, loaded));
+    TEST_ASSERT_EQUAL_STRING("Desk Note", loaded.title);
+    TEST_ASSERT_EQUAL_STRING("Back at 15:00", loaded.body);
+
+    // 3) Case-insensitive protected path & hidden dir checks
+    TEST_ASSERT_TRUE(services::PathUtil::isProtectedPath("/System"));
+    TEST_ASSERT_TRUE(services::PathUtil::isProtectedPath("/System/foo"));
+    TEST_ASSERT_TRUE(services::PathUtil::isProtectedPath("/CONFIG/reader.cfg"));
+    TEST_ASSERT_FALSE(services::PathUtil::isProtectedPath("/books/System.txt"));
+    TEST_ASSERT_TRUE(services::PathUtil::isHiddenOrSystemDirName("FOUND.000"));
+    TEST_ASSERT_TRUE(services::PathUtil::isHiddenOrSystemDirName("System"));
+    TEST_ASSERT_FALSE(services::PathUtil::isHiddenOrSystemDirName("books"));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(calendar_and_rollover);
@@ -398,5 +476,6 @@ int main() {
     RUN_TEST(lunar_calendar_dates_leap_and_festivals);
     RUN_TEST(weather_cache_persistence_backup_and_indoor_range);
     RUN_TEST(reading_stats_auto_turn_and_font_resolver);
+    RUN_TEST(weather_tenths_sleep_note_backup_and_path_util);
     return UNITY_END();
 }

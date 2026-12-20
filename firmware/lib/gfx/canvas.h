@@ -44,7 +44,6 @@ public:
     void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, bool black = true);
     void fillRectPattern(int16_t x, int16_t y, int16_t w, int16_t h, FillPattern pattern);
     void invertRect(int16_t x, int16_t y, int16_t w, int16_t h);
-    void blitRaw1Bpp(const uint8_t* data, size_t len);
 
     // Draw 1-bit MSB-first monochrome bitmap (bit 1 = foreground ink).
     void drawBitmap1Bpp(int16_t x, int16_t y, const uint8_t* bitmap,

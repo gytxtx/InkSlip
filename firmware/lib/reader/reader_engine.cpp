@@ -114,6 +114,7 @@ uint8_t ReaderEngine::progressPercent() const {
 
 void ReaderEngine::renderBody(gfx::Canvas& canvas, int16_t marginX, int16_t topY) const {
     if (!stream_) return;
+    StreamWindow win(*stream_);
     uint8_t lineBuf[256];
     const uint8_t step = paginator_.config().lineStepPx;
     const uint16_t maxW = paginator_.config().maxWidthPx;
@@ -122,7 +123,7 @@ void ReaderEngine::renderBody(gfx::Canvas& canvas, int16_t marginX, int16_t topY
         const LineSpan& span = currentPage_.lines[i];
         if (span.byteLen == 0) continue;
         const size_t toRead = std::min<size_t>(span.byteLen, sizeof(lineBuf));
-        const size_t n = stream_->readAt(span.startOffset, lineBuf, toRead);
+        const size_t n = win.copyBytes(span.startOffset, lineBuf, toRead);
         const int16_t y = static_cast<int16_t>(topY + i * step);
         if (!span.hardBreak && n == span.byteLen && maxW > 0u) {
             font_.drawTextJustified(canvas, marginX, y, maxW,

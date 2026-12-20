@@ -554,9 +554,43 @@ void test_stream_rfnt_font_proportional_quotes_and_ascii_only_cjk() {
     TEST_ASSERT_FALSE(font.measureAdvance(0x4E2Du, adv));
 }
 
+void test_rfnt_rejects_32bit_overflow_headers_and_bitmaps() {
+    // 1) glyphCount overflow: 0x15555556 * 12 wraps 32-bit uint32_t to a small value
+    gfx::RfntHeader badHdr{};
+    std::memcpy(badHdr.magic, "RFNT", 4);
+    badHdr.version = 1;
+    badHdr.pixelSize = 16;
+    badHdr.lineHeight = 18;
+    badHdr.glyphCount = 0x15555556u;
+
+    std::vector<uint8_t> raw(sizeof(gfx::RfntHeader) + 32, 0);
+    std::memcpy(raw.data(), &badHdr, sizeof(badHdr));
+
+    hal::MemoryReadStream badStream(reinterpret_cast<const char*>(raw.data()), raw.size());
+    gfx::StreamRfntFont sfont;
+    TEST_ASSERT_FALSE(sfont.open(&badStream));
+    gfx::MemoryRfntFont mfont;
+    TEST_ASSERT_FALSE(mfont.open(raw.data(), raw.size()));
+
+    // 2) bitmapOffset overflow: 0xFFFFFFFF + bmpBytes wraps past uint32_t
+    badHdr.glyphCount = 1;
+    std::memcpy(raw.data(), &badHdr, sizeof(badHdr));
+    const gfx::RfntGlyphEntry badEntry{0x0041u, 0xFFFFFFFEu, 8, 8, 8, 0};
+    std::memcpy(raw.data() + sizeof(gfx::RfntHeader), &badEntry, sizeof(badEntry));
+
+    TEST_ASSERT_TRUE(sfont.open(&badStream));
+    gfx::GlyphMetrics gm{};
+    uint8_t scratch[64]{};
+    TEST_ASSERT_FALSE(sfont.loadGlyph(0x0041u, gm, scratch, sizeof(scratch)));
+
+    TEST_ASSERT_TRUE(mfont.open(raw.data(), raw.size()));
+    TEST_ASSERT_FALSE(mfont.loadGlyph(0x0041u, gm, scratch, sizeof(scratch)));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_stream_rfnt_font_proportional_quotes_and_ascii_only_cjk);
+    RUN_TEST(test_rfnt_rejects_32bit_overflow_headers_and_bitmaps);
     RUN_TEST(test_paginator_tab_indent_and_zero_width_chars);
     RUN_TEST(test_reader_remains_usable_when_index_storage_is_full);
     RUN_TEST(test_bookmark_record_rejects_damaged_offsets);

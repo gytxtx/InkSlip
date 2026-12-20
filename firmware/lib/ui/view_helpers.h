@@ -39,4 +39,17 @@ inline void formatZone(char* out, size_t size, int minutes) {
                   magnitude / 60, magnitude % 60);
 }
 
+// Advance a circular paged-list focus index safely, returning true if the visible page changed.
+inline bool stepPagedFocus(uint16_t& focus, uint16_t total, uint16_t pageRows, bool forward,
+                           uint16_t& outPrev) {
+    outPrev = (total > 0u) ? static_cast<uint16_t>(focus % total) : 0u;
+    if (total == 0u) {
+        focus = 0u;
+        return false;
+    }
+    focus = forward ? static_cast<uint16_t>((outPrev + 1u) % total)
+                    : static_cast<uint16_t>((outPrev + total - 1u) % total);
+    return (outPrev / pageRows) != (focus / pageRows);
+}
+
 }  // namespace ui

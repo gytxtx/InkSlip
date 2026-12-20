@@ -55,13 +55,67 @@ bool WeatherStore::load(const hal::IIndexStore& store, WeatherSnapshot& out) {
         }
         return n == sizeof(tmp) && validate(tmp);
     };
-    if (!decode(store.readAt(0, bytes, sizeof(tmp))) &&
-        !decode(store.previous(bytes, sizeof(tmp)))) {
+    if (!hal::loadWithBackup(store, bytes, sizeof(tmp), decode)) {
         out = WeatherSnapshot{};
         return false;
     }
     out = tmp;
     return true;
+}
+
+bool WeatherStore::parseTenths(const char* text, int16_t& outTenths) {
+    if (!text) return false;
+    const char* p = text;
+    while (*p == ' ' || *p == '\t') ++p;
+    if (*p == '\0') return false;
+
+    bool neg = false;
+    if (*p == '-') {
+        neg = true;
+        ++p;
+    } else if (*p == '+') {
+        ++p;
+    }
+
+    int32_t whole = 0;
+    bool hasDigits = false;
+    while (*p >= '0' && *p <= '9') {
+        hasDigits = true;
+        if (whole < 1000) whole = whole * 10 + (*p - '0');
+        ++p;
+    }
+
+    int32_t frac1 = 0;
+    int32_t roundUp = 0;
+    if (*p == '.') {
+        ++p;
+        if (*p >= '0' && *p <= '9') {
+            hasDigits = true;
+            frac1 = *p - '0';
+            ++p;
+            if (*p >= '0' && *p <= '9') {
+                if (*p >= '5') roundUp = 1;
+                ++p;
+                while (*p >= '0' && *p <= '9') ++p;
+            }
+        }
+    }
+    while (*p == ' ' || *p == '\t') ++p;
+    if (!hasDigits || *p != '\0') return false;
+
+    int32_t mag = whole * 10 + frac1 + roundUp;
+    int32_t val = neg ? -mag : mag;
+    if (val < -600 || val > 700) return false;
+    outTenths = static_cast<int16_t>(val);
+    return true;
+}
+
+void WeatherStore::formatTenths(int16_t tenths, char* out, size_t cap, const char* suffix) {
+    if (!out || cap == 0) return;
+    const bool neg = tenths < 0;
+    const int absVal = neg ? -static_cast<int>(tenths) : static_cast<int>(tenths);
+    std::snprintf(out, cap, "%s%d.%d%s", neg ? "-" : "", absVal / 10, absVal % 10,
+                  suffix ? suffix : "");
 }
 
 bool WeatherStore::save(hal::IIndexStore& store, WeatherSnapshot snap) {
@@ -86,8 +140,7 @@ void WeatherStore::formatSummary(const WeatherSnapshot& snap, char* out, size_t 
         return;
     }
     const char* cond = (condOverride && condOverride[0] != '\0') ? condOverride : snap.condition;
-    const int whole = (snap.tempTenths >= 0) ? ((snap.tempTenths + 5) / 10)
-                                             : ((snap.tempTenths - 5) / 10);
+    const int whole = roundTenths(snap.tempTenths);
     std::snprintf(out, cap, "%s %dC%s", cond, whole, stale ? "!" : "");
 }
 
@@ -99,14 +152,11 @@ void WeatherStore::formatDetail(const WeatherSnapshot& snap, char* out, size_t c
         return;
     }
     const char* cond = (condOverride && condOverride[0] != '\0') ? condOverride : snap.condition;
-    const int tWhole = (snap.tempTenths >= 0) ? ((snap.tempTenths + 5) / 10)
-                                              : ((snap.tempTenths - 5) / 10);
+    const int tWhole = roundTenths(snap.tempTenths);
     if (snap.minTenths != WeatherSnapshot::kTempUnset &&
         snap.maxTenths != WeatherSnapshot::kTempUnset) {
-        const int lo = (snap.minTenths >= 0) ? ((snap.minTenths + 5) / 10)
-                                             : ((snap.minTenths - 5) / 10);
-        const int hi = (snap.maxTenths >= 0) ? ((snap.maxTenths + 5) / 10)
-                                             : ((snap.maxTenths - 5) / 10);
+        const int lo = roundTenths(snap.minTenths);
+        const int hi = roundTenths(snap.maxTenths);
         if (snap.city[0]) {
             std::snprintf(out, cap, "%s %s %dC (%d~%dC)%s",
                           snap.city, cond, tWhole, lo, hi, stale ? " *" : "");

@@ -30,11 +30,39 @@ public:
     virtual size_t previous(uint8_t*, size_t) const { return 0; }
 };
 
+struct Fnv1a32 {
+    static constexpr uint32_t kOffsetBasis = 2166136261u;
+    static constexpr uint32_t kPrime = 16777619u;
+
+    uint32_t h = kOffsetBasis;
+
+    void updateByte(uint8_t b) { h = (h ^ b) * kPrime; }
+    void update(const void* data, size_t len) {
+        const auto* bytes = static_cast<const uint8_t*>(data);
+        while (len--) h = (h ^ *bytes++) * kPrime;
+    }
+    void updateStr(const char* s, uint8_t sep = 0x1Fu) {
+        if (s) {
+            while (*s) updateByte(static_cast<uint8_t>(*s++));
+        }
+        updateByte(sep);
+    }
+    uint32_t value() const { return h; }
+};
+
 inline uint32_t checksum32(const void* data, size_t len) {
-    const auto* bytes = static_cast<const uint8_t*>(data);
-    uint32_t h = 2166136261u;
-    while (len--) h = (h ^ *bytes++) * 16777619u;
-    return h;
+    Fnv1a32 hasher;
+    hasher.update(data, len);
+    return hasher.value();
+}
+
+// Load a durable dual-copy record from primary storage, falling back to previous() backup.
+template <typename DecodeFn>
+inline bool loadWithBackup(const IIndexStore& store, uint8_t* buf, size_t cap, DecodeFn&& decode) {
+    const size_t n1 = store.readAt(0, buf, cap);
+    if (n1 > 0 && decode(n1)) return true;
+    const size_t n2 = store.previous(buf, cap);
+    return n2 > 0 && decode(n2);
 }
 
 // Zero-dependency in-memory read stream (ideal for unit tests and built-in sample texts).

@@ -7,11 +7,9 @@ namespace reader {
 bool BookmarkStore::load(const hal::IIndexStore& store, uint32_t fileSize) {
     clear();
     Record record{};
-    auto* bytes = reinterpret_cast<uint8_t*>(&record);
-    size_t n = store.readAt(0, bytes, sizeof(record));
-    if (decode(record, n, fileSize)) return true;
-    n = store.previous(bytes, sizeof(record));
-    return decode(record, n, fileSize);
+    return hal::loadWithBackup(
+        store, reinterpret_cast<uint8_t*>(&record), sizeof(record),
+        [&](size_t n) { return decode(record, n, fileSize); });
 }
 
 bool BookmarkStore::decode(const Record& r, size_t n, uint32_t fileSize) {

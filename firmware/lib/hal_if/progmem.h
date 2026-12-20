@@ -22,9 +22,9 @@
 #else
 #define INKSLIP_USE_PROGMEM 0
 #define INKSLIP_PROGMEM
-#define INKSLIP_PGM_READ_U8(ptr) (*(ptr))
-#define INKSLIP_PGM_READ_U16(ptr) (*(ptr))
-#define INKSLIP_PGM_READ_U32(ptr) (*(ptr))
+#define INKSLIP_PGM_READ_U8(ptr) static_cast<uint8_t>(*(ptr))
+#define INKSLIP_PGM_READ_U16(ptr) static_cast<uint16_t>(*(ptr))
+#define INKSLIP_PGM_READ_U32(ptr) static_cast<uint32_t>(*(ptr))
 #define INKSLIP_PGM_READ_PTR(ptr) (*(ptr))
 #define INKSLIP_PGM_MEMCPY(dst, src, n) std::memcpy((dst), (src), (n))
 #define INKSLIP_PGM_STRNCPY(dst, src, n) std::strncpy((dst), (src), (n))

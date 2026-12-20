@@ -1,71 +1,65 @@
 #include "text_paginator.h"
 
 #include <algorithm>
+#include <cstring>
 #include "utf8.h"
 
 namespace reader {
 
 namespace {
 
-constexpr size_t kWindowBytes = 256;
 constexpr uint16_t kMaxLineTokens = 80;
 constexpr uint8_t kTokFlagForbiddenEnd = 0x01u;
 constexpr uint8_t kTokFlagAsciiWord    = 0x02u;
 
-uint32_t fnv1aStep(uint32_t h, uint32_t v) {
-    h ^= (v & 0xFFu);
-    h *= 16777619u;
-    h ^= ((v >> 8) & 0xFFu);
-    h *= 16777619u;
-    return h;
+inline void fnv1aStepU16(hal::Fnv1a32& h, uint32_t v) {
+    h.updateByte(static_cast<uint8_t>(v & 0xFFu));
+    h.updateByte(static_cast<uint8_t>((v >> 8) & 0xFFu));
 }
-
-class StreamWindow {
-public:
-    explicit StreamWindow(const hal::IReadStream& s) : stream_(s), total_(s.size()) {}
-
-    uint32_t totalSize() const { return total_; }
-    bool readError() const { return readError_; }
-
-    // Ensure at least minBytes are buffered starting at offset (or until EOF).
-    size_t view(uint32_t offset, const char*& ptr) {
-        if (offset >= total_) {
-            ptr = nullptr;
-            return 0;
-        }
-        if (offset < winStart_ || offset >= winStart_ + winLen_ ||
-            (winStart_ + winLen_ < total_ && (winStart_ + winLen_ - offset) < 16)) {
-            winStart_ = offset;
-            winLen_ = stream_.readAt(winStart_, buf_, kWindowBytes);
-            if (winLen_ == 0) {
-                readError_ = true;
-                ptr = nullptr;
-                return 0;
-            }
-        }
-        ptr = reinterpret_cast<const char*>(buf_ + (offset - winStart_));
-        return winLen_ - static_cast<size_t>(offset - winStart_);
-    }
-
-private:
-    const hal::IReadStream& stream_;
-    uint32_t total_ = 0;
-    uint32_t winStart_ = 0;
-    size_t winLen_ = 0;
-    bool readError_ = false;
-    uint8_t buf_[kWindowBytes]{};
-};
 
 }  // namespace
 
+size_t StreamWindow::view(uint32_t offset, const char*& ptr) {
+    if (offset >= total_) {
+        ptr = nullptr;
+        return 0;
+    }
+    if (offset < winStart_ || offset >= winStart_ + winLen_ ||
+        (winStart_ + winLen_ < total_ && (winStart_ + winLen_ - offset) < 16u)) {
+        winStart_ = offset;
+        winLen_ = stream_.readAt(winStart_, buf_, kWindowBytes);
+        if (winLen_ == 0) {
+            readError_ = true;
+            ptr = nullptr;
+            return 0;
+        }
+    }
+    ptr = reinterpret_cast<const char*>(buf_ + (offset - winStart_));
+    return winLen_ - static_cast<size_t>(offset - winStart_);
+}
+
+size_t StreamWindow::copyBytes(uint32_t offset, uint8_t* dst, size_t len) {
+    if (!dst || len == 0 || offset >= total_) return 0;
+    size_t copied = 0;
+    while (copied < len && offset + copied < total_) {
+        const char* p = nullptr;
+        const size_t avail = view(offset + static_cast<uint32_t>(copied), p);
+        if (avail == 0) break;
+        const size_t take = std::min<size_t>(avail, len - copied);
+        std::memcpy(dst + copied, p, take);
+        copied += take;
+    }
+    return copied;
+}
+
 uint32_t LayoutConfig::hash() const {
-    uint32_t h = 2166136261u;
-    h = fnv1aStep(h, maxWidthPx);
-    h = fnv1aStep(h, maxLines);
-    h = fnv1aStep(h, lineStepPx);
-    h = fnv1aStep(h, fontPixelSize);
-    h = fnv1aStep(h, (kinsokuEnabled ? 1u : 0u) | (keepAsciiWords ? 2u : 0u));
-    return h ^ fontIdentity;
+    hal::Fnv1a32 h;
+    fnv1aStepU16(h, maxWidthPx);
+    fnv1aStepU16(h, maxLines);
+    fnv1aStepU16(h, lineStepPx);
+    fnv1aStepU16(h, fontPixelSize);
+    fnv1aStepU16(h, (kinsokuEnabled ? 1u : 0u) | (keepAsciiWords ? 2u : 0u));
+    return h.value() ^ fontIdentity;
 }
 
 bool TextPaginator::isForbiddenLineStart(uint32_t cp) {
@@ -113,29 +107,27 @@ bool TextPaginator::isForbiddenLineEnd(uint32_t cp) {
 }
 
 bool TextPaginator::isAsciiWordChar(uint32_t cp) {
-    return (cp >= 'A' && cp <= 'Z') ||
-           (cp >= 'a' && cp <= 'z') ||
-           (cp >= '0' && cp <= '9') ||
-           cp == '_' || cp == '-';
+    return gfx::isAsciiWordChar(cp);
 }
 
 TextPaginator::TextPaginator(const gfx::FontRenderer& font, LayoutConfig cfg)
     : font_(font), cfg_(cfg) {}
 
 PageLayout TextPaginator::layoutPage(const hal::IReadStream& stream, uint32_t startOffset) const {
-    PageLayout page{};
-    const uint32_t total = stream.size();
     StreamWindow win(stream);
+    return layoutPage(win, startOffset);
+}
+
+PageLayout TextPaginator::layoutPage(StreamWindow& win, uint32_t startOffset) const {
+    PageLayout page{};
+    const uint32_t total = win.totalSize();
 
     uint32_t pos = startOffset;
     // Skip UTF-8 BOM at offset 0
     if (pos == 0 && total >= 3) {
         const char* p = nullptr;
         const size_t avail = win.view(0, p);
-        if (avail >= 3 &&
-            static_cast<uint8_t>(p[0]) == 0xEFu &&
-            static_cast<uint8_t>(p[1]) == 0xBBu &&
-            static_cast<uint8_t>(p[2]) == 0xBFu) {
+        if (gfx::hasUtf8Bom(reinterpret_cast<const uint8_t*>(p), avail)) {
             pos = 3;
         }
     }
@@ -148,6 +140,7 @@ PageLayout TextPaginator::layoutPage(const hal::IReadStream& stream, uint32_t st
     }
 
     const uint8_t maxLines = std::min<uint8_t>(cfg_.maxLines, PageLayout::kMaxLinesCap);
+    const uint8_t effPx = font_.pixelSize();
     Token tokens[kMaxLineTokens];
 
     while (page.lineCount < maxLines && pos < total) {
@@ -190,8 +183,7 @@ PageLayout TextPaginator::layoutPage(const hal::IReadStream& stream, uint32_t st
             const gfx::Utf8Result r = gfx::decodeUtf8(p, avail);
             if (r.bytesConsumed == 0) break;
 
-            const uint8_t cw = font_.measureCodepoint(r.codepoint);
-            const uint8_t w8 = cw;
+            const uint8_t w8 = font_.measureCodepoint(r.codepoint, effPx);
 
             if (tokCount > 0 && static_cast<uint16_t>(lineWidth + w8) > cfg_.maxWidthPx) {
                 // Soft wrap! Apply ASCII word preservation and Chinese kinsoku rules.

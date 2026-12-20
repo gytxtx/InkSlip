@@ -141,6 +141,7 @@ private:
     }
     bool hasLastBook() const;
     uint16_t defaultHomeFocus() const;
+    int32_t currentChapterIndex() const;
     const char* currentChapterTitle() const;
 
     RenderResult handleModeSelect(input::InputEvent ev);
@@ -171,6 +172,7 @@ private:
     uint8_t libraryActionCount(const hal::BookEntry& entry) const;
     void renderTocFull();
     void renderJump();
+    void renderJumpRowAt(uint16_t visibleRow, uint16_t itemIndex, bool selected);
     void renderJumpScrubber(bool partialOnly = false);
     uint16_t jumpCount() const;
     uint32_t jumpTarget(uint16_t item) const;
@@ -194,7 +196,7 @@ private:
     void renderSettingsFull();
     void renderSettingsRowAt(uint16_t visibleRow, uint16_t itemIndex, bool selected);
     void renderDeviceInfoOverlay();
-    void renderZone();
+    void renderZone(bool partialOnly = false);
     uint16_t activeSettingsCount() const;
     uint16_t settingIdAt(uint16_t idx) const;
     void formatSettingValue(uint16_t itemIndex, char* out, size_t outCap) const;

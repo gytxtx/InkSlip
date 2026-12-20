@@ -32,13 +32,6 @@ uint8_t tabAdvancePx(uint8_t effPx) {
     return (wide > 255u) ? 255u : static_cast<uint8_t>(wide);
 }
 
-bool isAsciiWordCp(uint32_t cp) {
-    return (cp >= 'A' && cp <= 'Z') ||
-           (cp >= 'a' && cp <= 'z') ||
-           (cp >= '0' && cp <= '9') ||
-           cp == '_' || cp == '-';
-}
-
 bool isLeadingIndentCp(uint32_t cp) {
     return cp == ' ' || cp == '\t' || cp == 0x3000u;
 }
@@ -47,7 +40,7 @@ bool isStretchableGap(uint32_t prevCp, uint32_t curCp, bool hasNonAscii) {
     if (!hasNonAscii) {
         return prevCp == ' ';
     }
-    return !(isAsciiWordCp(prevCp) && isAsciiWordCp(curCp));
+    return !(isAsciiWordChar(prevCp) && isAsciiWordChar(curCp));
 }
 
 }  // namespace
@@ -95,6 +88,19 @@ uint8_t FontRenderer::measureCodepoint(uint32_t cp) const {
     return measureCodepoint(cp, pixelSize());
 }
 
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+bool FontRenderer::measureViaLoadGlyph(const IFontSource* src, uint32_t cp, uint8_t& outAdv) {
+    uint8_t scratch[kScratchSize];
+    GlyphMetrics gm{};
+    if (src->loadGlyph(cp, gm, scratch, kScratchSize)) {
+        outAdv = gm.advanceX;
+        return true;
+    }
+    return false;
+}
+
 uint8_t FontRenderer::measureCodepoint(uint32_t cp, uint8_t eff) const {
     if (isZeroWidthCodepoint(cp)) {
         return 0u;
@@ -103,18 +109,13 @@ uint8_t FontRenderer::measureCodepoint(uint32_t cp, uint8_t eff) const {
         return tabAdvancePx(eff);
     }
 
-    // Fast path: ask sources in priority order for advanceX without copying bitmaps.
-    uint8_t scratch[kScratchSize];
+    // Fast path: ask sources in priority order for advanceX without reserving scratch stack space.
     for (uint8_t i = 0; i < kMaxSources; ++i) {
         const IFontSource* src = sources_[i];
         if (!src) continue;
         uint8_t adv = 0;
-        if (src->measureAdvance(cp, adv)) {
+        if (src->measureAdvance(cp, adv) || measureViaLoadGlyph(src, cp, adv)) {
             return scaleDim(adv, src->pixelSize(), eff);
-        }
-        GlyphMetrics gm{};
-        if (src->loadGlyph(cp, gm, scratch, kScratchSize)) {
-            return scaleDim(gm.advanceX, src->pixelSize(), eff);
         }
     }
     // Missing glyph box width: full-width for CJK/non-ASCII, half-width for ASCII
@@ -232,7 +233,7 @@ uint16_t FontRenderer::drawTextJustified(Canvas& canvas, int16_t x, int16_t y,
                 if (prevCp == ' ') {
                     ++asciiSpaceGaps;
                 }
-                if (!(isAsciiWordCp(prevCp) && isAsciiWordCp(r.codepoint))) {
+                if (!(isAsciiWordChar(prevCp) && isAsciiWordChar(r.codepoint))) {
                     ++cjkGaps;
                 }
             }
@@ -319,6 +320,9 @@ uint16_t FontRenderer::drawTextEllipsis(Canvas& canvas, int16_t x, int16_t y,
             continue;
         }
         pos += r.bytesConsumed;
+        if (totalW > maxWidth) {
+            break;
+        }
     }
     if (totalW <= maxWidth) {
         return drawText(canvas, x, y, utf8, len, black);
@@ -337,6 +341,31 @@ uint16_t FontRenderer::drawTextEllipsis(Canvas& canvas, int16_t x, int16_t y,
     }
     cx = static_cast<int16_t>(cx + drawText(canvas, cx, y, "...", 3, black));
     return static_cast<uint16_t>(cx - x);
+}
+
+uint16_t FontRenderer::drawTextCentered(Canvas& canvas, int16_t boxX, int16_t y, uint16_t boxW,
+                                        const char* utf8, bool black) const {
+    if (!utf8 || boxW == 0) return 0;
+    const size_t len = std::strlen(utf8);
+    const uint8_t eff = pixelSize();
+    uint16_t w = 0;
+    size_t pos = 0;
+    bool overflow = false;
+    while (pos < len) {
+        const Utf8Result r = decodeUtf8(utf8 + pos, len - pos);
+        if (r.bytesConsumed == 0) break;
+        w = static_cast<uint16_t>(w + measureCodepoint(r.codepoint, eff));
+        pos += r.bytesConsumed;
+        if (w > boxW) {
+            overflow = true;
+            break;
+        }
+    }
+    if (overflow) {
+        return drawTextEllipsis(canvas, boxX, y, boxW, utf8, black);
+    }
+    const int16_t tx = static_cast<int16_t>(boxX + static_cast<int16_t>((boxW - w) / 2u));
+    return drawText(canvas, tx, y, utf8, len, black);
 }
 
 }  // namespace gfx

@@ -1,6 +1,7 @@
 #include "stream_rfnt_font.h"
 
 #include <cstring>
+#include "progmem.h"
 
 namespace gfx {
 
@@ -8,7 +9,7 @@ namespace {
 
 // Sorted ascending: 26 most frequent CJK punctuation/quote codepoints whose advanceX may be
 // either full-width or proportional depending on the source typeface (e.g. quotes in YaHei/WenKai).
-constexpr uint16_t kCommonPunctCps[StreamRfntFont::kPunctCacheCount] = {
+static const uint16_t kCommonPunctCps[StreamRfntFont::kPunctCacheCount] INKSLIP_PROGMEM = {
     0x2014u,  // —
     0x2018u,  // ‘
     0x2019u,  // ’
@@ -43,7 +44,7 @@ int findCommonPunctSlot(uint32_t cp) {
     int hi = StreamRfntFont::kPunctCacheCount;
     while (lo < hi) {
         const int mid = lo + ((hi - lo) >> 1);
-        const uint32_t v = kCommonPunctCps[mid];
+        const uint32_t v = INKSLIP_PGM_READ_U16(&kCommonPunctCps[mid]);
         if (v < cp) {
             lo = mid + 1;
         } else if (v > cp) {
@@ -57,6 +58,17 @@ int findCommonPunctSlot(uint32_t cp) {
 
 }  // namespace
 
+uint16_t StreamRfntFont::nextTick() const {
+    if (useTick_ == 0xFFFFu) {
+        // Halve ages on wrap so relative LRU ordering stays intact in 16 bits.
+        for (uint16_t i = 0; i < kCacheSlots; ++i) {
+            cache_[i].lastUsed = static_cast<uint16_t>(cache_[i].lastUsed >> 1);
+        }
+        useTick_ = 0x7FFFu;
+    }
+    return ++useTick_;
+}
+
 bool StreamRfntFont::open(const hal::IReadStream* stream) {
     close();
     if (!stream || stream->size() < sizeof(RfntHeader)) {
@@ -69,8 +81,11 @@ bool StreamRfntFont::open(const hal::IReadStream* stream) {
     if (std::memcmp(h.magic, "RFNT", 4) != 0 || h.version != 1) {
         return false;
     }
-    const uint32_t tableBytes = h.glyphCount * static_cast<uint32_t>(sizeof(RfntGlyphEntry));
-    if (sizeof(RfntHeader) + tableBytes > stream->size()) {
+    const uint32_t streamSize = stream->size();
+    const uint32_t maxEntries =
+        (streamSize - static_cast<uint32_t>(sizeof(RfntHeader))) /
+        static_cast<uint32_t>(sizeof(RfntGlyphEntry));
+    if (h.glyphCount > maxEntries) {
         return false;
     }
     header_ = h;
@@ -81,6 +96,7 @@ bool StreamRfntFont::open(const hal::IReadStream* stream) {
     std::memset(asciiAdv_, 0, sizeof(asciiAdv_));
     RfntGlyphEntry batch[16]{};
     uint32_t idx = 0;
+    uint32_t searchLo = 0;
     while (idx < header_.glyphCount) {
         const uint32_t take = ((header_.glyphCount - idx) < 16u) ? (header_.glyphCount - idx) : 16u;
         const uint32_t off = static_cast<uint32_t>(sizeof(RfntHeader)) +
@@ -93,6 +109,7 @@ bool StreamRfntFont::open(const hal::IReadStream* stream) {
         for (uint32_t i = 0; i < take; ++i) {
             const uint32_t cp = batch[i].codepoint;
             if (cp > 0x7Eu) {
+                searchLo = idx + i;
                 pastAscii = true;
                 break;
             }
@@ -102,48 +119,37 @@ bool StreamRfntFont::open(const hal::IReadStream* stream) {
         }
         if (pastAscii) break;
         idx += take;
+        searchLo = idx;
     }
-    // Pre-cache exact advanceX for common CJK punctuation (including quotes/ellipsis that
-    // may be half-width or proportional in modern typefaces) so pagination stays seek-free
-    // and width-accurate.
+
+    // Pre-cache exact advanceX for common CJK punctuation using monotonically advancing lower bound.
     std::memset(punctAdv_, 0, sizeof(punctAdv_));
+    uint32_t cjkProbeLo = searchLo;
     for (uint8_t i = 0; i < kPunctCacheCount; ++i) {
+        const uint16_t target = INKSLIP_PGM_READ_U16(&kCommonPunctCps[i]);
+        uint32_t foundIdx = searchLo;
         RfntGlyphEntry e{};
-        if (findEntry(kCommonPunctCps[i], e)) {
-            punctAdv_[i] = e.advanceX;
+        if (lowerBound(target, foundIdx, e, searchLo)) {
+            if (e.codepoint == target) {
+                punctAdv_[i] = e.advanceX;
+            }
+            searchLo = foundIdx;
+            if (target < 0x4E00u) {
+                cjkProbeLo = foundIdx;
+            }
+        } else {
+            break;
         }
     }
 
     // Probe whether this font covers CJK Unified Ideographs (U+4E00..U+9FFF) and record their
     // actual em-width via lower-bound search (so ASCII-only .rfnt files do not report false CJK hits).
     cjkIdeographAdv_ = 0;
-    if (header_.glyphCount > 0u) {
-        uint32_t lo = 0;
-        uint32_t hi = header_.glyphCount;
-        while (lo < hi) {
-            const uint32_t mid = lo + ((hi - lo) >> 1);
-            const uint32_t off = static_cast<uint32_t>(sizeof(RfntHeader)) +
-                                 mid * static_cast<uint32_t>(sizeof(RfntGlyphEntry));
-            RfntGlyphEntry e{};
-            if (stream_->readAt(off, reinterpret_cast<uint8_t*>(&e), sizeof(e)) != sizeof(e)) {
-                lo = header_.glyphCount;
-                break;
-            }
-            if (e.codepoint < 0x4E00u) {
-                lo = mid + 1u;
-            } else {
-                hi = mid;
-            }
-        }
-        if (lo < header_.glyphCount) {
-            const uint32_t off = static_cast<uint32_t>(sizeof(RfntHeader)) +
-                                 lo * static_cast<uint32_t>(sizeof(RfntGlyphEntry));
-            RfntGlyphEntry e{};
-            if (stream_->readAt(off, reinterpret_cast<uint8_t*>(&e), sizeof(e)) == sizeof(e) &&
-                e.codepoint >= 0x4E00u && e.codepoint <= 0x9FFFu) {
-                cjkIdeographAdv_ = (e.advanceX > 0u) ? e.advanceX : header_.pixelSize;
-            }
-        }
+    uint32_t cjkIdx = cjkProbeLo;
+    RfntGlyphEntry cjkEntry{};
+    if (lowerBound(0x4E00u, cjkIdx, cjkEntry, cjkProbeLo) &&
+        cjkEntry.codepoint >= 0x4E00u && cjkEntry.codepoint <= 0x9FFFu) {
+        cjkIdeographAdv_ = (cjkEntry.advanceX > 0u) ? cjkEntry.advanceX : header_.pixelSize;
     }
     return true;
 }
@@ -162,30 +168,50 @@ void StreamRfntFont::close() {
     cacheMisses_ = 0;
 }
 
-bool StreamRfntFont::findEntry(uint32_t codepoint, RfntGlyphEntry& out) const {
-    if (!stream_ || header_.glyphCount == 0) {
+bool StreamRfntFont::lowerBound(uint32_t codepoint, uint32_t& loOut,
+                                RfntGlyphEntry& entryOut, uint32_t loStart) const {
+    if (!stream_ || loStart >= header_.glyphCount) {
+        loOut = header_.glyphCount;
         return false;
     }
-    uint32_t lo = 0;
+    uint32_t lo = loStart;
     uint32_t hi = header_.glyphCount;
+    bool haveHiEntry = false;
+    RfntGlyphEntry hiEntry{};
     while (lo < hi) {
         const uint32_t mid = lo + ((hi - lo) >> 1);
         const uint32_t off = static_cast<uint32_t>(sizeof(RfntHeader)) +
                              mid * static_cast<uint32_t>(sizeof(RfntGlyphEntry));
         RfntGlyphEntry e{};
         if (stream_->readAt(off, reinterpret_cast<uint8_t*>(&e), sizeof(e)) != sizeof(e)) {
+            loOut = header_.glyphCount;
             return false;
         }
         if (e.codepoint < codepoint) {
-            lo = mid + 1;
-        } else if (e.codepoint > codepoint) {
-            hi = mid;
+            lo = mid + 1u;
         } else {
-            out = e;
-            return true;
+            hi = mid;
+            hiEntry = e;
+            haveHiEntry = true;
         }
     }
-    return false;
+    loOut = lo;
+    if (lo >= header_.glyphCount) {
+        return false;
+    }
+    if (haveHiEntry) {
+        entryOut = hiEntry;
+        return true;
+    }
+    const uint32_t off = static_cast<uint32_t>(sizeof(RfntHeader)) +
+                         lo * static_cast<uint32_t>(sizeof(RfntGlyphEntry));
+    return stream_->readAt(off, reinterpret_cast<uint8_t*>(&entryOut), sizeof(entryOut)) ==
+           sizeof(entryOut);
+}
+
+bool StreamRfntFont::findEntry(uint32_t codepoint, RfntGlyphEntry& out) const {
+    uint32_t idx = 0;
+    return lowerBound(codepoint, idx, out, 0) && out.codepoint == codepoint;
 }
 
 bool StreamRfntFont::measureAdvance(uint32_t codepoint, uint8_t& outAdvance) const {
@@ -235,10 +261,10 @@ bool StreamRfntFont::loadGlyph(uint32_t codepoint, GlyphMetrics& out,
 
     // 1) Check fixed-capacity LRU cache
     uint16_t victim = 0;
-    uint32_t oldestTick = 0xFFFFFFFFu;
+    uint16_t oldestTick = 0xFFFFu;
     for (uint16_t i = 0; i < kCacheSlots; ++i) {
         if (cache_[i].valid && cache_[i].codepoint == codepoint) {
-            cache_[i].lastUsed = ++useTick_;
+            cache_[i].lastUsed = nextTick();
             ++cacheHits_;
             out.width = cache_[i].width;
             out.height = cache_[i].height;
@@ -265,7 +291,8 @@ bool StreamRfntFont::loadGlyph(uint32_t codepoint, GlyphMetrics& out,
 
     const size_t rowBytes = (static_cast<size_t>(e.width) + 7u) / 8u;
     const size_t bmpBytes = rowBytes * static_cast<size_t>(e.height);
-    if (e.bitmapOffset + bmpBytes > stream_->size()) {
+    const uint32_t streamSize = stream_->size();
+    if (bmpBytes > streamSize || e.bitmapOffset > streamSize - bmpBytes) {
         return false;
     }
 
@@ -276,7 +303,7 @@ bool StreamRfntFont::loadGlyph(uint32_t codepoint, GlyphMetrics& out,
             return false;
         }
         slot.codepoint = codepoint;
-        slot.lastUsed = ++useTick_;
+        slot.lastUsed = nextTick();
         slot.width = e.width;
         slot.height = e.height;
         slot.advanceX = e.advanceX;

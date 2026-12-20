@@ -60,13 +60,15 @@ bool PageIndex::open(uint32_t fileSize, uint32_t layoutHash, hal::IIndexStore* s
 uint16_t PageIndex::stepIndex(const hal::IReadStream& stream, const TextPaginator& paginator,
                               uint16_t maxPages, bool deferHeaderFlush) {
     // Only advance the live cursor after the corresponding offsets are durable.
+    constexpr uint16_t kBatchSize = 32;
     uint16_t added = 0;
+    StreamWindow win(stream);
     while (!isComplete() && added < maxPages) {
-        uint32_t batch[64];
+        uint32_t batch[kBatchSize];
         uint16_t n = 0;
         auto next = header_;
-        while (n < 64 && added + n < maxPages && next.nextOffset < next.fileSize) {
-            const auto page = paginator.layoutPage(stream, next.nextOffset);
+        while (n < kBatchSize && added + n < maxPages && next.nextOffset < next.fileSize) {
+            const auto page = paginator.layoutPage(win, next.nextOffset);
             if (page.readError || page.nextOffset <= next.nextOffset || page.startOffset == next.fileSize) break;
             batch[n++] = page.startOffset;
             next.nextOffset = page.nextOffset;
@@ -83,7 +85,7 @@ uint16_t PageIndex::stepIndex(const hal::IReadStream& stream, const TextPaginato
         if (next.nextOffset == next.fileSize) next.flags |= kFlagComplete;
         header_ = next;
         added += n;
-        if (n < 64) break;
+        if (n < kBatchSize) break;
         if (yieldHook_) yieldHook_();
     }
     if (!deferHeaderFlush && added) flushHeader();

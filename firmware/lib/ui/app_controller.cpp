@@ -150,22 +150,28 @@ uint16_t AppController::defaultHomeFocus() const {
     return hasLastBook() ? kModeLastReadIdx : 0u;
 }
 
-const char* AppController::currentChapterTitle() const {
+int32_t AppController::currentChapterIndex() const {
     if (!chapters_ || chapters_->count() == 0 || !readerEngine_ || !readerEngine_->isOpen()) {
-        return nullptr;
+        return -1;
     }
     const uint32_t curOff = readerEngine_->currentByteOffset();
-    const char* best = nullptr;
+    int32_t best = -1;
     const uint16_t n = chapters_->count();
     for (uint16_t i = 0; i < n; ++i) {
-        const auto& e = chapters_->entry(i);
-        if (e.byteOffset <= curOff) {
-            best = e.title;
+        if (chapters_->entry(i).byteOffset <= curOff) {
+            best = static_cast<int32_t>(i);
         } else {
             break;
         }
     }
-    return (best && best[0] != '\0') ? best : nullptr;
+    return best;
+}
+
+const char* AppController::currentChapterTitle() const {
+    const int32_t idx = currentChapterIndex();
+    if (idx < 0) return nullptr;
+    const char* title = chapters_->entry(static_cast<uint16_t>(idx)).title;
+    return (title && title[0] != '\0') ? title : nullptr;
 }
 
 void AppController::bindConfig(services::ReaderConfig* config) {
@@ -287,26 +293,16 @@ RenderResult AppController::forceFullRedraw() {
 }
 
 uint32_t AppController::hashHeaderTelemetry(PageId page) const {
-    uint32_t h = 2166136261u;
-    auto mix = [&](const char* s) {
-        if (!s) s = "";
-        while (*s) {
-            h ^= static_cast<uint8_t>(*s++);
-            h *= 16777619u;
-        }
-        h ^= 0xFFu;
-        h *= 16777619u;
-    };
-    h ^= telemetry_.batteryPct;
-    h *= 16777619u;
+    hal::Fnv1a32 h;
+    h.updateByte(telemetry_.batteryPct);
     if (page == PageId::kClock) {
-        mix(telemetry_.dateText);
-        mix(telemetry_.lunarText);
-        mix(telemetry_.clockSource);
+        h.updateStr(telemetry_.dateText, 0xFFu);
+        h.updateStr(telemetry_.lunarText, 0xFFu);
+        h.updateStr(telemetry_.clockSource, 0xFFu);
     } else {
-        mix(telemetry_.timeText);
+        h.updateStr(telemetry_.timeText, 0xFFu);
     }
-    return h;
+    return h.value();
 }
 
 uint32_t AppController::hashClockTimeTelemetry() const {
@@ -315,50 +311,30 @@ uint32_t AppController::hashClockTimeTelemetry() const {
 }
 
 uint32_t AppController::hashIndoorTelemetry() const {
-    uint32_t h = 2166136261u;
-    auto mix = [&](const char* s) {
-        if (!s) s = "";
-        while (*s) {
-            h ^= static_cast<uint8_t>(*s++);
-            h *= 16777619u;
-        }
-        h ^= 0xFEu;
-        h *= 16777619u;
-    };
-    mix(telemetry_.indoorTemp);
-    mix(telemetry_.indoorHumi);
-    mix(telemetry_.indoorRange);
-    return h;
+    hal::Fnv1a32 h;
+    h.updateStr(telemetry_.indoorTemp, 0xFEu);
+    h.updateStr(telemetry_.indoorHumi, 0xFEu);
+    h.updateStr(telemetry_.indoorRange, 0xFEu);
+    return h.value();
 }
 
 uint32_t AppController::hashOutdoorTelemetry() const {
-    uint32_t h = 2166136261u;
-    auto mix = [&](const char* s) {
-        if (!s) s = "";
-        while (*s) {
-            h ^= static_cast<uint8_t>(*s++);
-            h *= 16777619u;
-        }
-        h ^= 0xFDu;
-        h *= 16777619u;
-    };
-    h ^= telemetry_.outdoorCondCode;
-    h *= 16777619u;
-    mix(telemetry_.outdoorWeather);
-    mix(telemetry_.outdoorDetail);
-    mix(telemetry_.outdoorTemp);
-    mix(telemetry_.outdoorCond);
-    mix(telemetry_.outdoorCity);
-    mix(telemetry_.outdoorExtra);
+    hal::Fnv1a32 h;
+    h.updateByte(telemetry_.outdoorCondCode);
+    h.updateStr(telemetry_.outdoorWeather, 0xFDu);
+    h.updateStr(telemetry_.outdoorDetail, 0xFDu);
+    h.updateStr(telemetry_.outdoorTemp, 0xFDu);
+    h.updateStr(telemetry_.outdoorCond, 0xFDu);
+    h.updateStr(telemetry_.outdoorCity, 0xFDu);
+    h.updateStr(telemetry_.outdoorExtra, 0xFDu);
     for (int i = 0; i < 3; ++i) {
-        mix(telemetry_.forecastLines[i]);
-        mix(telemetry_.forecastDays[i].label);
-        mix(telemetry_.forecastDays[i].cond);
-        mix(telemetry_.forecastDays[i].tempRange);
-        h ^= telemetry_.forecastDays[i].condCode;
-        h *= 16777619u;
+        h.updateStr(telemetry_.forecastLines[i], 0xFDu);
+        h.updateStr(telemetry_.forecastDays[i].label, 0xFDu);
+        h.updateStr(telemetry_.forecastDays[i].cond, 0xFDu);
+        h.updateStr(telemetry_.forecastDays[i].tempRange, 0xFDu);
+        h.updateByte(telemetry_.forecastDays[i].condCode);
     }
-    return h;
+    return h.value();
 }
 
 void AppController::snapshotTelemetryHashes(PageId page) {
@@ -522,18 +498,16 @@ uint32_t AppController::readerTotalPages() const {
 }
 
 RenderResult AppController::turnPages(int16_t delta) {
-    const auto& cur = router_.current();
-    const RenderResult unchangedRes{hal::RefreshMode::kNone, {}, cur.page, cur.focusIndex};
-    if (cur.page != PageId::kReader || !delta) return unchangedRes;
+    if (router_.current().page != PageId::kReader || !delta) return unchanged();
     const auto before = readerPage();
     if (readerEngine_ && readerEngine_->isOpen()) {
-        if (!readerEngine_->turnPages(delta)) return unchangedRes;
+        if (!readerEngine_->turnPages(delta)) return unchanged();
     } else {
         int32_t target = readerPage_ + delta;
         readerPage_ = target < 1 ? 1 : (target > readerTotalPages_ ? readerTotalPages_ : target);
     }
     const auto after = readerPage();
-    if (before == after) return unchangedRes;
+    if (before == after) return unchanged();
     recordReaderProgress(false, after > before ? after - before : before - after);
     renderReaderFull();
     return commit(display_sched::RefreshHint::kPageTurn);
@@ -579,6 +553,7 @@ RenderResult AppController::handleEvent(input::InputEvent ev) {
 
     // Global rule: Right button held >= 2s triggers configured shortcut.
     if (ev == input::InputEvent::kRightHold2s) {
+        flushPendingLayoutIfNeeded();
         settingsOverlay_ = SettingsOverlay::kNone;
         if (config_->rightHold2sAction == 1) {  // WebSync
             quickSleepNotice_ = false;
@@ -788,9 +763,9 @@ RenderResult AppController::handleReaderMenu(input::InputEvent ev) {
             router_.pop();
             if (library_ && library_->supportsFileManager()) {
                 library_->browseRoot();
-                router_.push(PageId::kLibrary, 0);
+                router_.pushOrReplace(PageId::kLibrary, 0);
             } else {
-                router_.push(PageId::kLibrary, activeBookIndex_);
+                router_.pushOrReplace(PageId::kLibrary, activeBookIndex_);
             }
             renderCurrentPageFull();
             return commit(display_sched::RefreshHint::kForceFullClean);
@@ -914,8 +889,8 @@ void AppController::renderReaderFull() {
     canvas_.clear(true);
     const bool autoTurnOn = (autoTurnSeconds_ > 0);
     if (readerEngine_ && readerEngine_->isOpen()) {
-        const reader::LayoutConfig lc = buildLayoutConfig(*config_);
-        const int16_t marginX = static_cast<int16_t>((canvas_.width() - lc.maxWidthPx) / 2);
+        const uint16_t maxWidthPx = readerEngine_->layoutConfig().maxWidthPx;
+        const int16_t marginX = static_cast<int16_t>((canvas_.width() - maxWidthPx) / 2);
         readerEngine_->renderBody(canvas_, marginX, 4);
         if (!config_->hideStatusBar()) {
             char statusLeft[56];
@@ -1336,16 +1311,9 @@ void AppController::renderTransferFull() {
         if (valW > 140) valW = 140;
         const int16_t valX = static_cast<int16_t>(kTagX + kTagW);
         canvas_.drawRect(valX, y, valW, kBoxH, true);
-        const uint16_t innerMaxW = static_cast<uint16_t>(valW - 8);
         const int16_t textY = static_cast<int16_t>(y + (kBoxH - uiFont_.pixelSize()) / 2);
-        if (pinW <= innerMaxW) {
-            uiFont_.drawText(canvas_,
-                             static_cast<int16_t>(valX + (valW - static_cast<int16_t>(pinW)) / 2),
-                             textY, pinDisplay, true);
-        } else {
-            uiFont_.drawTextEllipsis(canvas_, static_cast<int16_t>(valX + 4),
-                                     textY, innerMaxW, pinDisplay, true);
-        }
+        uiFont_.drawTextCentered(canvas_, static_cast<int16_t>(valX + 4), textY,
+                                 static_cast<uint16_t>(valW - 8), pinDisplay, true);
     };
 
     char urlLine[40];

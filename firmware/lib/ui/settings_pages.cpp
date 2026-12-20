@@ -163,7 +163,7 @@ RenderResult AppController::handleSettings(input::InputEvent ev) {
         if (ev == input::InputEvent::kMidShort || ev == input::InputEvent::kRightShort) {
             zoneDraft_ += ev == input::InputEvent::kMidShort ? 60 : 15;
             if (zoneDraft_ > telemetry::kMaxOffset) zoneDraft_ = telemetry::kMinOffset;
-            renderZone();
+            renderZone(true);
             return commit(display_sched::RefreshHint::kRegionPartial);
         }
         if (ev == input::InputEvent::kRightLong || ev == input::InputEvent::kMidLong) {
@@ -243,13 +243,8 @@ RenderResult AppController::handleSettings(input::InputEvent ev) {
 
     const uint16_t count = activeSettingsCount();
     if ((ev == input::InputEvent::kMidShort || ev == input::InputEvent::kRightShort) && count > 0) {
-        const uint16_t prev = cur.focusIndex % count;
-        cur.focusIndex = (ev == input::InputEvent::kRightShort)
-                             ? static_cast<uint16_t>((prev + 1u) % count)
-                             : static_cast<uint16_t>((prev + count - 1u) % count);
-        const uint16_t prevPage = prev / kListPageRows;
-        const uint16_t nextPage = cur.focusIndex / kListPageRows;
-        if (prevPage != nextPage) {
+        uint16_t prev = 0;
+        if (stepPagedFocus(cur.focusIndex, count, kListPageRows, ev == input::InputEvent::kRightShort, prev)) {
             renderSettingsFull();
             return commit(display_sched::RefreshHint::kRegionPartial);
         }
@@ -289,13 +284,8 @@ RenderResult AppController::handleReaderLayout(input::InputEvent ev) {
     auto& cur = router_.current();
     const uint16_t pageRows = canvas_.isPortrait() ? kListPageRowsPortrait : kListPageRows;
     if (ev == input::InputEvent::kMidShort || ev == input::InputEvent::kRightShort) {
-        const uint16_t prev = cur.focusIndex;
-        cur.focusIndex = (ev == input::InputEvent::kRightShort)
-                             ? static_cast<uint16_t>((cur.focusIndex + 1u) % kReaderLayoutCount)
-                             : static_cast<uint16_t>((cur.focusIndex + kReaderLayoutCount - 1u) % kReaderLayoutCount);
-        const uint16_t prevPage = prev / pageRows;
-        const uint16_t nextPage = cur.focusIndex / pageRows;
-        if (prevPage != nextPage) {
+        uint16_t prev = 0;
+        if (stepPagedFocus(cur.focusIndex, kReaderLayoutCount, pageRows, ev == input::InputEvent::kRightShort, prev)) {
             renderReaderLayoutFull();
             return commit(display_sched::RefreshHint::kRegionPartial);
         }
@@ -661,27 +651,27 @@ RenderResult AppController::activateSettingItem(uint16_t itemIndex) {
     return unchanged();
 }
 
-void AppController::renderZone() {
-    canvas_.clear(true);
+void AppController::renderZone(bool partialOnly) {
     char value[16];
     formatZone(value, sizeof(value), zoneDraft_);
-    drawHeaderBar(canvas_, uiFont_, text(StrId::kSetZone), "UTC");
+    if (!partialOnly) {
+        canvas_.clear(true);
+        drawHeaderBar(canvas_, uiFont_, text(StrId::kSetZone), "UTC");
+    } else {
+        canvas_.fillRect(0, 30, gfx::Canvas::kWidth, 36, false);
+    }
 
     const uint16_t numW = gfx::measureDisplayNumerals(value, gfx::DisplayNumeralSize::kMedium);
     const int16_t numX = static_cast<int16_t>((gfx::Canvas::kWidth - static_cast<int16_t>(numW)) / 2);
     gfx::drawDisplayNumerals(canvas_, numX, 34, value, gfx::DisplayNumeralSize::kMedium, true);
 
-    canvas_.drawDottedHLine(12, 72, static_cast<int16_t>(gfx::Canvas::kWidth - 24), 2, true);
-    const char* k1 = text(StrId::kZoneKeys);
-    const char* k2 = text(StrId::kZoneConfirm);
-    const uint16_t w1 = uiFont_.measureText(k1);
-    const uint16_t w2 = uiFont_.measureText(k2);
-    uiFont_.drawTextEllipsis(canvas_,
-                             (w1 + 16 < gfx::Canvas::kWidth) ? static_cast<int16_t>((gfx::Canvas::kWidth - w1) / 2) : 8,
-                             82, static_cast<uint16_t>(gfx::Canvas::kWidth - 16), k1, true);
-    uiFont_.drawTextEllipsis(canvas_,
-                             (w2 + 16 < gfx::Canvas::kWidth) ? static_cast<int16_t>((gfx::Canvas::kWidth - w2) / 2) : 8,
-                             102, static_cast<uint16_t>(gfx::Canvas::kWidth - 16), k2, true);
+    if (!partialOnly) {
+        canvas_.drawDottedHLine(12, 72, static_cast<int16_t>(gfx::Canvas::kWidth - 24), 2, true);
+        uiFont_.drawTextCentered(canvas_, 8, 82, static_cast<uint16_t>(gfx::Canvas::kWidth - 16),
+                                 text(StrId::kZoneKeys), true);
+        uiFont_.drawTextCentered(canvas_, 8, 102, static_cast<uint16_t>(gfx::Canvas::kWidth - 16),
+                                 text(StrId::kZoneConfirm), true);
+    }
 }
 
 void AppController::renderSettingsFull() {
@@ -791,11 +781,8 @@ void AppController::renderDeviceInfoOverlay() {
     drawTagPair(174, 76, 38, text(StrId::kDevTagEpd), epdVal, 72);
 
     canvas_.drawDottedHLine(8, 102, static_cast<int16_t>(gfx::Canvas::kWidth - 16), 2, true);
-    const char* hint = text(StrId::kDevInfoCloseHint);
-    const uint16_t hw = uiFont_.measureText(hint);
-    uiFont_.drawTextEllipsis(canvas_,
-                             (hw + 16 < gfx::Canvas::kWidth) ? static_cast<int16_t>((gfx::Canvas::kWidth - hw) / 2) : 8,
-                             109, static_cast<uint16_t>(gfx::Canvas::kWidth - 16), hint, true);
+    uiFont_.drawTextCentered(canvas_, 8, 109, static_cast<uint16_t>(gfx::Canvas::kWidth - 16),
+                             text(StrId::kDevInfoCloseHint), true);
 }
 
 }  // namespace ui

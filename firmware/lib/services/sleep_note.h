@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <cstring>
 #include "stream_if.h"
-#include "telemetry.h"
 
 namespace services {
 
@@ -29,6 +28,7 @@ struct SleepNote {
 
 class SleepNoteStore {
 public:
+#pragma pack(push, 1)
     struct Record {
         uint32_t magic;
         uint16_t version;
@@ -36,18 +36,20 @@ public:
         SleepNote note;
         uint32_t checksum;
     };
+#pragma pack(pop)
 
     static bool load(const hal::IIndexStore& store, SleepNote& out) {
         Record rec{};
-        const size_t got = store.readAt(0, reinterpret_cast<uint8_t*>(&rec), sizeof(rec));
-        if (got != sizeof(rec) || rec.magic != SleepNote::kMagic ||
-            rec.version != SleepNote::kVersion) {
-            out.clear();
-            return false;
-        }
-        const uint32_t expected = hal::checksum32(
-            reinterpret_cast<const uint8_t*>(&rec), sizeof(rec) - sizeof(rec.checksum));
-        if (rec.checksum != expected) {
+        auto decode = [&](size_t got) {
+            if (got != sizeof(rec) || rec.magic != SleepNote::kMagic ||
+                rec.version != SleepNote::kVersion) {
+                return false;
+            }
+            const uint32_t expected = hal::checksum32(
+                reinterpret_cast<const uint8_t*>(&rec), sizeof(rec) - sizeof(rec.checksum));
+            return rec.checksum == expected;
+        };
+        if (!hal::loadWithBackup(store, reinterpret_cast<uint8_t*>(&rec), sizeof(rec), decode)) {
             out.clear();
             return false;
         }

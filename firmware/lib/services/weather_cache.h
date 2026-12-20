@@ -78,6 +78,15 @@ public:
     static bool load(const hal::IIndexStore& store, WeatherSnapshot& out);
     static bool save(hal::IIndexStore& store, WeatherSnapshot snap);
 
+    static int roundTenths(int16_t tenths) {
+        return (tenths >= 0) ? ((tenths + 5) / 10) : ((tenths - 5) / 10);
+    }
+    // Parse a decimal temperature string (e.g. "-0.5", "+23.45", "18") into tenths of a degree
+    // within [-600, 700] without pulling libc strtof/strtod into Flash.
+    static bool parseTenths(const char* text, int16_t& outTenths);
+    // Format tenths of a degree with accurate sign for (-1.0, 0.0) (e.g. -5 -> "-0.5" + suffix).
+    static void formatTenths(int16_t tenths, char* out, size_t cap, const char* suffix = "");
+
     static void formatSummary(const WeatherSnapshot& snap, char* out, size_t cap,
                               bool stale = false, const char* condOverride = nullptr);
     static void formatDetail(const WeatherSnapshot& snap, char* out, size_t cap,

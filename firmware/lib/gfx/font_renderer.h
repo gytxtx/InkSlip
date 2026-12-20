@@ -33,6 +33,7 @@ public:
 
     // Measure one Unicode codepoint's advance width in pixels.
     uint8_t measureCodepoint(uint32_t cp) const;
+    uint8_t measureCodepoint(uint32_t cp, uint8_t effPixelSize) const;
 
     // Measure UTF-8 string width in pixels.
     uint16_t measureText(const char* utf8, size_t len) const;
@@ -53,8 +54,12 @@ public:
     uint16_t drawTextEllipsis(Canvas& canvas, int16_t x, int16_t y, uint16_t maxWidth,
                               const char* utf8, bool black = true) const;
 
+    // Draw UTF-8 string centered horizontally within [boxX, boxX + boxW), ellipsizing on overflow.
+    uint16_t drawTextCentered(Canvas& canvas, int16_t boxX, int16_t y, uint16_t boxW,
+                              const char* utf8, bool black = true) const;
+
 private:
-    uint8_t measureCodepoint(uint32_t cp, uint8_t eff) const;
+    static bool measureViaLoadGlyph(const IFontSource* src, uint32_t cp, uint8_t& outAdv);
     uint8_t drawCodepoint(Canvas& canvas, int16_t x, int16_t y,
                           uint32_t cp, uint8_t eff, bool black) const;
     bool lookupGlyph(uint32_t cp, GlyphMetrics& out, uint8_t* scratch, uint8_t& outSrcPx) const;

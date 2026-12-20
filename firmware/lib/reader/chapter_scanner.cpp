@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include "progmem.h"
+#include "utf8.h"
 
 namespace reader {
 
@@ -17,25 +19,96 @@ bool endsWith(const char* s, size_t len, const char* suffix) {
     return len >= slen && std::memcmp(s + len - slen, suffix, slen) == 0;
 }
 
-bool containsToken(const char* s, size_t len, const char* token) {
-    const size_t tlen = std::strlen(token);
+size_t pgmStrLen(const char* p) {
+    size_t n = 0;
+    while (INKSLIP_PGM_READ_U8(p + n) != 0) ++n;
+    return n;
+}
+
+bool matchMemP(const char* s, const char* pgmTok, size_t tlen) {
+    for (size_t i = 0; i < tlen; ++i) {
+        if (static_cast<uint8_t>(s[i]) != INKSLIP_PGM_READ_U8(pgmTok + i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool containsTokenP(const char* s, size_t len, const char* pgmTok, size_t tlen) {
     if (tlen == 0 || tlen > len) return false;
     for (size_t i = 0; i + tlen <= len; ++i) {
-        if (std::memcmp(s + i, token, tlen) == 0) {
+        if (matchMemP(s + i, pgmTok, tlen)) {
             return true;
         }
     }
     return false;
 }
 
-bool containsAny(const char* s, size_t len, const char* const* tokens, size_t tokenCount) {
-    for (size_t t = 0; t < tokenCount; ++t) {
-        if (containsToken(s, len, tokens[t])) {
-            return true;
-        }
+// Check if [s, s+len) contains any token from a double-NUL-terminated PROGMEM token list.
+// maxCount == 0 checks all entries.
+bool containsAnyP(const char* s, size_t len, const char* pgmList, size_t maxCount = 0) {
+    const char* p = pgmList;
+    size_t idx = 0;
+    while (INKSLIP_PGM_READ_U8(p) != 0) {
+        if (maxCount > 0 && idx >= maxCount) break;
+        const size_t tlen = pgmStrLen(p);
+        if (containsTokenP(s, len, p, tlen)) return true;
+        p += tlen + 1;
+        ++idx;
     }
     return false;
 }
+
+// Double-NUL-terminated PROGMEM heading token tables (zero DRAM footprint on ESP8266).
+static const char kUnitTokensP[] INKSLIP_PROGMEM =
+    "\xE7\xAB\xA0\0"  // 章
+    "\xE8\x8A\x82\0"  // 节
+    "\xE5\x9B\x9E\0"  // 回
+    "\xE5\x8D\xB7\0"  // 卷
+    "\xE7\xAF\x87\0"  // 篇
+    "\xE9\x83\xA8\0"  // 部
+    "\xE9\x9B\x86\0"  // 集 (index 6; inner bracket match uses first 6)
+    "\0";
+
+static const char kSpecialPrefixesP[] INKSLIP_PROGMEM =
+    "\xE5\xBA\x8F\xE7\xAB\xA0\0"  // 序章
+    "\xE5\xBA\x8F\xE8\xA8\x80\0"  // 序言
+    "\xE5\x89\x8D\xE8\xA8\x80\0"  // 前言
+    "\xE5\xBC\x95\xE5\xAD\x90\0"  // 引子
+    "\xE6\xA5\x94\xE5\xAD\x90\0"  // 楔子
+    "\xE7\x95\xAA\xE5\xA4\x96\0"  // 番外
+    "\xE5\x90\x8E\xE8\xAE\xB0\0"  // 后记
+    "\xE5\xB0\xBE\xE5\xA3\xB0\0"  // 尾声
+    "\xE8\xA1\xA5\xE8\xAE\xB0\0"  // 补记
+    "\xE7\xBB\x88\xE7\xAB\xA0\0"  // 终章
+    "\xE9\x99\x84\xE5\xBD\x95\0"  // 附录
+    "\0";
+
+static const char kExactPartsP[] INKSLIP_PROGMEM =
+    "\xE4\xB8\x8A\xE9\x83\xA8\0"  // 上部
+    "\xE4\xB8\xAD\xE9\x83\xA8\0"  // 中部
+    "\xE4\xB8\x8B\xE9\x83\xA8\0"  // 下部
+    "\xE4\xB8\x8A\xE7\xAF\x87\0"  // 上篇
+    "\xE4\xB8\xAD\xE7\xAF\x87\0"  // 中篇
+    "\xE4\xB8\x8B\xE7\xAF\x87\0"  // 下篇
+    "\xE4\xB8\x8A\xE5\x8D\xB7\0"  // 上卷
+    "\xE4\xB8\xAD\xE5\x8D\xB7\0"  // 中卷
+    "\xE4\xB8\x8B\xE5\x8D\xB7\0"  // 下卷
+    "\0";
+
+static const char kDialogueRejectsP[] INKSLIP_PROGMEM =
+    "\xE2\x80\xA6\0"  // …
+    "\xE3\x80\x82\0"  // 。
+    "\xEF\xBC\x9F\0"  // ？
+    "\xEF\xBC\x81\0"  // ！
+    "\0";
+
+static const char kSceneTokensP[] INKSLIP_PROGMEM =
+    "\xE5\xB9\xB4\0"              // 年
+    "\xE7\xBA\xAA\xE5\x85\x83\0"  // 纪元
+    "\xE6\x97\xB6\xE9\x97\xB4\0"  // 时间
+    "\xE6\x9C\xAB\xE6\x97\xA5\0"  // 末日
+    "\0";
 
 void trimSpaces(const char*& line, size_t& len) {
     // Trim leading ASCII spaces/tabs and UTF-8 full-width space (E3 80 80)
@@ -112,19 +185,7 @@ bool isValidHeadingBoundary(const char* rest, size_t restLen) {
            startsWith(rest, restLen, "\xE4\xB9\x8B");
 }
 
-}  // namespace
-
-void ChapterScanner::reset() {
-    count_ = 0;
-    cursor_ = 0;
-    complete_ = false;
-    lineLen_ = 0;
-    lineStart_ = 0;
-    lineTruncated_ = false;
-}
-
-bool ChapterScanner::isChapterHeading(const char* line, size_t len) {
-    trimSpaces(line, len);
+bool isChapterHeadingTrimmed(const char* line, size_t len) {
     if (len < 2 || len > 96) {
         return false;
     }
@@ -143,60 +204,30 @@ bool ChapterScanner::isChapterHeading(const char* line, size_t len) {
 
     // Chinese: starts with "第" (E7 AC AC) and contains 章/节/回/卷/篇/部/集 within first 36 bytes
     if (startsWith(line, len, "\xE7\xAC\xAC")) {
-        static const char* const kUnitTokens[] = {
-            "\xE7\xAB\xA0", // 章
-            "\xE8\x8A\x82", // 节
-            "\xE5\x9B\x9E", // 回
-            "\xE5\x8D\xB7", // 卷
-            "\xE7\xAF\x87", // 篇
-            "\xE9\x83\xA8", // 部
-            "\xE9\x9B\x86", // 集
-        };
         const size_t searchLen = std::min<size_t>(len, 36);
-        if (containsAny(line + 3, searchLen - 3, kUnitTokens, 7)) {
+        if (containsAnyP(line + 3, searchLen - 3, kUnitTokensP)) {
             return true;
         }
     }
 
     // Special Chinese structural headings (exact match or followed by heading separator, not narrative sentence)
     if (!endsWith(line, len, "\xE3\x80\x82")) {  // Exclude lines ending with '。'
-        static const char* const kSpecialPrefixes[] = {
-            "\xE5\xBA\x8F\xE7\xAB\xA0", // 序章
-            "\xE5\xBA\x8F\xE8\xA8\x80", // 序言
-            "\xE5\x89\x8D\xE8\xA8\x80", // 前言
-            "\xE5\xBC\x95\xE5\xAD\x90", // 引子
-            "\xE6\xA5\x94\xE5\xAD\x90", // 楔子
-            "\xE7\x95\xAA\xE5\xA4\x96", // 番外
-            "\xE5\x90\x8E\xE8\xAE\xB0", // 后记
-            "\xE5\xB0\xBE\xE5\xA3\xB0", // 尾声
-            "\xE8\xA1\xA5\xE8\xAE\xB0", // 补记
-            "\xE7\xBB\x88\xE7\xAB\xA0", // 终章
-            "\xE9\x99\x84\xE5\xBD\x95", // 附录
-        };
-        for (const char* p : kSpecialPrefixes) {
-            const size_t plen = std::strlen(p);
-            if (startsWith(line, len, p) && isValidHeadingBoundary(line + plen, len - plen)) {
+        for (const char* p = kSpecialPrefixesP; INKSLIP_PGM_READ_U8(p) != 0;) {
+            const size_t plen = pgmStrLen(p);
+            if (len >= plen && matchMemP(line, p, plen) &&
+                isValidHeadingBoundary(line + plen, len - plen)) {
                 return true;
             }
+            p += plen + 1;
         }
 
         // Exact standalone part headings: 上部/中部/下部/上篇/中篇/下篇/上卷/中卷/下卷
-        static const char* const kExactParts[] = {
-            "\xE4\xB8\x8A\xE9\x83\xA8", // 上部
-            "\xE4\xB8\xAD\xE9\x83\xA8", // 中部
-            "\xE4\xB8\x8B\xE9\x83\xA8", // 下部
-            "\xE4\xB8\x8A\xE7\xAF\x87", // 上篇
-            "\xE4\xB8\xAD\xE7\xAF\x87", // 中篇
-            "\xE4\xB8\x8B\xE7\xAF\x87", // 下篇
-            "\xE4\xB8\x8A\xE5\x8D\xB7", // 上卷
-            "\xE4\xB8\xAD\xE5\x8D\xB7", // 中卷
-            "\xE4\xB8\x8B\xE5\x8D\xB7", // 下卷
-        };
-        for (const char* p : kExactParts) {
-            const size_t plen = std::strlen(p);
-            if (len == plen && std::memcmp(line, p, plen) == 0) {
+        for (const char* p = kExactPartsP; INKSLIP_PGM_READ_U8(p) != 0;) {
+            const size_t plen = pgmStrLen(p);
+            if (len == plen && matchMemP(line, p, plen)) {
                 return true;
             }
+            p += plen + 1;
         }
     }
 
@@ -206,31 +237,13 @@ bool ChapterScanner::isChapterHeading(const char* line, size_t len) {
         endsWith(line, len, "\xE3\x80\x91")) {    // 】
         const char* inner = line + 3;
         const size_t innerLen = len - 6;
-        // Reject dialogue-like ellipses or sentence-final punctuation inside brackets
-        static const char* const kDialogueRejects[] = {
-            "\xE2\x80\xA6", // …
-            "\xE3\x80\x82", // 。
-            "\xEF\xBC\x9F", // ？
-            "\xEF\xBC\x81", // ！
-        };
-        if (!containsAny(inner, innerLen, kDialogueRejects, 4)) {
-            static const char* const kSceneTokens[] = {
-                "\xE5\xB9\xB4",             // 年
-                "\xE7\xBA\xAA\xE5\x85\x83", // 纪元
-                "\xE6\x97\xB6\xE9\x97\xB4", // 时间
-                "\xE6\x9C\xAB\xE6\x97\xA5", // 末日
-            };
-            if (containsAny(inner, innerLen, kSceneTokens, 4)) {
+        if (!containsAnyP(inner, innerLen, kDialogueRejectsP)) {
+            if (containsAnyP(inner, innerLen, kSceneTokensP)) {
                 return true;
             }
-            if (startsWith(inner, innerLen, "\xE7\xAC\xAC")) {
-                static const char* const kInnerUnits[] = {
-                    "\xE7\xAB\xA0", "\xE8\x8A\x82", "\xE5\x9B\x9E",
-                    "\xE5\x8D\xB7", "\xE7\xAF\x87", "\xE9\x83\xA8",
-                };
-                if (containsAny(inner + 3, std::min<size_t>(innerLen - 3, 33), kInnerUnits, 6)) {
-                    return true;
-                }
+            if (startsWith(inner, innerLen, "\xE7\xAC\xAC") &&
+                containsAnyP(inner + 3, std::min<size_t>(innerLen - 3, 33), kUnitTokensP, 6)) {
+                return true;
             }
         }
     }
@@ -238,15 +251,32 @@ bool ChapterScanner::isChapterHeading(const char* line, size_t len) {
     return false;
 }
 
+}  // namespace
+
+void ChapterScanner::reset() {
+    count_ = 0;
+    cursor_ = 0;
+    complete_ = false;
+    lineLen_ = 0;
+    lineStart_ = 0;
+    lineTruncated_ = false;
+}
+
+bool ChapterScanner::isChapterHeading(const char* line, size_t len) {
+    trimSpaces(line, len);
+    return isChapterHeadingTrimmed(line, len);
+}
+
 void ChapterScanner::flushCurrentLine() {
-    if (lineLen_ > 0 && !lineTruncated_ && count_ < kMaxChapters &&
-        isChapterHeading(lineBuf_, lineLen_)) {
-        ChapterEntry& e = entries_[count_++];
-        e.byteOffset = lineStart_;
+    if (lineLen_ > 0 && !lineTruncated_ && count_ < kMaxChapters) {
         const char* clean = lineBuf_;
         size_t cleanLen = lineLen_;
         trimSpaces(clean, cleanLen);
-        copyUtf8Ellipsis(e.title, sizeof(e.title), clean, cleanLen);
+        if (isChapterHeadingTrimmed(clean, cleanLen)) {
+            ChapterEntry& e = entries_[count_++];
+            e.byteOffset = lineStart_;
+            copyUtf8Ellipsis(e.title, sizeof(e.title), clean, cleanLen);
+        }
     }
     lineLen_ = 0;
     lineTruncated_ = false;
@@ -257,7 +287,7 @@ bool ChapterScanner::scanStep(const hal::IReadStream& stream, uint32_t maxBytes)
     const uint32_t total = stream.size();
     if (cursor_ == 0 && total >= 3) {
         uint8_t bom[3]{};
-        if (stream.readAt(0, bom, 3) == 3 && bom[0] == 0xEF && bom[1] == 0xBB && bom[2] == 0xBF) {
+        if (stream.readAt(0, bom, 3) == 3 && gfx::hasUtf8Bom(bom, 3)) {
             cursor_ = 3;
             lineStart_ = 3;
         }

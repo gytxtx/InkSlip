@@ -117,12 +117,6 @@ void drawSleepNoteScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                          uint8_t batteryPct, const char* defaultTitle,
                          const char* emptyHint, bool invertQr = false);
 
-// Legacy signature wrapper for callers/tests.
-void drawSleepScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
-                     const char* title, const char* message,
-                     const char* wakeHint, const char* timeText,
-                     uint8_t batteryPct);
-
 // Centered integer-scaled QR code with guaranteed white quiet zone inside box.
 void drawQrCode(gfx::Canvas& canvas, int16_t boxX, int16_t boxY,
                 int16_t boxW, int16_t boxH, const gfx::QrCode& qr);

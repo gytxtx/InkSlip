@@ -14,8 +14,8 @@ bool MemoryRfntFont::open(const uint8_t* data, size_t size) {
     if (std::memcmp(header_.magic, "RFNT", 4) != 0 || header_.version != 1) {
         return false;
     }
-    const size_t tableBytes = static_cast<size_t>(header_.glyphCount) * sizeof(RfntGlyphEntry);
-    if (sizeof(RfntHeader) + tableBytes > size) {
+    const size_t maxEntries = (size - sizeof(RfntHeader)) / sizeof(RfntGlyphEntry);
+    if (header_.glyphCount > maxEntries) {
         return false;
     }
     data_ = data;
@@ -42,7 +42,7 @@ bool MemoryRfntFont::loadGlyph(uint32_t codepoint, GlyphMetrics& out,
         } else {
             const size_t rowBytes = (static_cast<size_t>(entry.width) + 7u) / 8u;
             const size_t bmpBytes = rowBytes * static_cast<size_t>(entry.height);
-            if (static_cast<size_t>(entry.bitmapOffset) + bmpBytes > size_) {
+            if (bmpBytes > size_ || static_cast<size_t>(entry.bitmapOffset) > size_ - bmpBytes) {
                 return false;
             }
             out.width = entry.width;

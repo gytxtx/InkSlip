@@ -324,7 +324,12 @@ bool findGlyph(uint32_t cp, DisplayNumeralSize size, NumeralGlyph& out, const ui
     const NumeralGlyph* table = (size == DisplayNumeralSize::kLarge) ? kLargeGlyphs : kMedGlyphs;
     const uint8_t count = (size == DisplayNumeralSize::kLarge) ? kLargeCount : kMedCount;
     bmpBase = (size == DisplayNumeralSize::kLarge) ? kLargeBitmaps : kMedBitmaps;
-    for (uint8_t i = 0; i < count; ++i) {
+    // Fast O(1) direct index for ASCII digits '0'..'9' (always entries 0..9).
+    if (cp >= '0' && cp <= '9') {
+        DISP_NUM_MEMCPY(&out, &table[cp - '0'], sizeof(NumeralGlyph));
+        return out.codepoint == cp;
+    }
+    for (uint8_t i = 10u; i < count; ++i) {
         NumeralGlyph g{};
         DISP_NUM_MEMCPY(&g, &table[i], sizeof(NumeralGlyph));
         if (g.codepoint == cp) {

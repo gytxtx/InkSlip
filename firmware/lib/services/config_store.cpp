@@ -156,7 +156,7 @@ bool decode(char* file, size_t length, ReaderConfig& out) {
     }
     if (hal::checksum32(file, footer - file) != checksum) return false;
 
-    ReaderConfig cfg{};
+    out = ReaderConfig{};
     uint32_t seen = 0;
     for (char* key = file + versionSize; key < footer;) {
         char* const end = static_cast<char*>(std::memchr(key, '\n', footer - key));
@@ -169,13 +169,11 @@ bool decode(char* file, size_t length, ReaderConfig& out) {
         if (index == kFieldCount) return false;
         const uint32_t bit = uint32_t{1} << index;
         if ((seen & bit) || !unescape(equals + 1) ||
-            !ConfigField::at(index).parse(cfg, equals + 1)) return false;
+            !ConfigField::at(index).parse(out, equals + 1)) return false;
         seen |= bit;
         key = end + 1;
     }
-    if (seen != (uint32_t{1} << kFieldCount) - 1) return false;
-    out = cfg;
-    return true;
+    return seen == (uint32_t{1} << kFieldCount) - 1;
 }
 
 }  // namespace
@@ -190,7 +188,8 @@ ConfigField ConfigField::at(size_t index) {
 
 size_t ConfigField::find(const char* id) {
     for (size_t i = 0; i < kFieldCount; ++i) {
-        if (std::strcmp(at(i).id, id) == 0) return i;
+        const char* fieldId = reinterpret_cast<const char*>(INKSLIP_PGM_READ_PTR(&kFields[i].id));
+        if (std::strcmp(fieldId, id) == 0) return i;
     }
     return kFieldCount;
 }
@@ -282,9 +281,11 @@ bool ConfigField::parse(ReaderConfig& cfg, const char* value) const {
 
 bool ConfigStore::load(const hal::IIndexStore& store, ReaderConfig& out) {
     char file[kFileCapacity];
-    auto* bytes = reinterpret_cast<uint8_t*>(file);
-    if (decode(file, store.readAt(0, bytes, sizeof(file)), out) ||
-        decode(file, store.previous(bytes, sizeof(file)), out)) return true;
+    if (hal::loadWithBackup(
+            store, reinterpret_cast<uint8_t*>(file), sizeof(file),
+            [&](size_t n) { return decode(file, n, out); })) {
+        return true;
+    }
     out = ReaderConfig{};
     return false;
 }

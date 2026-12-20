@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstring>
 #include "progmem.h"
-#define CANVAS_READ_PGM_BYTE(ptr) INKSLIP_PGM_READ_U8((ptr))
 
 namespace gfx {
 
@@ -17,8 +16,12 @@ inline void applyMask(uint8_t& cell, uint8_t mask, bool black) {
     }
 }
 
-// Rasterize an 8-pixel-aligned byte span on one row without per-pixel overhead.
-void fillSpan(uint8_t* row, int16_t x0, int16_t x1, bool black) {
+inline void applyPatternMask(uint8_t& cell, uint8_t mask, uint8_t patternByte) {
+    cell = static_cast<uint8_t>((cell & static_cast<uint8_t>(~mask)) | (patternByte & mask));
+}
+
+// Rasterize an 8-pixel-aligned byte span on one row with a repeating 8-pixel pattern byte.
+void fillSpanByte(uint8_t* row, int16_t x0, int16_t x1, uint8_t patternByte) {
     if (x0 >= x1) {
         return;
     }
@@ -27,15 +30,35 @@ void fillSpan(uint8_t* row, int16_t x0, int16_t x1, bool black) {
     const uint8_t firstMask = static_cast<uint8_t>(0xFFu >> (x0 & 7));
     const uint8_t lastMask = static_cast<uint8_t>(0xFFu << (7 - ((x1 - 1) & 7)));
     if (b0 == b1) {
-        applyMask(row[b0], static_cast<uint8_t>(firstMask & lastMask), black);
+        applyPatternMask(row[b0], static_cast<uint8_t>(firstMask & lastMask), patternByte);
         return;
     }
-    applyMask(row[b0], firstMask, black);
+    applyPatternMask(row[b0], firstMask, patternByte);
     const size_t interior = static_cast<size_t>(b1 - b0 - 1);
     if (interior > 0u) {
-        std::memset(row + b0 + 1, black ? 0x00 : 0xFF, interior);
+        std::memset(row + b0 + 1, patternByte, interior);
     }
-    applyMask(row[b1], lastMask, black);
+    applyPatternMask(row[b1], lastMask, patternByte);
+}
+
+inline void fillSpan(uint8_t* row, int16_t x0, int16_t x1, bool black) {
+    fillSpanByte(row, x0, x1, black ? 0x00u : 0xFFu);
+}
+
+bool clipRectToBounds(int16_t x, int16_t y, int16_t w, int16_t h,
+                      uint16_t cw, uint16_t ch,
+                      int16_t& x0, int16_t& y0, int16_t& x1, int16_t& y1) {
+    if (w <= 0 || h <= 0) return false;
+    const int32_t rx0 = std::max<int32_t>(0, x);
+    const int32_t ry0 = std::max<int32_t>(0, y);
+    const int32_t rx1 = std::min<int32_t>(cw, static_cast<int32_t>(x) + w);
+    const int32_t ry1 = std::min<int32_t>(ch, static_cast<int32_t>(y) + h);
+    if (rx0 >= rx1 || ry0 >= ry1) return false;
+    x0 = static_cast<int16_t>(rx0);
+    y0 = static_cast<int16_t>(ry0);
+    x1 = static_cast<int16_t>(rx1);
+    y1 = static_cast<int16_t>(ry1);
+    return true;
 }
 
 void invertSpan(uint8_t* row, int16_t x0, int16_t x1) {
@@ -60,7 +83,7 @@ void invertSpan(uint8_t* row, int16_t x0, int16_t x1) {
 template <bool kProgmem>
 inline uint8_t readBitmapByte(const uint8_t* ptr) {
     if constexpr (kProgmem) {
-        return CANVAS_READ_PGM_BYTE(ptr);
+        return INKSLIP_PGM_READ_U8(ptr);
     } else {
         return *ptr;
     }
@@ -270,16 +293,8 @@ void Canvas::drawRect(int16_t x, int16_t y, int16_t w, int16_t h, bool black) {
 }
 
 void Canvas::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, bool black) {
-    if (w <= 0 || h <= 0) {
-        return;
-    }
-    const int16_t cw = static_cast<int16_t>(width());
-    const int16_t ch = static_cast<int16_t>(height());
-    const int16_t x0 = std::max<int16_t>(0, x);
-    const int16_t y0 = std::max<int16_t>(0, y);
-    const int16_t x1 = std::min<int16_t>(cw, static_cast<int16_t>(x + w));
-    const int16_t y1 = std::min<int16_t>(ch, static_cast<int16_t>(y + h));
-    if (x0 >= x1 || y0 >= y1) {
+    int16_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (!clipRectToBounds(x, y, w, h, width(), height(), x0, y0, x1, y1)) {
         return;
     }
     const size_t rb = rowBytes();
@@ -291,54 +306,33 @@ void Canvas::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, bool black) {
 }
 
 void Canvas::fillRectPattern(int16_t x, int16_t y, int16_t w, int16_t h, FillPattern pattern) {
-    if (w <= 0 || h <= 0) {
-        return;
-    }
     if (pattern == FillPattern::kWhite || pattern == FillPattern::kBlack) {
         fillRect(x, y, w, h, pattern == FillPattern::kBlack);
         return;
     }
-    const int16_t cw = static_cast<int16_t>(width());
-    const int16_t ch = static_cast<int16_t>(height());
-    const int16_t x0 = std::max<int16_t>(0, x);
-    const int16_t y0 = std::max<int16_t>(0, y);
-    const int16_t x1 = std::min<int16_t>(cw, static_cast<int16_t>(x + w));
-    const int16_t y1 = std::min<int16_t>(ch, static_cast<int16_t>(y + h));
-    if (x0 >= x1 || y0 >= y1) {
+    int16_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (!clipRectToBounds(x, y, w, h, width(), height(), x0, y0, x1, y1)) {
         return;
     }
-    // 4x4 Bayer threshold matrix (0..15): crisp, flicker-free e-ink halftone.
-    static constexpr uint8_t kBayer4[4][4] = {
-        { 0,  8,  2, 10},
-        {12,  4, 14,  6},
-        { 3, 11,  1,  9},
-        {15,  7, 13,  5},
+    // Precomputed 4x4 Bayer ordered-halftone bytes (1=white, 0=black) for 25% / 50% / 75% ink.
+    static constexpr uint8_t kPatternBytes[3][4] = {
+        {0x55u, 0xFFu, 0x55u, 0xFFu},  // kLightGray  (thresh 4)
+        {0x55u, 0xAAu, 0x55u, 0xAAu},  // kMediumGray (thresh 8)
+        {0x00u, 0xAAu, 0x00u, 0xAAu},  // kDarkGray   (thresh 12)
     };
-    const uint8_t thresh = (pattern == FillPattern::kLightGray) ? 4u
-                         : (pattern == FillPattern::kMediumGray) ? 8u : 12u;
+    const uint8_t pIdx = (pattern == FillPattern::kLightGray) ? 0u
+                       : (pattern == FillPattern::kMediumGray) ? 1u : 2u;
     const size_t rb = rowBytes();
     uint8_t* row = buffer_ + static_cast<size_t>(y0) * rb;
     for (int16_t cy = y0; cy < y1; ++cy, row += rb) {
-        const uint8_t* bayerRow = kBayer4[cy & 3];
-        for (int16_t cx = x0; cx < x1; ++cx) {
-            const bool black = bayerRow[cx & 3] < thresh;
-            applyMask(row[cx >> 3], static_cast<uint8_t>(0x80u >> (cx & 7)), black);
-        }
+        fillSpanByte(row, x0, x1, kPatternBytes[pIdx][cy & 3]);
     }
     markDirty(x0, y0, static_cast<int16_t>(x1 - x0), static_cast<int16_t>(y1 - y0));
 }
 
 void Canvas::invertRect(int16_t x, int16_t y, int16_t w, int16_t h) {
-    if (w <= 0 || h <= 0) {
-        return;
-    }
-    const int16_t cw = static_cast<int16_t>(width());
-    const int16_t ch = static_cast<int16_t>(height());
-    const int16_t x0 = std::max<int16_t>(0, x);
-    const int16_t y0 = std::max<int16_t>(0, y);
-    const int16_t x1 = std::min<int16_t>(cw, static_cast<int16_t>(x + w));
-    const int16_t y1 = std::min<int16_t>(ch, static_cast<int16_t>(y + h));
-    if (x0 >= x1 || y0 >= y1) {
+    int16_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (!clipRectToBounds(x, y, w, h, width(), height(), x0, y0, x1, y1)) {
         return;
     }
     const size_t rb = rowBytes();
@@ -347,16 +341,6 @@ void Canvas::invertRect(int16_t x, int16_t y, int16_t w, int16_t h) {
         invertSpan(row, x0, x1);
     }
     markDirty(x0, y0, static_cast<int16_t>(x1 - x0), static_cast<int16_t>(y1 - y0));
-}
-
-void Canvas::blitRaw1Bpp(const uint8_t* data, size_t len) {
-    if (!data || len == 0) return;
-    const size_t n = (len < kBufferSize) ? len : kBufferSize;
-    std::memcpy(buffer_, data, n);
-    if (n < kBufferSize) {
-        std::memset(buffer_ + n, 0xFF, kBufferSize - n);
-    }
-    dirty_ = {0, 0, static_cast<int16_t>(width()), static_cast<int16_t>(height())};
 }
 
 void Canvas::drawBitmap1Bpp(int16_t x, int16_t y, const uint8_t* bitmap,

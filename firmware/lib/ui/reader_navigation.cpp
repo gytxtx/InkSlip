@@ -33,20 +33,6 @@ bool findAdjacentChapters(const reader::ChapterScanner* chapters, uint32_t curOf
     return hasPrev || hasNext;
 }
 
-int32_t findCurrentChapterIndex(const reader::ChapterScanner* chapters, uint32_t curOffset) {
-    if (!chapters || chapters->count() == 0) return -1;
-    int32_t best = -1;
-    const uint16_t n = chapters->count();
-    for (uint16_t i = 0; i < n; ++i) {
-        if (chapters->entry(i).byteOffset <= curOffset) {
-            best = static_cast<int32_t>(i);
-        } else {
-            break;
-        }
-    }
-    return best;
-}
-
 }  // namespace
 
 RenderResult AppController::handleJump(input::InputEvent ev) {
@@ -84,11 +70,15 @@ RenderResult AppController::handleJump(input::InputEvent ev) {
 
     // Stage 1: Quick jump menu (Progress Slider, Prev/Next Chapter, Previous Pos, Bookmarks)
     const uint16_t count = jumpCount();
+    const uint16_t pageRows = canvas_.isPortrait() ? 9u : kListPageRows;
     if ((ev == input::InputEvent::kMidShort || ev == input::InputEvent::kRightShort) && count > 0) {
-        cur.focusIndex = (ev == input::InputEvent::kRightShort)
-                             ? static_cast<uint16_t>((cur.focusIndex + 1u) % count)
-                             : static_cast<uint16_t>((cur.focusIndex + count - 1u) % count);
-        renderJump();
+        uint16_t prev = 0;
+        if (stepPagedFocus(cur.focusIndex, count, pageRows, ev == input::InputEvent::kRightShort, prev)) {
+            renderJump();
+            return commit(display_sched::RefreshHint::kRegionPartial);
+        }
+        renderJumpRowAt(prev % pageRows, prev, false);
+        renderJumpRowAt(cur.focusIndex % pageRows, cur.focusIndex, true);
         return commit(display_sched::RefreshHint::kRegionPartial);
     }
     if (ev == input::InputEvent::kRightLong && count > 0) {
@@ -119,13 +109,9 @@ RenderResult AppController::handleToc(input::InputEvent ev) {
     const uint16_t total = chapters_ ? chapters_->count() : 0;
     const uint16_t pageRows = canvas_.isPortrait() ? kListPageRowsPortrait : kListPageRows;
     if ((ev == input::InputEvent::kMidShort || ev == input::InputEvent::kRightShort) && total > 0) {
-        const uint16_t prev = cur.focusIndex;
-        cur.focusIndex = (ev == input::InputEvent::kRightShort)
-                             ? static_cast<uint16_t>((cur.focusIndex + 1u) % total)
-                             : static_cast<uint16_t>((cur.focusIndex + total - 1u) % total);
-        const uint16_t prevPage = prev / pageRows;
-        const uint16_t nextPage = cur.focusIndex / pageRows;
-        if (prevPage != nextPage || total != lastRenderedTocCount_) {
+        uint16_t prev = 0;
+        if (stepPagedFocus(cur.focusIndex, total, pageRows, ev == input::InputEvent::kRightShort, prev) ||
+            total != lastRenderedTocCount_) {
             renderTocFull();
             return commit(display_sched::RefreshHint::kRegionPartial);
         }
@@ -146,6 +132,7 @@ RenderResult AppController::handleToc(input::InputEvent ev) {
 }
 
 RenderResult AppController::jumpTo(uint32_t offset) {
+    if (!readerEngine_) return unchanged();
     const auto from = readerEngine_->currentByteOffset();
     if (!readerEngine_->jumpToByteOffset(offset)) return notice(StrId::kOpenFailed);
     previousPosition_ = from;
@@ -232,70 +219,105 @@ void AppController::renderJumpScrubber(bool partialOnly) {
     }
 
     const uint16_t numW = gfx::measureDisplayNumerals(pctBuf, gfx::DisplayNumeralSize::kMedium);
+    const bool portrait = canvas_.isPortrait();
+    const int16_t clearX = portrait ? 4 : 16;
+    const int16_t clearY = portrait ? 72 : 28;
+    const int16_t clearH = portrait ? 92 : 64;
+    const int16_t numY = portrait ? 74 : 30;
+    const int16_t pageY = portrait ? 110 : 58;
+    const int16_t bx = portrait ? 12 : 18;
+    const int16_t by = portrait ? 148 : 78;
+    const int16_t bh = portrait ? 14 : 12;
 
-    if (canvas_.isPortrait()) {
-        if (partialOnly) {
-            canvas_.fillRect(4, 72, static_cast<int16_t>(cw - 8), 92, false);
-        }
-        const int16_t numX = static_cast<int16_t>((cw - static_cast<int16_t>(numW)) / 2);
-        gfx::drawDisplayNumerals(canvas_, numX, 74, pctBuf, gfx::DisplayNumeralSize::kMedium, true);
-
-        const uint16_t pw = uiFont_.measureText(pageBuf);
-        uiFont_.drawText(canvas_, static_cast<int16_t>((cw - static_cast<int16_t>(pw)) / 2),
-                         110, pageBuf, true);
-
-        const int16_t bx = 12;
-        const int16_t bw = static_cast<int16_t>(cw - 24);
-        const int16_t by = 148;
-        const int16_t bh = 14;
-        drawProgressBar(canvas_, bx, by, bw, bh, jumpDraftPct_, true);
-        if (!partialOnly) {
-            for (int p = 0; p <= 100; p += 25) {
-                const int16_t tx = static_cast<int16_t>(bx + (p * (bw - 1)) / 100);
-                canvas_.drawVLine(tx, static_cast<int16_t>(by + bh + 2), 4, true);
-            }
-
-            canvas_.drawDottedHLine(8, 250, static_cast<int16_t>(cw - 16), 2, true);
-            const char* hint = text(StrId::kJumpHintPort);
-            const uint16_t hw = uiFont_.measureText(hint);
-            const int16_t hx = (hw + 8 <= static_cast<uint16_t>(cw))
-                                   ? static_cast<int16_t>((cw - static_cast<int16_t>(hw)) / 2)
-                                   : 6;
-            uiFont_.drawTextEllipsis(canvas_, hx, 260, static_cast<uint16_t>(cw - 12), hint, true);
-        }
-        return;
-    }
-
-    // Landscape 296x128 visual progress scrubber
     if (partialOnly) {
-        canvas_.fillRect(16, 28, static_cast<int16_t>(cw - 32), 64, false);
+        canvas_.fillRect(clearX, clearY, static_cast<int16_t>(cw - clearX * 2), clearH, false);
     }
     const int16_t numX = static_cast<int16_t>((cw - static_cast<int16_t>(numW)) / 2);
-    gfx::drawDisplayNumerals(canvas_, numX, 30, pctBuf, gfx::DisplayNumeralSize::kMedium, true);
+    gfx::drawDisplayNumerals(canvas_, numX, numY, pctBuf, gfx::DisplayNumeralSize::kMedium, true);
+    uiFont_.drawTextCentered(canvas_, 4, pageY, static_cast<uint16_t>(cw - 8), pageBuf, true);
 
-    const uint16_t pw = uiFont_.measureText(pageBuf);
-    uiFont_.drawText(canvas_, static_cast<int16_t>((cw - static_cast<int16_t>(pw)) / 2),
-                     58, pageBuf, true);
-
-    const int16_t bx = 18;
-    const int16_t bw = static_cast<int16_t>(cw - 36);
-    const int16_t by = 78;
-    const int16_t bh = 12;
+    const int16_t bw = static_cast<int16_t>(cw - bx * 2);
     drawProgressBar(canvas_, bx, by, bw, bh, jumpDraftPct_, true);
     if (!partialOnly) {
+        const int16_t tickOff = portrait ? 2 : 1;
+        const int16_t tickH = portrait ? 4 : 3;
         for (int p = 0; p <= 100; p += 25) {
             const int16_t tx = static_cast<int16_t>(bx + (p * (bw - 1)) / 100);
-            canvas_.drawVLine(tx, static_cast<int16_t>(by + bh + 1), 3, true);
+            canvas_.drawVLine(tx, static_cast<int16_t>(by + bh + tickOff), tickH, true);
         }
-
-        canvas_.drawDottedHLine(10, 102, static_cast<int16_t>(cw - 20), 2, true);
-        const char* hint = text(StrId::kJumpHintLand);
-        const uint16_t hw = uiFont_.measureText(hint);
-        const int16_t hx = (hw + 12 <= static_cast<uint16_t>(cw))
-                               ? static_cast<int16_t>((cw - static_cast<int16_t>(hw)) / 2)
-                               : 8;
-        uiFont_.drawTextEllipsis(canvas_, hx, 108, static_cast<uint16_t>(cw - 16), hint, true);
+        const int16_t divX = portrait ? 8 : 10;
+        const int16_t divY = portrait ? 250 : 102;
+        const int16_t hintPad = portrait ? 6 : 8;
+        const int16_t hintY = portrait ? 260 : 108;
+        canvas_.drawDottedHLine(divX, divY, static_cast<int16_t>(cw - divX * 2), 2, true);
+        uiFont_.drawTextCentered(canvas_, hintPad, hintY, static_cast<uint16_t>(cw - hintPad * 2),
+                                 text(portrait ? StrId::kJumpHintPort : StrId::kJumpHintLand), true);
     }
+}
+
+void AppController::renderJumpRowAt(uint16_t visibleRow, uint16_t itemIndex, bool selected) {
+    const uint16_t total = jumpCount();
+    if (itemIndex >= total) return;
+    const bool portrait = canvas_.isPortrait();
+    const uint16_t pageRows = portrait ? 9u : kListPageRows;
+    const int16_t topY = portrait ? 46 : kListTopY;
+
+    const uint8_t curPct = (readerEngine_ && readerEngine_->isOpen())
+                               ? readerEngine_->progressPercent()
+                               : 0u;
+    const uint32_t size = readerEngine_ ? readerEngine_->currentFileSize() : 0u;
+    bool hasPrev = false, hasNext = false;
+    uint32_t prevOff = 0, nextOff = 0;
+    if (readerEngine_) {
+        findAdjacentChapters(chapters_, readerEngine_->currentByteOffset(), hasPrev, prevOff, hasNext, nextOff);
+    }
+
+    const uint16_t prevChIdx = hasPrev ? 1u : 0xFFFFu;
+    const uint16_t nextChIdx = hasNext ? static_cast<uint16_t>(1u + (hasPrev ? 1u : 0u)) : 0xFFFFu;
+    const uint16_t prevPosIdx = hasPreviousPosition_
+                                    ? static_cast<uint16_t>(1u + (hasPrev ? 1u : 0u) + (hasNext ? 1u : 0u))
+                                    : 0xFFFFu;
+    const uint16_t bmStart = static_cast<uint16_t>(1u + (hasPrev ? 1u : 0u) + (hasNext ? 1u : 0u) +
+                                                   (hasPreviousPosition_ ? 1u : 0u));
+
+    char label[32]{};
+    char value[16]{};
+    ListRowOptions opts{};
+    opts.hasScrollbar = total > pageRows;
+
+    if (itemIndex == 0u) {
+        std::snprintf(label, sizeof(label), "%s", text(StrId::kJumpSlider));
+        std::snprintf(value, sizeof(value), "%u%%", static_cast<unsigned>(curPct));
+        opts.leftIcon = icons::kJump16;
+        opts.badge = true;
+    } else if (itemIndex == prevChIdx) {
+        std::snprintf(label, sizeof(label), "%s", text(StrId::kPrevChapter));
+        const unsigned pct = size ? static_cast<unsigned>((static_cast<uint64_t>(prevOff) * 100u) / size) : 0u;
+        std::snprintf(value, sizeof(value), "%u%%", pct);
+        opts.leftIcon = icons::kList16;
+    } else if (itemIndex == nextChIdx) {
+        std::snprintf(label, sizeof(label), "%s", text(StrId::kNextChapter));
+        const unsigned pct = size ? static_cast<unsigned>((static_cast<uint64_t>(nextOff) * 100u) / size) : 0u;
+        std::snprintf(value, sizeof(value), "%u%%", pct);
+        opts.leftIcon = icons::kList16;
+    } else if (itemIndex == prevPosIdx) {
+        std::snprintf(label, sizeof(label), "%s", text(StrId::kPreviousPosition));
+        const unsigned pct = size ? static_cast<unsigned>((static_cast<uint64_t>(previousPosition_) * 100u) / size) : 0u;
+        std::snprintf(value, sizeof(value), "%u%%", pct);
+        opts.leftIcon = icons::kRotateCcw16;
+    } else {
+        const uint16_t bmIdx = static_cast<uint16_t>(itemIndex - bmStart);
+        std::snprintf(label, sizeof(label), "%s %u", text(StrId::kBookmark), static_cast<unsigned>(bmIdx + 1u));
+        const uint32_t off = (bookmarks_ && bmIdx < bookmarks_->count())
+                                 ? bookmarks_->offsetAt(static_cast<uint8_t>(bmIdx))
+                                 : 0u;
+        const unsigned pct = size ? static_cast<unsigned>((static_cast<uint64_t>(off) * 100u) / size) : 0u;
+        std::snprintf(value, sizeof(value), "%u%%", pct);
+        opts.leftIcon = icons::kBookmark16;
+    }
+
+    drawListRow(canvas_, uiFont_, static_cast<int16_t>(topY + visibleRow * kListRowStep),
+                kListRowH, label, value, selected, opts);
 }
 
 void AppController::renderJump() {
@@ -328,66 +350,11 @@ void AppController::renderJump() {
         topY = 46;
     }
 
-    const uint32_t size = readerEngine_ ? readerEngine_->currentFileSize() : 0u;
-    bool hasPrev = false, hasNext = false;
-    uint32_t prevOff = 0, nextOff = 0;
-    if (readerEngine_) {
-        findAdjacentChapters(chapters_, readerEngine_->currentByteOffset(), hasPrev, prevOff, hasNext, nextOff);
-    }
-
-    const uint16_t prevChIdx = hasPrev ? 1u : 0xFFFFu;
-    const uint16_t nextChIdx = hasNext ? static_cast<uint16_t>(1u + (hasPrev ? 1u : 0u)) : 0xFFFFu;
-    const uint16_t prevPosIdx = hasPreviousPosition_
-                                    ? static_cast<uint16_t>(1u + (hasPrev ? 1u : 0u) + (hasNext ? 1u : 0u))
-                                    : 0xFFFFu;
-    const uint16_t bmStart = static_cast<uint16_t>(1u + (hasPrev ? 1u : 0u) + (hasNext ? 1u : 0u) +
-                                                   (hasPreviousPosition_ ? 1u : 0u));
-
     const uint16_t start = static_cast<uint16_t>(curPage * pageRows);
-    const bool hasScroll = total > pageRows;
-
     for (uint16_t row = 0; row < pageRows; ++row) {
         const uint16_t i = static_cast<uint16_t>(start + row);
         if (i >= total) break;
-
-        char label[32]{};
-        char value[16]{};
-        ListRowOptions opts{};
-        opts.hasScrollbar = hasScroll;
-
-        if (i == 0u) {
-            std::snprintf(label, sizeof(label), "%s", text(StrId::kJumpSlider));
-            std::snprintf(value, sizeof(value), "%u%%", static_cast<unsigned>(curPct));
-            opts.leftIcon = icons::kJump16;
-            opts.badge = true;
-        } else if (i == prevChIdx) {
-            std::snprintf(label, sizeof(label), "%s", text(StrId::kPrevChapter));
-            const unsigned pct = size ? static_cast<unsigned>((static_cast<uint64_t>(prevOff) * 100u) / size) : 0u;
-            std::snprintf(value, sizeof(value), "%u%%", pct);
-            opts.leftIcon = icons::kList16;
-        } else if (i == nextChIdx) {
-            std::snprintf(label, sizeof(label), "%s", text(StrId::kNextChapter));
-            const unsigned pct = size ? static_cast<unsigned>((static_cast<uint64_t>(nextOff) * 100u) / size) : 0u;
-            std::snprintf(value, sizeof(value), "%u%%", pct);
-            opts.leftIcon = icons::kList16;
-        } else if (i == prevPosIdx) {
-            std::snprintf(label, sizeof(label), "%s", text(StrId::kPreviousPosition));
-            const unsigned pct = size ? static_cast<unsigned>((static_cast<uint64_t>(previousPosition_) * 100u) / size) : 0u;
-            std::snprintf(value, sizeof(value), "%u%%", pct);
-            opts.leftIcon = icons::kRotateCcw16;
-        } else {
-            const uint16_t bmIdx = static_cast<uint16_t>(i - bmStart);
-            std::snprintf(label, sizeof(label), "%s %u", text(StrId::kBookmark), static_cast<unsigned>(bmIdx + 1u));
-            const uint32_t off = (bookmarks_ && bmIdx < bookmarks_->count())
-                                     ? bookmarks_->offsetAt(static_cast<uint8_t>(bmIdx))
-                                     : 0u;
-            const unsigned pct = size ? static_cast<unsigned>((static_cast<uint64_t>(off) * 100u) / size) : 0u;
-            std::snprintf(value, sizeof(value), "%u%%", pct);
-            opts.leftIcon = icons::kBookmark16;
-        }
-
-        drawListRow(canvas_, uiFont_, static_cast<int16_t>(topY + row * kListRowStep),
-                    kListRowH, label, value, focus == i, opts);
+        renderJumpRowAt(row, i, focus == i);
     }
 
     drawScrollbar(canvas_, topY, static_cast<int16_t>(pageRows * kListRowStep - 2),
@@ -436,9 +403,7 @@ void AppController::renderTocRowAt(uint16_t visibleRow, uint16_t itemIndex, bool
     if (!chapters_ || itemIndex >= chapters_->count()) return;
     const uint16_t pageRows = canvas_.isPortrait() ? kListPageRowsPortrait : kListPageRows;
     const int16_t y = static_cast<int16_t>(kListTopY + visibleRow * kListRowStep);
-    const int32_t activeChap = (readerEngine_ && readerEngine_->isOpen())
-                                   ? findCurrentChapterIndex(chapters_, readerEngine_->currentByteOffset())
-                                   : -1;
+    const int32_t activeChap = currentChapterIndex();
     ListRowOptions opts{};
     opts.hasScrollbar = chapters_->count() > pageRows;
     const char* marker = (static_cast<int32_t>(itemIndex) == activeChap) ? "*" : nullptr;

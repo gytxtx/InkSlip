@@ -36,6 +36,31 @@ struct PageLayout {
     LineSpan lines[kMaxLinesCap]{};
 };
 
+// Fixed 256-byte sliding read window over IReadStream (zero heap allocation).
+class StreamWindow {
+public:
+    static constexpr size_t kWindowBytes = 256;
+
+    explicit StreamWindow(const hal::IReadStream& s) : stream_(s), total_(s.size()) {}
+
+    uint32_t totalSize() const { return total_; }
+    bool readError() const { return readError_; }
+
+    // Ensure at least 16 bytes (or until EOF) are buffered starting at offset.
+    size_t view(uint32_t offset, const char*& ptr);
+
+    // Copy len bytes starting at offset into dst, reusing the buffered window when possible.
+    size_t copyBytes(uint32_t offset, uint8_t* dst, size_t len);
+
+private:
+    const hal::IReadStream& stream_;
+    uint32_t total_ = 0;
+    uint32_t winStart_ = 0;
+    size_t winLen_ = 0;
+    bool readError_ = false;
+    uint8_t buf_[kWindowBytes]{};
+};
+
 // Streaming UTF-8 text paginator with fixed 256-byte read window (zero heap allocation).
 class TextPaginator {
 public:
@@ -46,6 +71,7 @@ public:
 
     // Layout a single page starting at startOffset. Guarantees nextOffset > startOffset when not EOF.
     PageLayout layoutPage(const hal::IReadStream& stream, uint32_t startOffset) const;
+    PageLayout layoutPage(StreamWindow& win, uint32_t startOffset) const;
 
     static bool isForbiddenLineStart(uint32_t cp);
     static bool isForbiddenLineEnd(uint32_t cp);

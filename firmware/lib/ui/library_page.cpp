@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 #include "icons.h"
+#include "path_util.h"
 #include "telemetry.h"
 #include "view_helpers.h"
 #include "widgets.h"
@@ -24,19 +25,7 @@ void formatSizeShort(uint32_t bytes, char* out, size_t outCap) {
 }
 
 bool endsWithIgnoreCase(const char* s, const char* suffix) {
-    if (!s || !suffix) return false;
-    const size_t sl = std::strlen(s);
-    const size_t el = std::strlen(suffix);
-    if (sl < el) return false;
-    const char* p = s + (sl - el);
-    for (size_t i = 0; i < el; ++i) {
-        char a = p[i];
-        char b = suffix[i];
-        if (a >= 'A' && a <= 'Z') a = static_cast<char>(a - 'A' + 'a');
-        if (b >= 'A' && b <= 'Z') b = static_cast<char>(b - 'A' + 'a');
-        if (a != b) return false;
-    }
-    return true;
+    return services::PathUtil::hasExtIgnoreCase(s, suffix);
 }
 
 }  // namespace
@@ -224,13 +213,8 @@ RenderResult AppController::handleLibrary(input::InputEvent ev) {
 
     // 3) Main file list navigation
     if ((ev == input::InputEvent::kMidShort || ev == input::InputEvent::kRightShort) && total > 0) {
-        const uint16_t prev = cur.focusIndex;
-        cur.focusIndex = (ev == input::InputEvent::kRightShort)
-                             ? static_cast<uint16_t>((cur.focusIndex + 1u) % total)
-                             : static_cast<uint16_t>((cur.focusIndex + total - 1u) % total);
-        const uint16_t prevPage = prev / kListPageRows;
-        const uint16_t nextPage = cur.focusIndex / kListPageRows;
-        if (prevPage != nextPage) {
+        uint16_t prev = 0;
+        if (stepPagedFocus(cur.focusIndex, total, kListPageRows, ev == input::InputEvent::kRightShort, prev)) {
             renderLibraryFull();
             return commit(display_sched::RefreshHint::kRegionPartial);
         }
@@ -371,7 +355,7 @@ void AppController::renderLibraryRowAt(uint16_t visibleRow, uint16_t itemIndex, 
                 if (isReading) {
                     opts.badge = true;
                     char badgeBuf[16];
-                    if (readerEngine_ && readerEngine_->isOpen()) {
+                    if (session_.active() && readerEngine_ && readerEngine_->isOpen()) {
                         std::snprintf(badgeBuf, sizeof(badgeBuf), "%s %u%%",
                                       text(StrId::kTagReading),
                                       static_cast<unsigned>(readerEngine_->progressPercent()));
