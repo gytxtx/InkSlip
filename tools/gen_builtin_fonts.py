@@ -10,20 +10,24 @@ via firmware/scripts/gen_fonts_pre.py.
 Environment variables:
   INKSLIP_FONT                 Shared TTF/TTC/OTF font path (or "none" to emit empty stubs)
   INKSLIP_FONT_INDEX           Shared face index inside TTC (default: 0)
-  INKSLIP_FONT_MODE            Shared mode: "auto" (default), "mono", or "aa"
+  INKSLIP_FONT_MODE            Shared mode: "auto" (default), "mono", or "aa" (4x grid-aligned)
   INKSLIP_FONT_THRESHOLD       Shared AA binarization threshold 0..255 (default: 90)
+  INKSLIP_FONT_GAMMA           Shared AA stroke gamma (>0, default: 1.0; <1 thickens thin strokes)
   INKSLIP_UI_FONT              Optional 12px UI font override (falls back to INKSLIP_FONT)
   INKSLIP_UI_FONT_INDEX        Optional UI face index override
   INKSLIP_UI_FONT_MODE         Optional UI mode override ("auto" | "mono" | "aa")
   INKSLIP_UI_FONT_THRESHOLD    Optional UI AA threshold override
+  INKSLIP_UI_FONT_GAMMA        Optional UI AA gamma override
   INKSLIP_BODY_FONT            Optional 16px body font override (falls back to INKSLIP_FONT)
   INKSLIP_BODY_FONT_INDEX      Optional body face index override
   INKSLIP_BODY_FONT_MODE       Optional body mode override ("auto" | "mono" | "aa")
   INKSLIP_BODY_FONT_THRESHOLD  Optional body AA threshold override
+  INKSLIP_BODY_FONT_GAMMA      Optional body AA gamma override
   INKSLIP_FULL_FONT            "0" / "false" / "none" to skip 16px full font (keep 12px UI only)
 
 The default UI uses bundled Fusion Pixel 12px (monospaced, Simplified Chinese).
-The body uses the system CJK font (SimSun first on Windows).
+The body uses the system CJK font (SimSun first on Windows). Matching drop-in fonts
+in tools/fonts/ take precedence over these defaults.
 
 Usage:
   python tools/gen_builtin_fonts.py
@@ -41,7 +45,30 @@ import os
 import pathlib
 import sys
 
-GENERATOR_VERSION = "v4"
+GENERATOR_VERSION = "v5"
+AA_OVERSAMPLE = 4
+
+LOCAL_UI_FONT_PATTERNS = (
+    "ui.*",
+    "*fusion-pixel*12*",
+    "*boutique*12*",
+    "*ark-pixel*12*",
+    "*zpix*",
+    "*wqy*zenhei*",
+    "*NotoSans*",
+)
+
+LOCAL_BODY_FONT_PATTERNS = (
+    "body.*",
+    "*bitmapsong*",
+    "*wenkai*",
+    "*NotoSerif*",
+    "*wqy*zenhei*",
+    "*simsun*",
+    "*song*",
+)
+
+FONT_FILE_SUFFIXES = {".ttf", ".otf", ".ttc"}
 
 UI_EXTRA_CHARS = (
     "°±晴阴多云雨雪雾霾风雷阵小中大暴转冻冰雹沙尘扬浮微轻度冷热温今明后天昨日时分"
@@ -141,6 +168,42 @@ def resolve_int_option(
     val = os.environ.get(shared_env, "").strip()
     if val:
         return int(val)
+    return default
+
+
+def discover_local_fonts(repo_root: pathlib.Path, role: str) -> list[str]:
+    """Return matching drop-in open-source font paths inside tools/fonts/."""
+    fonts_dir = repo_root / "tools" / "fonts"
+    if not fonts_dir.is_dir():
+        return []
+    patterns = LOCAL_UI_FONT_PATTERNS if role == "ui" else LOCAL_BODY_FONT_PATTERNS
+    found: list[str] = []
+    seen: set[pathlib.Path] = set()
+    for pat in patterns:
+        for p in sorted(fonts_dir.glob(pat)):
+            if p.is_file() and p.suffix.lower() in FONT_FILE_SUFFIXES and p not in seen:
+                seen.add(p)
+                found.append(str(p))
+    return found
+
+
+def resolve_float_option(
+    role_cli: float | None,
+    role_env: str,
+    shared_cli: float | None,
+    shared_env: str,
+    default: float,
+) -> float:
+    if role_cli is not None:
+        return role_cli
+    if shared_cli is not None:
+        return shared_cli
+    val = os.environ.get(role_env, "").strip()
+    if val:
+        return float(val)
+    val = os.environ.get(shared_env, "").strip()
+    if val:
+        return float(val)
     return default
 
 
@@ -264,13 +327,14 @@ def compute_stamp(
     face_index: int,
     mode: str,
     threshold: int,
+    gamma: float,
     enabled: bool,
     input_files: list[pathlib.Path],
 ) -> str:
     h = hashlib.sha256()
     h.update(f"ver={GENERATOR_VERSION};role={role}\n".encode())
     h.update(f"disabled={explicitly_disabled};enabled={enabled}\n".encode())
-    h.update(f"index={face_index};mode={mode};thr={threshold}\n".encode())
+    h.update(f"index={face_index};mode={mode};thr={threshold};gamma={gamma:.4f}\n".encode())
     if font_path is not None and font_path.is_file():
         st = font_path.stat()
         h.update(f"font={font_path.resolve()};sz={st.st_size};mt={st.st_mtime_ns}\n".encode())
@@ -355,7 +419,55 @@ def compute_vertical_shift(font, pixel_size: int, mode: str) -> int:
     return 0
 
 
-def render_glyph(font, font_2x, ch: str, mode: str, threshold: int, v_shift: int, Image, ImageDraw):
+def build_gamma_lut(gamma: float) -> list[int] | None:
+    if abs(gamma - 1.0) <= 1e-4 or gamma <= 0.0:
+        return None
+    return [min(255, max(0, int(round(255.0 * ((i / 255.0) ** gamma))))) for i in range(256)]
+
+
+def trim_and_pack_1bit(img, threshold: int) -> tuple[int, int, int, int, bytes]:
+    """Binarize L-mode image at threshold, trim empty borders, return (trim_x, trim_y, w, h, packed)."""
+    w, h = img.size
+    px = img.load()
+    min_x, min_y = w, h
+    max_x, max_y = -1, -1
+    for y in range(h):
+        for x in range(w):
+            if px[x, y] >= threshold:
+                if x < min_x:
+                    min_x = x
+                if x > max_x:
+                    max_x = x
+                if y < min_y:
+                    min_y = y
+                if y > max_y:
+                    max_y = y
+    if max_x < min_x or max_y < min_y:
+        return 0, 0, 0, 0, b""
+    tw = max_x - min_x + 1
+    th = max_y - min_y + 1
+    row_bytes = (tw + 7) // 8
+    out = bytearray(row_bytes * th)
+    for sy in range(th):
+        base = sy * row_bytes
+        py = min_y + sy
+        for sx in range(tw):
+            if px[min_x + sx, py] >= threshold:
+                out[base + (sx >> 3)] |= (0x80 >> (sx & 7))
+    return min_x, min_y, tw, th, bytes(out)
+
+
+def render_glyph(
+    font,
+    font_aa,
+    ch: str,
+    mode: str,
+    threshold: int,
+    v_shift: int,
+    Image,
+    ImageDraw,
+    gamma_lut: list[int] | None = None,
+):
     """Return (gw, gh, adv, off_x, off_y, packed_bytes)."""
     adv = max(1, min(255, int(round(font.getlength(ch)))))
     if mode == "mono":
@@ -375,24 +487,35 @@ def render_glyph(font, font_2x, ch: str, mode: str, threshold: int, v_shift: int
         off_y = max(-128, min(127, y0 - v_shift))
         return min(255, gw), min(255, gh), adv, x0, off_y, packed
     else:
-        bbox2 = font_2x.getbbox(ch, mode="L")
-        if bbox2 is None:
+        os_n = AA_OVERSAMPLE
+        bbox_hi = font_aa.getbbox(ch, mode="L")
+        if bbox_hi is None:
             return 0, 0, adv, 0, 0, b""
-        x0, y0, x1, y1 = bbox2
-        gw2 = max(0, x1 - x0)
-        gh2 = max(0, y1 - y0)
-        if gw2 == 0 or gh2 == 0:
+        x0, y0, x1, y1 = bbox_hi
+        if x1 <= x0 or y1 <= y0:
             return 0, 0, adv, 0, 0, b""
-        img2 = Image.new("L", (gw2, gh2), 0)
-        draw2 = ImageDraw.Draw(img2)
-        draw2.fontmode = "L"
-        draw2.text((-x0, -y0), ch, fill=255, font=font_2x)
-        gw = max(1, (gw2 + 1) // 2)
-        gh = max(1, (gh2 + 1) // 2)
-        img = img2.resize((gw, gh), Image.Resampling.BILINEAR)
-        packed = pack_1bit_rows(img, threshold)
-        off_y = max(-128, min(127, int(round(y0 / 2.0)) - v_shift))
-        return min(255, gw), min(255, gh), adv, int(round(x0 / 2.0)), off_y, packed
+        # Snap supersampled bounds to the output pixel grid so 4x4 BOX downsampling has zero phase blur.
+        x0a = (x0 // os_n) * os_n
+        y0a = (y0 // os_n) * os_n
+        x1a = ((x1 + os_n - 1) // os_n) * os_n
+        y1a = ((y1 + os_n - 1) // os_n) * os_n
+        gw_hi = x1a - x0a
+        gh_hi = y1a - y0a
+        img_hi = Image.new("L", (gw_hi, gh_hi), 0)
+        draw_hi = ImageDraw.Draw(img_hi)
+        draw_hi.fontmode = "L"
+        draw_hi.text((-x0a, -y0a), ch, fill=255, font=font_aa)
+        gw_box = max(1, gw_hi // os_n)
+        gh_box = max(1, gh_hi // os_n)
+        img = img_hi.resize((gw_box, gh_box), Image.Resampling.BOX)
+        if gamma_lut is not None:
+            img = img.point(gamma_lut)
+        trim_x, trim_y, gw, gh, packed = trim_and_pack_1bit(img, threshold)
+        if gw == 0 or gh == 0:
+            return 0, 0, adv, 0, 0, b""
+        off_x = (x0a // os_n) + trim_x
+        off_y = max(-128, min(127, (y0a // os_n) + trim_y - v_shift))
+        return min(255, gw), min(255, gh), adv, off_x, off_y, packed
 
 
 def bake_left_bearing(
@@ -444,6 +567,7 @@ def generate_ui_data(
     face_index: int,
     mode: str,
     threshold: int,
+    gamma: float,
     ui_cps: list[int],
     out_path: pathlib.Path,
     stamp: str,
@@ -453,12 +577,13 @@ def generate_ui_data(
 ) -> tuple[int, int]:
     size = 12
     font = ImageFont.truetype(str(font_path), size=size, index=face_index)
-    font_2x = ImageFont.truetype(str(font_path), size=size * 2, index=face_index) if mode == "aa" else None
+    font_aa = ImageFont.truetype(str(font_path), size=size * AA_OVERSAMPLE, index=face_index) if mode == "aa" else None
+    gamma_lut = build_gamma_lut(gamma) if mode == "aa" else None
     v_shift = compute_vertical_shift(font, size, mode)
 
     notdef_sig = None
     try:
-        nd = render_glyph(font, font_2x, "\uFFFE", mode, threshold, v_shift, Image, ImageDraw)
+        nd = render_glyph(font, font_aa, "\uFFFE", mode, threshold, v_shift, Image, ImageDraw, gamma_lut)
         if nd[0] > 0 and nd[1] > 0 and nd[5]:
             notdef_sig = (nd[0], nd[1], nd[5])
     except Exception:
@@ -468,7 +593,7 @@ def generate_ui_data(
     bitmaps = bytearray()
     for cp in ui_cps:
         gw, gh, adv, off_x, off_y, packed = render_glyph(
-            font, font_2x, chr(cp), mode, threshold, v_shift, Image, ImageDraw
+            font, font_aa, chr(cp), mode, threshold, v_shift, Image, ImageDraw, gamma_lut
         )
         if (
             notdef_sig is not None
@@ -520,6 +645,7 @@ def generate_full_data(
     face_index: int,
     mode: str,
     threshold: int,
+    gamma: float,
     full_cps: list[int],
     out_path: pathlib.Path,
     stamp: str,
@@ -529,13 +655,14 @@ def generate_full_data(
 ) -> tuple[int, int, int]:
     size = 16
     font = ImageFont.truetype(str(font_path), size=size, index=face_index)
-    font_2x = ImageFont.truetype(str(font_path), size=size * 2, index=face_index) if mode == "aa" else None
+    font_aa = ImageFont.truetype(str(font_path), size=size * AA_OVERSAMPLE, index=face_index) if mode == "aa" else None
+    gamma_lut = build_gamma_lut(gamma) if mode == "aa" else None
     v_shift = compute_vertical_shift(font, size, mode)
 
     # Probe .notdef signature so missing glyphs in the source font are skipped rather than stored as tofu.
     notdef_sig = None
     try:
-        nd = render_glyph(font, font_2x, "\uFFFE", mode, threshold, v_shift, Image, ImageDraw)
+        nd = render_glyph(font, font_aa, "\uFFFE", mode, threshold, v_shift, Image, ImageDraw, gamma_lut)
         if nd[0] > 0 and nd[1] > 0 and nd[5]:
             notdef_sig = (nd[0], nd[1], nd[5])
     except Exception:
@@ -550,7 +677,7 @@ def generate_full_data(
     for cp in full_cps:
         ch = chr(cp)
         gw, gh, adv, off_x, off_y, packed = render_glyph(
-            font, font_2x, ch, mode, threshold, v_shift, Image, ImageDraw
+            font, font_aa, ch, mode, threshold, v_shift, Image, ImageDraw, gamma_lut
         )
         # Skip .notdef glyphs for non-ASCII, non-whitespace characters (preserve U+25A1 '□' and U+3000 ideographic space)
         if (
@@ -646,14 +773,17 @@ def run_generation(
     cli_index: int | None = None,
     cli_mode: str | None = None,
     cli_threshold: int | None = None,
+    cli_gamma: float | None = None,
     cli_ui_font: str | None = None,
     cli_ui_index: int | None = None,
     cli_ui_mode: str | None = None,
     cli_ui_threshold: int | None = None,
+    cli_ui_gamma: float | None = None,
     cli_body_font: str | None = None,
     cli_body_index: int | None = None,
     cli_body_mode: str | None = None,
     cli_body_threshold: int | None = None,
+    cli_body_gamma: float | None = None,
     cli_no_full: bool = False,
     force: bool = False,
 ) -> int:
@@ -669,7 +799,9 @@ def run_generation(
     full_out = gfx_dir / "builtin_full_cjk_font_data.inc"
 
     bundled_ui = repo_root / "tools/fonts/fusion-pixel/fusion-pixel-12px-monospaced-zh_hans.ttf"
-    ui_candidates = [str(bundled_ui), *CANDIDATE_FONTS]
+    ui_candidates = [*discover_local_fonts(repo_root, "ui"), str(bundled_ui), *CANDIDATE_FONTS]
+    body_candidates = [*discover_local_fonts(repo_root, "body"), *CANDIDATE_FONTS]
+
     ui_font_path, ui_disabled = resolve_font_path(
         cli_ui_font, "INKSLIP_UI_FONT", cli_font, candidates=ui_candidates
     )
@@ -679,22 +811,30 @@ def run_generation(
     ui_threshold = resolve_int_option(
         cli_ui_threshold, "INKSLIP_UI_FONT_THRESHOLD", cli_threshold, "INKSLIP_FONT_THRESHOLD", 90
     )
+    ui_gamma = resolve_float_option(
+        cli_ui_gamma, "INKSLIP_UI_FONT_GAMMA", cli_gamma, "INKSLIP_FONT_GAMMA", 1.0
+    )
 
-    body_font_path, body_disabled = resolve_font_path(cli_body_font, "INKSLIP_BODY_FONT", cli_font)
+    body_font_path, body_disabled = resolve_font_path(
+        cli_body_font, "INKSLIP_BODY_FONT", cli_font, candidates=body_candidates
+    )
     body_index = resolve_int_option(cli_body_index, "INKSLIP_BODY_FONT_INDEX", cli_index, "INKSLIP_FONT_INDEX", 0)
     body_raw_mode = resolve_str_option(cli_body_mode, "INKSLIP_BODY_FONT_MODE", cli_mode, "INKSLIP_FONT_MODE", "auto")
     body_mode = resolve_mode(body_raw_mode, body_font_path)
     body_threshold = resolve_int_option(
         cli_body_threshold, "INKSLIP_BODY_FONT_THRESHOLD", cli_threshold, "INKSLIP_FONT_THRESHOLD", 90
     )
+    body_gamma = resolve_float_option(
+        cli_body_gamma, "INKSLIP_BODY_FONT_GAMMA", cli_gamma, "INKSLIP_FONT_GAMMA", 1.0
+    )
     enable_full = (not cli_no_full) and env_bool_enabled("INKSLIP_FULL_FONT", True)
 
     ui_stamp = compute_stamp(
-        "ui", ui_font_path, ui_disabled, ui_index, ui_mode, ui_threshold, True,
+        "ui", ui_font_path, ui_disabled, ui_index, ui_mode, ui_threshold, ui_gamma, True,
         [*locale_files, *ui_sources],
     )
     full_stamp = compute_stamp(
-        "body", body_font_path, body_disabled, body_index, body_mode, body_threshold, enable_full,
+        "body", body_font_path, body_disabled, body_index, body_mode, body_threshold, body_gamma, enable_full,
         [extra_file],
     )
 
@@ -747,7 +887,7 @@ def run_generation(
                 Image, ImageDraw, ImageFont = pil
                 ui_cps = collect_ui_chars(ui_sources, locale_files)
                 ui_count, ui_bytes = generate_ui_data(
-                    ui_font_path, ui_index, ui_mode, ui_threshold, ui_cps, ui_out, ui_stamp,
+                    ui_font_path, ui_index, ui_mode, ui_threshold, ui_gamma, ui_cps, ui_out, ui_stamp,
                     Image, ImageDraw, ImageFont,
                 )
                 print(
@@ -777,7 +917,7 @@ def run_generation(
                 Image, ImageDraw, ImageFont = pil
                 full_cps = sorted(set(range(0x20, 0x7F)) | collect_gb2312_chars() | collect_extra_chars(extra_file))
                 full_count, full_bytes, skipped = generate_full_data(
-                    body_font_path, body_index, body_mode, body_threshold, full_cps, full_out, full_stamp,
+                    body_font_path, body_index, body_mode, body_threshold, body_gamma, full_cps, full_out, full_stamp,
                     Image, ImageDraw, ImageFont,
                 )
                 print(
@@ -794,14 +934,17 @@ def main() -> int:
     parser.add_argument("--index", type=int, default=None, help="Shared face index inside TTC")
     parser.add_argument("--mode", choices=["auto", "mono", "aa"], default=None)
     parser.add_argument("--threshold", type=int, default=None, help="Shared AA binarization threshold (0..255)")
+    parser.add_argument("--gamma", type=float, default=None, help="Shared AA stroke gamma (>0, default 1.0)")
     parser.add_argument("--ui-font", default=None, help="Override 12px UI font path (or 'none')")
     parser.add_argument("--ui-index", type=int, default=None, help="Override 12px UI face index inside TTC")
     parser.add_argument("--ui-mode", choices=["auto", "mono", "aa"], default=None)
     parser.add_argument("--ui-threshold", type=int, default=None, help="Override 12px UI AA threshold (0..255)")
+    parser.add_argument("--ui-gamma", type=float, default=None, help="Override 12px UI AA stroke gamma")
     parser.add_argument("--body-font", default=None, help="Override 16px body font path (or 'none')")
     parser.add_argument("--body-index", type=int, default=None, help="Override 16px body face index inside TTC")
     parser.add_argument("--body-mode", choices=["auto", "mono", "aa"], default=None)
     parser.add_argument("--body-threshold", type=int, default=None, help="Override 16px body AA threshold (0..255)")
+    parser.add_argument("--body-gamma", type=float, default=None, help="Override 16px body AA stroke gamma")
     parser.add_argument("--no-full", action="store_true", help="Skip 16px full font (generate 12px UI only)")
     parser.add_argument("--force", action="store_true", help="Force regeneration ignoring cache stamp")
     args = parser.parse_args()
@@ -813,14 +956,17 @@ def main() -> int:
         cli_index=args.index,
         cli_mode=args.mode,
         cli_threshold=args.threshold,
+        cli_gamma=args.gamma,
         cli_ui_font=args.ui_font,
         cli_ui_index=args.ui_index,
         cli_ui_mode=args.ui_mode,
         cli_ui_threshold=args.ui_threshold,
+        cli_ui_gamma=args.ui_gamma,
         cli_body_font=args.body_font,
         cli_body_index=args.body_index,
         cli_body_mode=args.body_mode,
         cli_body_threshold=args.body_threshold,
+        cli_body_gamma=args.body_gamma,
         cli_no_full=args.no_full,
         force=args.force,
     )
