@@ -2,7 +2,6 @@
 // Do not edit by hand; edit locales/*.json and run `python tools/gen_i18n.py`.
 #include "i18n.h"
 
-#include <cctype>
 #include <cstring>
 #include "progmem.h"
 
@@ -54,8 +53,8 @@ bool startsWithPrimary(const char* locale, const char* primary) {
 }
 
 #if INKSLIP_USE_PROGMEM
-constexpr size_t kTrSlotCount = 8u;
-constexpr size_t kTrSlotBytes = 96u;
+constexpr size_t kTrSlotCount = 6u;
+constexpr size_t kTrSlotBytes = 64u;
 char g_trSlots[kTrSlotCount][kTrSlotBytes];
 uint8_t g_trSlotNext = 0u;
 

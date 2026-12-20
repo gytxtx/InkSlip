@@ -14,6 +14,7 @@ import type {
   WeatherForm,
   WifiNetwork,
 } from './types';
+import { triggerBrowserDownload } from './utils/browser';
 
 const TOKEN_KEY = 'eink_web_token';
 
@@ -85,6 +86,40 @@ function request(url: string, init: RequestInit = {}): Promise<Response> {
   return enqueue(() => rawRequest(url, init));
 }
 
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await request(url, init);
+  if (res.status === 401) throw new AuthRequiredError();
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+async function requestOk(url: string, init?: RequestInit): Promise<boolean> {
+  try {
+    return (await request(url, init)).ok;
+  } catch {
+    return false;
+  }
+}
+
+async function requestStatus(
+  url: string,
+  init?: RequestInit,
+): Promise<{ ok: boolean; status: number }> {
+  try {
+    const res = await request(url, init);
+    return { ok: res.ok, status: res.status };
+  } catch {
+    return { ok: false, status: 0 };
+  }
+}
+
+function formPost(fields: Record<string, string> | URLSearchParams): RequestInit {
+  return {
+    method: 'POST',
+    body: fields instanceof URLSearchParams ? fields : new URLSearchParams(fields),
+  };
+}
+
 function uploadMultipartXhr(
   url: string,
   file: File,
@@ -133,11 +168,7 @@ export interface PinAuthResult {
 
 export async function authenticatePin(pin: string): Promise<PinAuthResult> {
   try {
-    const clean = pin.replace(/\D+/g, '');
-    const res = await request('/api/auth', {
-      method: 'POST',
-      body: new URLSearchParams({ pin: clean }),
-    });
+    const res = await request('/api/auth', formPost({ pin: pin.replace(/\D+/g, '') }));
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;
       token?: string;
@@ -157,61 +188,22 @@ export async function authenticatePin(pin: string): Promise<PinAuthResult> {
   }
 }
 
-export async function fetchStatus(): Promise<DeviceStatus> {
-  const res = await request('/api/status');
-  if (res.status === 401) throw new AuthRequiredError();
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+export const fetchStatus = (): Promise<DeviceStatus> => requestJson('/api/status');
+export const fetchBooks = (): Promise<BookItem[]> => requestJson('/api/books');
+export const fetchFonts = (): Promise<FontItem[]> => requestJson('/api/fonts');
+export const scanWifi = (): Promise<WifiNetwork[]> => requestJson('/api/wifi/scan');
+
+export const fetchBookBookmarks = (path: string, sd: boolean): Promise<BookBookmarksResult> =>
+  requestJson(`/api/book/bookmarks?path=${encodeURIComponent(path)}&sd=${sd ? 1 : 0}`);
+
+export function deleteBookBookmark(path: string, sd: boolean, offset?: number): Promise<boolean> {
+  let url = `/api/book/bookmarks?path=${encodeURIComponent(path)}&sd=${sd ? 1 : 0}`;
+  if (typeof offset === 'number') url += `&offset=${offset}`;
+  return requestOk(url, { method: 'DELETE' });
 }
 
-export async function fetchBooks(): Promise<BookItem[]> {
-  const res = await request('/api/books');
-  if (res.status === 401) throw new AuthRequiredError();
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
-}
-
-export async function fetchBookBookmarks(path: string, sd: boolean): Promise<BookBookmarksResult> {
-  const url = `/api/book/bookmarks?path=${encodeURIComponent(path)}&sd=${sd ? 1 : 0}`;
-  const res = await request(url);
-  if (res.status === 401) throw new AuthRequiredError();
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
-}
-
-export async function deleteBookBookmark(
-  path: string,
-  sd: boolean,
-  offset?: number,
-): Promise<boolean> {
-  try {
-    let url = `/api/book/bookmarks?path=${encodeURIComponent(path)}&sd=${sd ? 1 : 0}`;
-    if (typeof offset === 'number') url += `&offset=${offset}`;
-    const res = await request(url, { method: 'DELETE' });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-
-export async function resetBookProgress(path: string, sd: boolean): Promise<boolean> {
-  try {
-    const res = await request('/api/book/reset-progress', {
-      method: 'POST',
-      body: new URLSearchParams({ path, sd: sd ? '1' : '0' }),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-
-export async function fetchFonts(): Promise<FontItem[]> {
-  const res = await request('/api/fonts');
-  if (res.status === 401) throw new AuthRequiredError();
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
-}
+export const resetBookProgress = (path: string, sd: boolean): Promise<boolean> =>
+  requestOk('/api/book/reset-progress', formPost({ path, sd: sd ? '1' : '0' }));
 
 export async function fetchScreenSnapshot(): Promise<ScreenSnapshot | null> {
   try {
@@ -221,13 +213,11 @@ export async function fetchScreenSnapshot(): Promise<ScreenSnapshot | null> {
     const buf = await res.arrayBuffer();
     const width = Number(res.headers.get('X-Width') || 296);
     const height = Number(res.headers.get('X-Height') || 128);
-    const portrait = res.headers.get('X-Portrait') === '1';
-    const inverted = res.headers.get('X-Inverted') === '1';
     return {
       width: Number.isFinite(width) && width > 0 ? width : 296,
       height: Number.isFinite(height) && height > 0 ? height : 128,
-      portrait,
-      inverted,
+      portrait: res.headers.get('X-Portrait') === '1',
+      inverted: res.headers.get('X-Inverted') === '1',
       bytes: new Uint8Array(buf),
     };
   } catch (err) {
@@ -236,62 +226,28 @@ export async function fetchScreenSnapshot(): Promise<ScreenSnapshot | null> {
   }
 }
 
-export async function triggerDeviceAction(action: DeviceActionName): Promise<boolean> {
-  try {
-    const res = await request('/api/device/action', {
-      method: 'POST',
-      body: new URLSearchParams({ action }),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
+export const triggerDeviceAction = (action: DeviceActionName): Promise<boolean> =>
+  requestOk('/api/device/action', formPost({ action }));
 
 export async function fetchSleepNote(): Promise<SleepNoteData | null> {
   try {
-    const res = await request('/api/sleep/note');
-    if (res.status === 401) throw new AuthRequiredError();
-    if (!res.ok) return null;
-    return res.json();
+    return await requestJson<SleepNoteData>('/api/sleep/note');
   } catch (err) {
     if (err instanceof AuthRequiredError) throw err;
     return null;
   }
 }
 
-export async function saveSleepNote(note: SleepNoteData): Promise<boolean> {
-  try {
-    const res = await request('/api/sleep/note', {
-      method: 'POST',
-      body: new URLSearchParams({
-        title: note.title,
-        body: note.body,
-        qr: note.qr,
-      }),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
+export const saveSleepNote = (note: SleepNoteData): Promise<boolean> =>
+  requestOk('/api/sleep/note', formPost({ title: note.title, body: note.body, qr: note.qr }));
 
 export async function uploadSleepWallpaper(bytes: Uint8Array): Promise<boolean> {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const file = new File([copy], 'sleep.bin', { type: 'application/octet-stream' });
-  const res = await uploadMultipartXhr('/api/sleep/wallpaper', file);
-  return res.ok;
+  const file = new File([bytes.slice()], 'sleep.bin', { type: 'application/octet-stream' });
+  return (await uploadMultipartXhr('/api/sleep/wallpaper', file)).ok;
 }
 
-export async function deleteSleepWallpaper(): Promise<boolean> {
-  try {
-    const res = await request('/api/sleep/wallpaper', { method: 'DELETE' });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
+export const deleteSleepWallpaper = (): Promise<boolean> =>
+  requestOk('/api/sleep/wallpaper', { method: 'DELETE' });
 
 export async function uploadBookFile(
   file: File,
@@ -303,34 +259,14 @@ export async function uploadBookFile(
   return { ok: res.ok, status: res.status };
 }
 
-export async function deleteBook(path: string, sd: boolean): Promise<boolean> {
-  try {
-    const url = `/api/book?path=${encodeURIComponent(path)}&sd=${sd ? 1 : 0}`;
-    const res = await request(url, { method: 'DELETE' });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
+export const deleteBook = (path: string, sd: boolean): Promise<boolean> =>
+  requestOk(`/api/book?path=${encodeURIComponent(path)}&sd=${sd ? 1 : 0}`, { method: 'DELETE' });
 
-export async function restoreBook(path: string, sd: boolean): Promise<boolean> {
-  try {
-    const url = `/api/book/restore?path=${encodeURIComponent(path)}&sd=${sd ? 1 : 0}`;
-    const res = await request(url, { method: 'POST' });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
+export const restoreBook = (path: string, sd: boolean): Promise<boolean> =>
+  requestOk(`/api/book/restore?path=${encodeURIComponent(path)}&sd=${sd ? 1 : 0}`, { method: 'POST' });
 
-// --- Complete File Manager APIs ---
-export async function fetchFsList(sd: boolean, dir: string): Promise<FsListResult> {
-  const url = `/api/fs/list?sd=${sd ? 1 : 0}&dir=${encodeURIComponent(dir || '/')}`;
-  const res = await request(url);
-  if (res.status === 401) throw new AuthRequiredError();
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
-}
+export const fetchFsList = (sd: boolean, dir: string): Promise<FsListResult> =>
+  requestJson(`/api/fs/list?sd=${sd ? 1 : 0}&dir=${encodeURIComponent(dir || '/')}`);
 
 export async function uploadFsFile(
   sd: boolean,
@@ -345,18 +281,9 @@ export async function uploadFsFile(
 
 export async function downloadFsFile(sd: boolean, path: string, filename: string): Promise<boolean> {
   try {
-    const url = `/api/fs/download?sd=${sd ? 1 : 0}&path=${encodeURIComponent(path)}`;
-    const res = await request(url);
+    const res = await request(`/api/fs/download?sd=${sd ? 1 : 0}&path=${encodeURIComponent(path)}`);
     if (!res.ok) return false;
-    const blob = await res.blob();
-    const objUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = objUrl;
-    a.download = filename || 'download';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+    triggerBrowserDownload(await res.blob(), filename || 'download');
     return true;
   } catch {
     return false;
@@ -368,80 +295,42 @@ export async function previewFsFile(
   path: string,
 ): Promise<{ ok: boolean; text: string; truncated: boolean; totalSize: number }> {
   try {
-    const url = `/api/fs/preview?sd=${sd ? 1 : 0}&path=${encodeURIComponent(path)}`;
-    const res = await request(url);
+    const res = await request(`/api/fs/preview?sd=${sd ? 1 : 0}&path=${encodeURIComponent(path)}`);
     if (!res.ok) return { ok: false, text: '', truncated: false, totalSize: 0 };
     const text = await res.text();
-    const truncated = res.headers.get('X-Truncated') === '1';
-    const totalSize = Number(res.headers.get('X-File-Size') || text.length);
-    return { ok: true, text, truncated, totalSize };
+    return {
+      ok: true,
+      text,
+      truncated: res.headers.get('X-Truncated') === '1',
+      totalSize: Number(res.headers.get('X-File-Size') || text.length),
+    };
   } catch {
     return { ok: false, text: '', truncated: false, totalSize: 0 };
   }
 }
 
-export async function mkdirFs(sd: boolean, path: string): Promise<{ ok: boolean; status: number }> {
-  try {
-    const res = await request('/api/fs/mkdir', {
-      method: 'POST',
-      body: new URLSearchParams({ sd: sd ? '1' : '0', path }),
-    });
-    return { ok: res.ok, status: res.status };
-  } catch {
-    return { ok: false, status: 0 };
-  }
-}
+export const mkdirFs = (sd: boolean, path: string): Promise<{ ok: boolean; status: number }> =>
+  requestStatus('/api/fs/mkdir', formPost({ sd: sd ? '1' : '0', path }));
 
-export async function renameFs(
+export const renameFs = (
   sd: boolean,
   from: string,
   to: string,
-): Promise<{ ok: boolean; status: number }> {
-  try {
-    const res = await request('/api/fs/rename', {
-      method: 'POST',
-      body: new URLSearchParams({ sd: sd ? '1' : '0', from, to }),
-    });
-    return { ok: res.ok, status: res.status };
-  } catch {
-    return { ok: false, status: 0 };
-  }
-}
+): Promise<{ ok: boolean; status: number }> =>
+  requestStatus('/api/fs/rename', formPost({ sd: sd ? '1' : '0', from, to }));
 
-export async function deleteFsItem(
+export const deleteFsItem = (
   sd: boolean,
   path: string,
   permanent: boolean,
-): Promise<{ ok: boolean; status: number }> {
-  try {
-    const url =
-      `/api/fs/item?sd=${sd ? 1 : 0}&path=${encodeURIComponent(path)}` +
-      `&permanent=${permanent ? 1 : 0}`;
-    const res = await request(url, { method: 'DELETE' });
-    return { ok: res.ok, status: res.status };
-  } catch {
-    return { ok: false, status: 0 };
-  }
-}
+): Promise<{ ok: boolean; status: number }> =>
+  requestStatus(
+    `/api/fs/item?sd=${sd ? 1 : 0}&path=${encodeURIComponent(path)}&permanent=${permanent ? 1 : 0}`,
+    { method: 'DELETE' },
+  );
 
-export async function restoreFsItem(sd: boolean, path: string): Promise<boolean> {
-  try {
-    const res = await request('/api/fs/restore', {
-      method: 'POST',
-      body: new URLSearchParams({ sd: sd ? '1' : '0', path }),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-
-export async function scanWifi(): Promise<WifiNetwork[]> {
-  const res = await request('/api/wifi/scan');
-  if (res.status === 401) throw new AuthRequiredError();
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
-}
+export const restoreFsItem = (sd: boolean, path: string): Promise<boolean> =>
+  requestOk('/api/fs/restore', formPost({ sd: sd ? '1' : '0', path }));
 
 export async function uploadOtaFirmware(
   file: File,
@@ -457,17 +346,10 @@ export async function uploadOtaFirmware(
   }
 }
 
-export async function selectFont(path: string): Promise<boolean> {
-  try {
-    const url = `/api/font?path=${encodeURIComponent(path)}`;
-    const res = await request(url, { method: 'POST' });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
+export const selectFont = (path: string): Promise<boolean> =>
+  requestOk(`/api/font?path=${encodeURIComponent(path)}`, { method: 'POST' });
 
-export async function syncWeather(form: WeatherForm): Promise<boolean> {
+export function syncWeather(form: WeatherForm): Promise<boolean> {
   const params = new URLSearchParams({
     city: form.city.trim(),
     cond: form.cond.trim(),
@@ -491,35 +373,16 @@ export async function syncWeather(form: WeatherForm): Promise<boolean> {
       params.set(`f${i}`, `${lbl}|${cond}|${lo}|${hi}|${slot}|${code}`);
     }
   }
-  try {
-    const res = await request('/api/weather', { method: 'POST', body: params });
-    return res.ok;
-  } catch {
-    return false;
-  }
+  return requestOk('/api/weather', formPost(params));
 }
 
-export function saveLanguage(locale: Lang): Promise<boolean> {
-  return saveConfig({ locale });
-}
+export const saveLanguage = (locale: Lang): Promise<boolean> => saveConfig({ locale });
 
-export async function saveConfig(cfg: Partial<ConfigForm>): Promise<boolean> {
-  try {
-    const res = await request('/api/config', { method: 'POST', body: encodeConfigForm(cfg) });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
+export const saveConfig = (cfg: Partial<ConfigForm>): Promise<boolean> =>
+  requestOk('/api/config', formPost(encodeConfigForm(cfg)));
 
-export async function resetConfig(): Promise<boolean> {
-  try {
-    const res = await request('/api/config/reset', { method: 'POST' });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
+export const resetConfig = (): Promise<boolean> =>
+  requestOk('/api/config/reset', { method: 'POST' });
 
 export async function syncTime(now = new Date()): Promise<TimeSyncResult | null> {
   const body = new URLSearchParams({
@@ -531,7 +394,7 @@ export async function syncTime(now = new Date()): Promise<TimeSyncResult | null>
     second: String(now.getUTCSeconds()),
   });
   try {
-    const res = await request('/api/time', { method: 'POST', body });
+    const res = await request('/api/time', formPost(body));
     if (!res.ok) return null;
     return res.json();
   } catch {

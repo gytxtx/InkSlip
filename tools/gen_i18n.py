@@ -23,8 +23,8 @@ FW_I18N_H = REPO_ROOT / "firmware" / "lib" / "ui" / "i18n.h"
 FW_I18N_CPP = REPO_ROOT / "firmware" / "lib" / "ui" / "i18n.cpp"
 WEB_I18N_GEN = REPO_ROOT / "web" / "src" / "i18n_generated.ts"
 
-TR_SLOT_BYTES = 96
-TR_SLOT_COUNT = 8
+TR_SLOT_BYTES = 64
+TR_SLOT_COUNT = 6
 
 FORBIDDEN_MIDDLE_DOTS = {
     "\u00B7": "U+00B7",
@@ -374,7 +374,6 @@ def generate_fw_source(locales: list[tuple[pathlib.Path, dict[str, Any]]]) -> st
         "// Do not edit by hand; edit locales/*.json and run `python tools/gen_i18n.py`.",
         '#include "i18n.h"',
         "",
-        "#include <cctype>",
         "#include <cstring>",
         '#include "progmem.h"',
         "",
@@ -716,43 +715,57 @@ def generate_web_ts(locales: list[tuple[pathlib.Path, dict[str, Any]]]) -> str:
         lines.append(f"  readonly {k}: ({sig}) => string;")
     lines.append("}")
     lines.append("")
+    lines.append("const _STR_KEYS = [")
+    for k in web_str_keys:
+        lines.append(f"  {ts_escape_str(k)},")
+    lines.append("] as const;")
+    lines.append("")
+    lines.append("function _buildLocale(")
+    lines.append("  condVals: readonly string[],")
+    lines.append("  dayVals: readonly string[],")
+    lines.append("  strVals: readonly string[],")
+    lines.append("  templates: Record<string, (...args: never[]) => string>,")
+    lines.append("): Messages {")
+    lines.append("  const cond: Record<string, string> = {};")
+    lines.append("  WEATHER_COND_KEYS.forEach((k, i) => { cond[k] = condVals[i]; });")
+    lines.append("  const day: Record<string, string> = {};")
+    lines.append("  WEATHER_DAY_KEYS.forEach((k, i) => { day[k] = dayVals[i]; });")
+    lines.append("  const out: Record<string, unknown> = { weather: { cond, day }, ...templates };")
+    lines.append("  _STR_KEYS.forEach((k, i) => { out[k] = strVals[i]; });")
+    lines.append("  return out as unknown as Messages;")
+    lines.append("}")
+    lines.append("")
     lines.append("export const I18N: Record<LocaleCode, Messages> = {")
 
     for _, d in locales:
         code = d["_meta"]["code"]
-        lines.append(f"  {ts_escape_str(code)}: {{")
-        lines.append("    weather: {")
-        lines.append("      cond: {")
-        for ck in WEATHER_COND_KEYS:
-            lines.append(f"        {ck}: {ts_escape_str(d['shared']['weather']['cond'][ck])},")
-        lines.append("      },")
-        lines.append("      day: {")
-        for dk in WEATHER_DAY_KEYS:
-            lines.append(f"        {dk}: {ts_escape_str(d['shared']['weather']['day'][dk])},")
-        lines.append("      },")
-        lines.append("    },")
-
+        lines.append(f"  {ts_escape_str(code)}: _buildLocale(")
+        lines.append("    [" + ", ".join(ts_escape_str(d["shared"]["weather"]["cond"][ck]) for ck in WEATHER_COND_KEYS) + "],")
+        lines.append("    [" + ", ".join(ts_escape_str(d["shared"]["weather"]["day"][dk]) for dk in WEATHER_DAY_KEYS) + "],")
+        lines.append("    [")
         for k in web_str_keys:
-            lines.append(f"    {k}: {ts_escape_str(d['web']['strings'][k])},")
-
+            lines.append(f"      {ts_escape_str(d['web']['strings'][k])},")
+        lines.append("    ],")
+        lines.append("    {")
         for k in web_tpl_keys:
             entry = d["web"]["templates"][k]
             param_names = [p.split(":")[0] for p in entry["params"]]
             param_types = {p.split(":")[0]: p.split(":")[1] for p in entry["params"]}
             args = ", ".join(param_names)
+            typed_args = ", ".join(entry["params"])
             if "template" in entry:
                 body = ts_template_literal(entry["template"], param_types)
-                lines.append(f"    {k}: ({args}) => {body},")
+                lines.append(f"      {k}: ({typed_args}) => {body},")
             else:
                 count_var = param_names[0]
                 one_body = ts_template_literal(entry["one"], param_types)
                 other_body = ts_template_literal(entry["other"], param_types)
                 if one_body == other_body:
-                    lines.append(f"    {k}: ({args}) => {other_body},")
+                    lines.append(f"      {k}: ({typed_args}) => {other_body},")
                 else:
-                    lines.append(f"    {k}: ({args}) => ({count_var} === 1 ? {one_body} : {other_body}),")
-
-        lines.append("  },")
+                    lines.append(f"      {k}: ({typed_args}) => ({count_var} === 1 ? {one_body} : {other_body}),")
+        lines.append("    } as Record<string, (...args: never[]) => string>,")
+        lines.append("  ),")
     lines.append("};")
     lines.append("")
     return "\n".join(lines)

@@ -304,10 +304,11 @@ function mockDeviceApi(): Plugin {
         }
 
         if (url.pathname === '/api/screen' && method === 'GET') {
+          const portrait = state.config.readerOrientation === 'portrait';
           res.setHeader('Content-Type', 'application/octet-stream');
-          res.setHeader('X-Width', '296');
-          res.setHeader('X-Height', '128');
-          res.setHeader('X-Portrait', state.config.readerOrientation === 'portrait' ? '1' : '0');
+          res.setHeader('X-Width', portrait ? '128' : '296');
+          res.setHeader('X-Height', portrait ? '296' : '128');
+          res.setHeader('X-Portrait', portrait ? '1' : '0');
           res.setHeader('X-Inverted', state.config.invertDisplay ? '1' : '0');
           res.end(screenBuf);
           return;
@@ -316,8 +317,14 @@ function mockDeviceApi(): Plugin {
         if (url.pathname === '/api/device/action' && method === 'POST') {
           const params = new URLSearchParams(await readBody(req));
           const action = params.get('action') || '';
-          if (action === 'full_refresh') state.fullRefreshes += 1;
+          const allowed = new Set(['full_refresh', 'exit_transfer', 'sleep', 'storage_clear', 'reboot']);
           res.setHeader('Content-Type', 'application/json');
+          if (!allowed.has(action)) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ ok: false, error: 'invalid_action' }));
+            return;
+          }
+          if (action === 'full_refresh') state.fullRefreshes += 1;
           res.end(JSON.stringify({ ok: true, action }));
           return;
         }
@@ -330,12 +337,20 @@ function mockDeviceApi(): Plugin {
           }
           if (method === 'POST') {
             const params = new URLSearchParams(await readBody(req));
-            sleepNote = {
-              title: params.get('title') || '',
-              body: params.get('body') || '',
-              qr: params.get('qr') || '',
-            };
-            state.hasSleepNote = Boolean(sleepNote.title || sleepNote.body || sleepNote.qr);
+            const title = params.get('title') || '';
+            const body = params.get('body') || '';
+            const qr = params.get('qr') || '';
+            if (
+              Buffer.byteLength(title, 'utf8') >= 40 ||
+              Buffer.byteLength(body, 'utf8') >= 240 ||
+              Buffer.byteLength(qr, 'utf8') >= 96
+            ) {
+              res.statusCode = 400;
+              res.end('note too long');
+              return;
+            }
+            sleepNote = { title, body, qr };
+            state.hasSleepNote = Boolean(title || body || qr);
             res.end('ok');
             return;
           }
@@ -858,8 +873,12 @@ export default defineConfig(() => {
           },
         }
       : undefined,
+    esbuild: {
+      legalComments: 'none',
+    },
     build: {
       target: 'es2020',
+      modulePreload: false,
       assetsInlineLimit: 100_000_000,
       cssCodeSplit: false,
       minify: 'esbuild',

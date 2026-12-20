@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { uploadBookFile } from '../api';
 import type { Messages } from '../i18n';
 import { formatBytes, formatUptime, weatherCondText, weatherDaySlotText } from '../i18n';
 import type {
@@ -10,11 +11,15 @@ import type {
   WeatherData,
   WeatherForm,
 } from '../types';
+import {
+  triggerBrowserDownload,
+  truncateUtf8Bytes,
+  uploadFilesSequential,
+} from '../utils/browser';
 import { fetchOpenMeteoWeather } from '../utils/openMeteo';
-import { maybeConvertTxtToUtf8 } from '../utils/textEncode';
 import { EinkScreenCanvas } from './EinkScreenCanvas';
 import { EinkSlipCard } from './EinkSlipCard';
-import { InkCheckbox } from './UiPrimitives';
+import { InkCheckbox, Modal } from './UiPrimitives';
 import {
   IconBookmark,
   IconBookOpen,
@@ -44,14 +49,11 @@ interface OverviewTabProps {
   onRefreshScreen: () => void;
   onSyncTime: () => void;
   onDeviceAction: (action: DeviceActionName) => Promise<void>;
-  onUploadFiles: (
-    files: File[],
-    onProgress: (cur: number, total: number, pct: number) => void,
-  ) => Promise<boolean>;
   onSyncWeather: (form: WeatherForm) => Promise<boolean>;
   onGoLibrary: () => void;
   onNotify: (msg: string) => void;
   onConfirm: (opts: ConfirmOptions) => Promise<boolean>;
+  onRefreshStatus: (withFonts?: boolean) => void;
 }
 
 function emptyForecast() {
@@ -100,11 +102,11 @@ export function OverviewTab({
   onRefreshScreen,
   onSyncTime,
   onDeviceAction,
-  onUploadFiles,
   onSyncWeather,
   onGoLibrary,
   onNotify,
   onConfirm,
+  onRefreshStatus,
 }: OverviewTabProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const screenCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -139,29 +141,35 @@ export function OverviewTab({
     });
   }
 
+  const handleCanvasReady = useCallback((c: HTMLCanvasElement | null) => {
+    screenCanvasRef.current = c;
+  }, []);
+
   async function handleUpload() {
     if (!files.length || uploadState) return;
-    const prepared: File[] = [];
-    let transcodedEnc = '';
-    for (const f of files) {
-      if (autoUtf8 && f.name.toLowerCase().endsWith('.txt')) {
-        const res = await maybeConvertTxtToUtf8(f);
-        prepared.push(res.file);
-        if (res.converted) transcodedEnc = res.sourceEncoding;
-      } else {
-        prepared.push(f);
-      }
-    }
-    setUploadState({ cur: 1, total: prepared.length, pct: 0 });
+    const hasFonts = files.some((f) => f.name.toLowerCase().endsWith('.rfnt'));
+    setUploadState({ cur: 1, total: files.length, pct: 0 });
     try {
-      const ok = await onUploadFiles(prepared, (cur, total, pct) => {
-        setUploadState({ cur, total, pct });
-      });
-      if (ok) {
-        if (transcodedEnc) onNotify(`${t.uploadOk} | ${t.transcodedNote(transcodedEnc)}`);
+      const res = await uploadFilesSequential(
+        files,
+        (file, onPct) => uploadBookFile(file, onPct),
+        {
+          autoUtf8,
+          onProgress: (cur, total, pct) => setUploadState({ cur, total, pct }),
+        },
+      );
+      if (res.ok) {
+        onNotify(
+          res.transcodedEnc
+            ? `${t.uploadOk} | ${t.transcodedNote(res.transcodedEnc)}`
+            : t.uploadOk,
+        );
         setFiles([]);
         if (fileRef.current) fileRef.current.value = '';
+      } else {
+        onNotify(res.conflict ? t.conflict : t.uploadFail);
       }
+      onRefreshStatus(hasFonts);
     } finally {
       setUploadState(null);
     }
@@ -170,13 +178,7 @@ export function OverviewTab({
   function handleExportPng() {
     const cvs = screenCanvasRef.current;
     if (!cvs || !screen) return;
-    const url = cvs.toDataURL('image/png');
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `inkslip-screen-${Date.now()}.png`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    triggerBrowserDownload(cvs.toDataURL('image/png'), `inkslip-screen-${Date.now()}.png`);
     onNotify(t.screenSavedPng);
   }
 
@@ -353,9 +355,7 @@ export function OverviewTab({
             <EinkScreenCanvas
               snapshot={screen}
               emptyText={t.screenUnavailable}
-              onCanvasReady={(c) => {
-                screenCanvasRef.current = c;
-              }}
+              onCanvasReady={handleCanvasReady}
             />
 
             <div class="remote-grid">
@@ -710,55 +710,50 @@ export function OverviewTab({
       </div>
 
       {/* Weather Edit Modal */}
-      {wxModalOpen && (
-        <div class="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setWxModalOpen(false)}>
-          <div class="modal-card modal-wide" onClick={(e) => e.stopPropagation()}>
-            <div class="card-head">
-              <h2>{t.wxModalTitle}</h2>
+      <Modal
+        open={wxModalOpen}
+        title={t.wxModalTitle}
+        wide
+        ariaClose={t.ariaClose}
+        onClose={() => setWxModalOpen(false)}
+      >
+        <form onSubmit={handleWeatherSubmit}>
+          <div class="field">
+            <label for="wxCity">{t.lblCity}</label>
+            <div class="input-with-btn">
+              <input
+                id="wxCity"
+                type="text"
+                maxLength={23}
+                placeholder={t.phCity}
+                value={wx.city}
+                onInput={(e) => setWx({ ...wx, city: truncateUtf8Bytes(e.currentTarget.value, 23) })}
+              />
               <button
                 type="button"
-                class="btn-icon btn-outline"
-                aria-label={t.ariaClose}
-                onClick={() => setWxModalOpen(false)}
+                class="btn-outline"
+                disabled={wxFetching}
+                onClick={() => void handleAutoFetchWeather(false)}
               >
-                <IconX size={14} />
+                {wxFetching ? t.wxFetching : t.wxAutoBtn}
               </button>
             </div>
-            <form onSubmit={handleWeatherSubmit}>
-              <div class="field">
-                <label for="wxCity">{t.lblCity}</label>
-                <div class="input-with-btn">
-                  <input
-                    id="wxCity"
-                    type="text"
-                    maxLength={20}
-                    placeholder={t.phCity}
-                    value={wx.city}
-                    onInput={(e) => setWx({ ...wx, city: e.currentTarget.value })}
-                  />
-                  <button
-                    type="button"
-                    class="btn-outline"
-                    disabled={wxFetching}
-                    onClick={() => void handleAutoFetchWeather(false)}
-                  >
-                    {wxFetching ? t.wxFetching : t.wxAutoBtn}
-                  </button>
-                </div>
-              </div>
+          </div>
 
-              <div class="grid2">
-                <div class="field">
-                  <label for="wxCond">{t.lblCond}</label>
-                  <input
-                    id="wxCond"
-                    type="text"
-                    maxLength={16}
-                    placeholder={t.phCond}
-                    value={wx.cond}
-                    onInput={(e) => setWx({ ...wx, cond: e.currentTarget.value, condCode: 0 })}
-                  />
-                </div>
+          <div class="grid2">
+            <div class="field">
+              <label for="wxCond">{t.lblCond}</label>
+              <input
+                id="wxCond"
+                type="text"
+                maxLength={19}
+                placeholder={t.phCond}
+                value={wx.cond}
+                onInput={(e) =>
+                  setWx({ ...wx, cond: truncateUtf8Bytes(e.currentTarget.value, 19), condCode: 0 })
+                }
+              />
+            </div>
                 <div class="field">
                   <label for="wxTemp">{t.lblTemp}</label>
                   <input
@@ -862,9 +857,7 @@ export function OverviewTab({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
     </div>
   );
 }

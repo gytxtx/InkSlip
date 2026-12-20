@@ -15,7 +15,6 @@ import {
   syncTime,
   syncWeather,
   triggerDeviceAction,
-  uploadBookFile,
 } from './api';
 import { FileManagerTab } from './components/FileManagerTab';
 import {
@@ -117,15 +116,22 @@ export function App() {
   }, [lang]);
 
   useEffect(() => {
-    if (theme === 'system') {
-      document.documentElement.removeAttribute('data-theme');
-    } else {
-      document.documentElement.setAttribute('data-theme', theme);
-    }
+    const mq = typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-color-scheme: dark)')
+      : null;
+    const apply = () => {
+      const resolved = theme === 'system' ? (mq?.matches ? 'dark' : 'light') : theme;
+      document.documentElement.setAttribute('data-theme', resolved);
+    };
+    apply();
     try {
       localStorage.setItem(THEME_KEY, theme);
     } catch {
       // ignore storage errors
+    }
+    if (theme === 'system' && mq) {
+      mq.addEventListener('change', apply);
+      return () => mq.removeEventListener('change', apply);
     }
   }, [theme]);
 
@@ -159,38 +165,44 @@ export function App() {
     }
   }, []);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const loadFonts = useCallback(async () => {
     try {
-      const s = await fetchStatus();
-      setAuthState('authenticated');
-      setStatus(s);
-      const nextLang = s.config.locale;
-      setLang(nextLang);
-      langRef.current = nextLang;
-      cacheLocale(nextLang);
-
-      // Status is enough to render the console; fonts load in the background.
-      // The screen preview is fetched only on manual refresh.
-      setLoading(false);
-      void fetchFonts()
-        .then(setFonts)
-        .catch(() => undefined);
-
-      if (!s.timeValid) {
-        void handleSyncTime(true);
-      }
-    } catch (err) {
-      if (err instanceof AuthRequiredError) {
-        setAuthState('locked');
-        setStatus(null);
-      } else {
-        showToast(I18N[langRef.current].errConn);
-      }
-    } finally {
-      setLoading(false);
+      setFonts(await fetchFonts());
+    } catch {
+      // ignore background font fetch errors
     }
-  }, [handleSyncTime, showToast]);
+  }, []);
+
+  const loadStatus = useCallback(
+    async (withFonts = false) => {
+      setLoading(true);
+      try {
+        const s = await fetchStatus();
+        setAuthState('authenticated');
+        setStatus(s);
+        const nextLang = s.config.locale;
+        setLang(nextLang);
+        langRef.current = nextLang;
+        cacheLocale(nextLang);
+
+        setLoading(false);
+        if (withFonts) void loadFonts();
+        if (!s.timeValid) void handleSyncTime(true);
+      } catch (err) {
+        if (err instanceof AuthRequiredError) {
+          setAuthState('locked');
+          setStatus(null);
+        } else {
+          showToast(I18N[langRef.current].errConn);
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [handleSyncTime, loadFonts, showToast],
+  );
+
+  const loadAll = useCallback(() => loadStatus(true), [loadStatus]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
@@ -256,7 +268,7 @@ export function App() {
       langRef.current = resolved;
       setStatus((prev) => (prev ? { ...prev, config: { ...prev.config, locale: resolved } } : prev));
       showToast(I18N[resolved].saved);
-      window.setTimeout(() => void loadAll(), 350);
+      window.setTimeout(() => void loadStatus(false), 350);
     } else {
       showToast(t.saveFail);
     }
@@ -280,46 +292,23 @@ export function App() {
     }
   }
 
-  async function handleUploadFiles(
-    files: File[],
-    onProgress: (cur: number, total: number, pct: number) => void,
-  ): Promise<boolean> {
-    if (!files.length) {
-      showToast(t.pickFile);
-      return false;
-    }
-    let allOk = true;
-    for (let i = 0; i < files.length; i++) {
-      onProgress(i + 1, files.length, 0);
-      const res = await uploadBookFile(files[i], (pct) => onProgress(i + 1, files.length, pct));
-      if (!res.ok) {
-        allOk = false;
-        showToast(res.status === 409 ? t.conflict : t.uploadFail);
-        break;
-      }
-    }
-    if (allOk) showToast(t.uploadOk);
-    await loadAll();
-    return allOk;
-  }
-
   async function handleSelectFont(path: string) {
     const ok = await selectFont(path);
     showToast(ok ? t.fontSwitched : t.fontFail);
-    await loadAll();
+    await loadStatus(true);
   }
 
   async function handleSyncWeather(form: WeatherForm): Promise<boolean> {
     const ok = await syncWeather(form);
     showToast(ok ? t.wxOk : t.wxFail);
-    if (ok) await loadAll();
+    if (ok) await loadStatus(false);
     return ok;
   }
 
   async function handleSaveConfig(cfg: ConfigForm): Promise<boolean> {
     const ok = await saveConfig(cfg);
     showToast(ok ? t.saved : t.saveFail);
-    if (ok) await loadAll();
+    if (ok) await loadStatus(false);
     return ok;
   }
 
@@ -333,7 +322,7 @@ export function App() {
     if (!confirmed) return;
     const ok = await resetConfig();
     showToast(ok ? t.resetOk : t.resetFail);
-    await loadAll();
+    await loadStatus(true);
   }
 
   const navItems: Array<{ id: TabId; label: string; icon: (sz: number) => JSX.Element }> = [
@@ -530,11 +519,11 @@ export function App() {
                     onRefreshScreen={() => void loadScreen()}
                     onSyncTime={() => void handleSyncTime(false)}
                     onDeviceAction={handleDeviceAction}
-                    onUploadFiles={handleUploadFiles}
                     onSyncWeather={handleSyncWeather}
                     onGoLibrary={() => setTab('library')}
                     onNotify={showToast}
                     onConfirm={askConfirm}
+                    onRefreshStatus={(withFonts) => void loadStatus(Boolean(withFonts))}
                   />
                 )}
                 {tab === 'library' && (
@@ -546,7 +535,7 @@ export function App() {
                     onSelectFont={handleSelectFont}
                     onNotify={showToast}
                     onConfirm={askConfirm}
-                    onChanged={loadAll}
+                    onChanged={(withFonts) => loadStatus(Boolean(withFonts))}
                   />
                 )}
                 {tab === 'files' && (
@@ -557,7 +546,7 @@ export function App() {
                     onSelectFont={handleSelectFont}
                     onNotify={showToast}
                     onConfirm={askConfirm}
-                    onChanged={loadAll}
+                    onChanged={(withFonts) => loadStatus(Boolean(withFonts))}
                   />
                 )}
                 {tab === 'settings' && (

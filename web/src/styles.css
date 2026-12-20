@@ -18,28 +18,6 @@
   --toast-fg: #ffffff;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --bg: #080808;
-    --surface: #111111;
-    --surface-sub: #1b1b1b;
-    --fg: #f4f4f4;
-    --muted: #9a9a9a;
-    --border: #2e2e2e;
-    --border-strong: #ededed;
-    --accent: #f4f4f4;
-    --accent-fg: #080808;
-    --accent-soft: #222222;
-    --shadow: 2px 2px 0 #383838;
-    --danger: #f87171;
-    --danger-bg: #2a1215;
-    --danger-fg: #080808;
-    --toast-bg: #f4f4f4;
-    --toast-fg: #080808;
-  }
-}
-
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #080808;
@@ -466,10 +444,6 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.tabular {
-  font-variant-numeric: tabular-nums;
-}
-
 .truncate {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -509,12 +483,6 @@ body {
 .pill-muted {
   border-color: var(--border);
   color: var(--muted);
-}
-
-.pill-danger {
-  border-color: var(--danger);
-  color: var(--danger);
-  background: var(--danger-bg);
 }
 
 /* E-Ink Live Screen Preview */
@@ -563,7 +531,13 @@ body {
 
 @media (min-width: 520px) {
   .remote-grid {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (min-width: 720px) {
+  .remote-grid {
+    grid-template-columns: repeat(5, 1fr);
   }
 }
 
@@ -773,19 +747,13 @@ body {
 }
 
 input,
-select,
 textarea,
 button {
   font: inherit;
   color: var(--fg);
 }
 
-input[type="text"],
-input[type="password"],
-input[type="number"],
-input[type="search"],
-textarea,
-select {
+:is(input[type="text"], input[type="password"], input[type="number"], input[type="search"], textarea) {
   width: 100%;
   min-height: 38px;
   padding: 7px 10px;
@@ -795,21 +763,11 @@ select {
   transition: border-color 0.1s, background-color 0.1s, box-shadow 0.1s;
 }
 
-input[type="text"]:hover:not(:disabled),
-input[type="password"]:hover:not(:disabled),
-input[type="number"]:hover:not(:disabled),
-input[type="search"]:hover:not(:disabled),
-textarea:hover:not(:disabled),
-select:hover:not(:disabled) {
+:is(input[type="text"], input[type="password"], input[type="number"], input[type="search"], textarea):hover:not(:disabled) {
   border-color: var(--muted);
 }
 
-input[type="text"]:focus,
-input[type="password"]:focus,
-input[type="number"]:focus,
-input[type="search"]:focus,
-textarea:focus,
-select:focus {
+:is(input[type="text"], input[type="password"], input[type="number"], input[type="search"], textarea):focus {
   border-color: var(--border-strong);
   box-shadow: inset 0 0 0 1px var(--border-strong);
   outline: none;
@@ -822,7 +780,6 @@ input[type="range"] {
 }
 
 input:disabled,
-select:disabled,
 textarea:disabled {
   background: var(--surface-sub);
   color: var(--muted);
@@ -868,11 +825,6 @@ input[type="search"]::-webkit-search-cancel-button {
   -webkit-appearance: none;
   appearance: none;
   display: none;
-}
-
-select option {
-  background: var(--surface);
-  color: var(--fg);
 }
 
 /* Monochrome Checkbox (uses Lucide Check SVG via InkCheckbox) */
@@ -1581,8 +1533,13 @@ button:disabled {
   overflow-y: auto;
   background: var(--surface);
   border: 1.5px solid var(--border-strong);
-  box-shadow: 4px 4px 0 #0a0a0a;
+  box-shadow: var(--shadow);
   padding: 16px;
+}
+
+.menu-popover.open-up {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 
 .modal-card.modal-wide {

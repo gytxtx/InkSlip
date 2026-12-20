@@ -1,7 +1,117 @@
+import type { ComponentChildren, JSX, RefObject } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { JSX } from 'preact';
+import { formatBytes } from '../i18n';
 import type { ConfirmOptions } from '../types';
-import { IconCheck, IconChevronDown, IconMore, IconSearch, IconX } from './Icons';
+import { IconCheck, IconChevronDown, IconDownload, IconMore, IconSearch, IconX } from './Icons';
+
+function useDismissible(
+  open: boolean,
+  ref: RefObject<HTMLElement>,
+  onClose: () => void,
+) {
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open, ref, onClose]);
+}
+
+interface ModalProps {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  wide?: boolean;
+  danger?: boolean;
+  ariaClose?: string;
+  children: ComponentChildren;
+}
+
+export function Modal({ open, title, onClose, wide, danger, ariaClose, children }: ModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div class="modal-backdrop" role="dialog" aria-modal="true" onClick={onClose}>
+      <div
+        class={`modal-card${wide ? ' modal-wide' : ''}${danger ? ' modal-danger' : ''}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div class="card-head">
+          <h2 class="truncate">{title}</h2>
+          <button
+            type="button"
+            class="btn-icon btn-outline"
+            aria-label={ariaClose}
+            onClick={onClose}
+          >
+            <IconX size={14} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+interface TextPreviewModalProps {
+  open: boolean;
+  title: string;
+  text: string;
+  truncated: boolean;
+  totalSize: number;
+  truncatedLabel: (sizeText: string) => string;
+  downloadLabel: string;
+  confirmLabel: string;
+  onDownload: () => void;
+  onClose: () => void;
+}
+
+export function TextPreviewModal({
+  open,
+  title,
+  text,
+  truncated,
+  totalSize,
+  truncatedLabel,
+  downloadLabel,
+  confirmLabel,
+  onDownload,
+  onClose,
+}: TextPreviewModalProps) {
+  return (
+    <Modal open={open} title={title} wide onClose={onClose}>
+      {truncated && <div class="muted small desc">{truncatedLabel(formatBytes(totalSize))}</div>}
+      <pre class="preview-box mono">{text}</pre>
+      <div class="action-row">
+        <button type="button" class="btn-outline" onClick={onDownload}>
+          <IconDownload size={14} />
+          <span>{downloadLabel}</span>
+        </button>
+        <button type="button" class="btn-primary" onClick={onClose}>
+          {confirmLabel}
+        </button>
+      </div>
+    </Modal>
+  );
+}
 
 interface ConfirmDialogProps {
   options: ConfirmOptions | null;
@@ -16,45 +126,28 @@ export function ConfirmDialog({
   defaultConfirm,
   onResolve,
 }: ConfirmDialogProps) {
-  useEffect(() => {
-    if (!options) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onResolve(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [options, onResolve]);
-
-  if (!options) return null;
-
   return (
-    <div class="modal-backdrop" role="dialog" aria-modal="true" onClick={() => onResolve(false)}>
-      <div
-        class={`modal-card${options.danger ? ' modal-danger' : ''}`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div class="card-head">
-          <h2>{options.title}</h2>
-          <button type="button" class="btn-icon btn-outline" onClick={() => onResolve(false)}>
-            <IconX size={14} />
-          </button>
-        </div>
-        <p class="desc">{options.message}</p>
-        <div class="action-row">
-          <button type="button" class="btn-outline" onClick={() => onResolve(false)}>
-            {options.cancelLabel || defaultCancel}
-          </button>
-          <button
-            type="button"
-            class={options.danger ? 'btn-danger-solid' : 'btn-primary'}
-            onClick={() => onResolve(true)}
-            autoFocus
-          >
-            {options.confirmLabel || defaultConfirm}
-          </button>
-        </div>
+    <Modal
+      open={Boolean(options)}
+      title={options?.title || ''}
+      danger={options?.danger}
+      onClose={() => onResolve(false)}
+    >
+      <p class="desc">{options?.message}</p>
+      <div class="action-row">
+        <button type="button" class="btn-outline" onClick={() => onResolve(false)}>
+          {options?.cancelLabel || defaultCancel}
+        </button>
+        <button
+          type="button"
+          class={options?.danger ? 'btn-danger-solid' : 'btn-primary'}
+          onClick={() => onResolve(true)}
+          autoFocus
+        >
+          {options?.confirmLabel || defaultConfirm}
+        </button>
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -74,25 +167,10 @@ interface OverflowMenuProps {
 
 export function OverflowMenu({ label, items, disabled }: OverflowMenuProps) {
   const [open, setOpen] = useState(false);
+  const [openUp, setOpenUp] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('keydown', handleEsc);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('keydown', handleEsc);
-    };
-  }, [open]);
+  useDismissible(open, wrapRef, () => setOpen(false));
 
   if (!items.length) return null;
 
@@ -107,13 +185,22 @@ export function OverflowMenu({ label, items, disabled }: OverflowMenuProps) {
         title={label}
         onClick={(e) => {
           e.stopPropagation();
+          if (!open && wrapRef.current) {
+            const rect = wrapRef.current.getBoundingClientRect();
+            const spaceBelow = window.innerHeight - rect.bottom;
+            setOpenUp(spaceBelow < 180 && rect.top > spaceBelow);
+          }
           setOpen((v) => !v);
         }}
       >
         <IconMore size={14} />
       </button>
       {open && (
-        <div class="menu-popover" role="menu" onClick={(e) => e.stopPropagation()}>
+        <div
+          class={`menu-popover${openUp ? ' open-up' : ''}`}
+          role="menu"
+          onClick={(e) => e.stopPropagation()}
+        >
           {items.map((item, idx) => (
             <button
               key={idx}
@@ -157,27 +244,27 @@ export function PinInput6({ value, disabled, onChange }: PinInput6Props) {
     if (clean.length > 1) {
       const merged = (digits.slice(0, idx) + clean).slice(0, 6);
       onChange(merged);
-      const nextIdx = Math.min(5, merged.length);
-      refs.current[nextIdx]?.focus();
+      refs.current[Math.min(5, merged.length)]?.focus();
       return;
     }
     const chars = Array.from({ length: 6 }, (_, i) => digits[i] || '');
     chars[idx] = clean[0];
-    const nextVal = chars.join('').slice(0, 6);
-    onChange(nextVal);
+    onChange(chars.join('').slice(0, 6));
     if (idx < 5) refs.current[idx + 1]?.focus();
   }
 
   return (
-    <div class="pin-grid" onPaste={(e) => {
-      const pasted = e.clipboardData?.getData('text') || '';
-      const clean = pasted.replace(/\D+/g, '').slice(0, 6);
-      if (clean) {
-        e.preventDefault();
-        onChange(clean);
-        refs.current[Math.min(5, clean.length)]?.focus();
-      }
-    }}>
+    <div
+      class="pin-grid"
+      onPaste={(e) => {
+        const clean = (e.clipboardData?.getData('text') || '').replace(/\D+/g, '').slice(0, 6);
+        if (clean) {
+          e.preventDefault();
+          onChange(clean);
+          refs.current[Math.min(5, clean.length)]?.focus();
+        }
+      }}
+    >
       {Array.from({ length: 6 }, (_, i) => (
         <input
           key={i}
@@ -197,8 +284,7 @@ export function PinInput6({ value, disabled, onChange }: PinInput6Props) {
           onKeyDown={(e) => {
             if (e.key === 'Backspace' && !digits[i] && i > 0) {
               e.preventDefault();
-              const next = digits.slice(0, i - 1) + digits.slice(i);
-              onChange(next);
+              onChange(digits.slice(0, i - 1) + digits.slice(i));
               refs.current[i - 1]?.focus();
             } else if (e.key === 'ArrowLeft' && i > 0) {
               refs.current[i - 1]?.focus();
@@ -245,27 +331,14 @@ export function InkSelect<T extends string | number>({
 
   const selected = options.find((o) => o.value === value) || options[0];
 
+  useDismissible(open, wrapRef, () => setOpen(false));
+
   useEffect(() => {
     if (!open) return;
-    const onOutside = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onOutside);
-    document.addEventListener('keydown', onKey);
-    // Scroll active option into view inside listbox
     const activeEl = listRef.current?.querySelector('.ink-select-opt.active');
     if (activeEl && 'scrollIntoView' in activeEl) {
       (activeEl as HTMLElement).scrollIntoView({ block: 'nearest' });
     }
-    return () => {
-      document.removeEventListener('mousedown', onOutside);
-      document.removeEventListener('keydown', onKey);
-    };
   }, [open]);
 
   function toggleOpen() {

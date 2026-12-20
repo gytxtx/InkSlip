@@ -12,7 +12,7 @@ import {
 import type { Messages } from '../i18n';
 import { formatBytes } from '../i18n';
 import type { ConfirmOptions, FsEntry, FsListResult } from '../types';
-import { maybeConvertTxtToUtf8 } from '../utils/textEncode';
+import { uploadFilesSequential } from '../utils/browser';
 import {
   IconArrowUp,
   IconCheck,
@@ -28,9 +28,16 @@ import {
   IconTrash,
   IconType,
   IconUpload,
-  IconX,
 } from './Icons';
-import { InkCheckbox, InkSearchInput, InkSelect, OverflowMenu, type MenuAction } from './UiPrimitives';
+import {
+  InkCheckbox,
+  InkSearchInput,
+  InkSelect,
+  Modal,
+  OverflowMenu,
+  TextPreviewModal,
+  type MenuAction,
+} from './UiPrimitives';
 
 interface FileManagerTabProps {
   t: Messages;
@@ -39,7 +46,7 @@ interface FileManagerTabProps {
   onSelectFont: (path: string) => Promise<void>;
   onNotify: (msg: string) => void;
   onConfirm: (opts: ConfirmOptions) => Promise<boolean>;
-  onChanged: () => Promise<void>;
+  onChanged: (withFonts?: boolean) => Promise<void>;
 }
 
 type TypeFilter = 'all' | 'txt' | 'font' | 'trash';
@@ -170,32 +177,28 @@ export function FileManagerTab({
   async function handleUploadList(list: FileList | File[] | null) {
     if (!list || !list.length || uploadState) return;
     const files = Array.from(list);
-    let allOk = true;
-    let transcodedEnc = '';
-    for (let i = 0; i < files.length; i++) {
-      let targetFile = files[i];
-      if (autoUtf8 && targetFile.name.toLowerCase().endsWith('.txt')) {
-        const conv = await maybeConvertTxtToUtf8(targetFile);
-        targetFile = conv.file;
-        if (conv.converted) transcodedEnc = conv.sourceEncoding;
-      }
-      setUploadState({ cur: i + 1, total: files.length, pct: 0 });
-      const res = await uploadFsFile(useSd, dir, targetFile, (pct) => {
-        setUploadState({ cur: i + 1, total: files.length, pct });
-      });
-      if (!res.ok) {
-        allOk = false;
-        onNotify(res.status === 409 ? t.conflict : t.uploadFail);
-        break;
-      }
-    }
+    const hasFonts = files.some((f) => f.name.toLowerCase().endsWith('.rfnt'));
+    const res = await uploadFilesSequential(
+      files,
+      (file, onPct) => uploadFsFile(useSd, dir, file, onPct),
+      {
+        autoUtf8,
+        onProgress: (cur, total, pct) => setUploadState({ cur, total, pct }),
+      },
+    );
     setUploadState(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
-    if (allOk) {
-      onNotify(transcodedEnc ? `${t.uploadOk} | ${t.transcodedNote(transcodedEnc)}` : t.uploadOk);
-    }
+    onNotify(
+      res.ok
+        ? res.transcodedEnc
+          ? `${t.uploadOk} | ${t.transcodedNote(res.transcodedEnc)}`
+          : t.uploadOk
+        : res.conflict
+          ? t.conflict
+          : t.uploadFail,
+    );
     await loadDir(useSd, dir);
-    await onChanged();
+    await onChanged(hasFonts);
   }
 
   async function handleMkdirSubmit(e: Event) {
@@ -636,104 +639,71 @@ export function FileManagerTab({
         )}
       </section>
 
-      {mkdirOpen && (
-        <div class="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setMkdirOpen(false)}>
-          <div class="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div class="card-head">
-              <h2>{t.fmMkdirTitle}</h2>
-              <button type="button" class="btn-icon btn-outline" onClick={() => setMkdirOpen(false)}>
-                <IconX size={14} />
-              </button>
-            </div>
-            <form onSubmit={handleMkdirSubmit}>
-              <div class="field">
-                <input
-                  type="text"
-                  maxLength={48}
-                  placeholder={t.fmMkdirPlaceholder}
-                  value={mkdirName}
-                  onInput={(e) => setMkdirName(e.currentTarget.value)}
-                  autoFocus
-                />
-              </div>
-              <div class="action-row">
-                <button type="button" class="btn-outline" onClick={() => setMkdirOpen(false)}>
-                  {t.fmCancel}
-                </button>
-                <button type="submit" class="btn-primary">
-                  {t.fmConfirm}
-                </button>
-              </div>
-            </form>
+      <Modal open={mkdirOpen} title={t.fmMkdirTitle} onClose={() => setMkdirOpen(false)}>
+        <form onSubmit={handleMkdirSubmit}>
+          <div class="field">
+            <input
+              type="text"
+              maxLength={48}
+              placeholder={t.fmMkdirPlaceholder}
+              value={mkdirName}
+              onInput={(e) => setMkdirName(e.currentTarget.value)}
+              autoFocus
+            />
           </div>
-        </div>
-      )}
+          <div class="action-row">
+            <button type="button" class="btn-outline" onClick={() => setMkdirOpen(false)}>
+              {t.fmCancel}
+            </button>
+            <button type="submit" class="btn-primary">
+              {t.fmConfirm}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
-      {renameTarget && (
-        <div class="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setRenameTarget(null)}>
-          <div class="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div class="card-head">
-              <h2>{t.fmRenameTitle}</h2>
-              <button type="button" class="btn-icon btn-outline" onClick={() => setRenameTarget(null)}>
-                <IconX size={14} />
-              </button>
-            </div>
-            <p class="desc">{t.fmRenameHint}</p>
-            <div class="mono small muted" style="margin-bottom:10px;">
-              {renameTarget.path}
-            </div>
-            <form onSubmit={handleRenameSubmit}>
-              <div class="field">
-                <input
-                  type="text"
-                  maxLength={90}
-                  value={renameInput}
-                  onInput={(e) => setRenameInput(e.currentTarget.value)}
-                  autoFocus
-                />
-              </div>
-              <div class="action-row">
-                <button type="button" class="btn-outline" onClick={() => setRenameTarget(null)}>
-                  {t.fmCancel}
-                </button>
-                <button type="submit" class="btn-primary">
-                  {t.fmConfirm}
-                </button>
-              </div>
-            </form>
-          </div>
+      <Modal
+        open={Boolean(renameTarget)}
+        title={t.fmRenameTitle}
+        onClose={() => setRenameTarget(null)}
+      >
+        <p class="desc">{t.fmRenameHint}</p>
+        <div class="mono small muted" style="margin-bottom:10px;">
+          {renameTarget?.path}
         </div>
-      )}
+        <form onSubmit={handleRenameSubmit}>
+          <div class="field">
+            <input
+              type="text"
+              maxLength={90}
+              value={renameInput}
+              onInput={(e) => setRenameInput(e.currentTarget.value)}
+              autoFocus
+            />
+          </div>
+          <div class="action-row">
+            <button type="button" class="btn-outline" onClick={() => setRenameTarget(null)}>
+              {t.fmCancel}
+            </button>
+            <button type="submit" class="btn-primary">
+              {t.fmConfirm}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
-      {preview && (
-        <div class="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setPreview(null)}>
-          <div class="modal-card modal-wide" onClick={(e) => e.stopPropagation()}>
-            <div class="card-head">
-              <h2 class="truncate">{preview.entry.name}</h2>
-              <button type="button" class="btn-icon btn-outline" onClick={() => setPreview(null)}>
-                <IconX size={14} />
-              </button>
-            </div>
-            {preview.truncated && (
-              <div class="muted small desc">{t.fmPreviewTrunc(formatBytes(preview.totalSize))}</div>
-            )}
-            <pre class="preview-box mono">{preview.text}</pre>
-            <div class="action-row">
-              <button
-                type="button"
-                class="btn-outline"
-                onClick={() => void handleDownload(preview.entry)}
-              >
-                <IconDownload size={14} />
-                <span>{t.fmActDownload}</span>
-              </button>
-              <button type="button" class="btn-primary" onClick={() => setPreview(null)}>
-                {t.fmConfirm}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <TextPreviewModal
+        open={Boolean(preview)}
+        title={preview?.entry.name || ''}
+        text={preview?.text || ''}
+        truncated={Boolean(preview?.truncated)}
+        totalSize={preview?.totalSize || 0}
+        truncatedLabel={t.fmPreviewTrunc}
+        downloadLabel={t.fmActDownload}
+        confirmLabel={t.fmConfirm}
+        onDownload={() => preview && void handleDownload(preview.entry)}
+        onClose={() => setPreview(null)}
+      />
     </div>
   );
 }

@@ -2,7 +2,14 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { deleteSleepWallpaper, fetchSleepNote, saveSleepNote, uploadSleepWallpaper } from '../api';
 import type { Messages } from '../i18n';
 import type { ScreenSnapshot, SleepNoteData } from '../types';
-import { type DitherMode, EPD_H, EPD_W, ditherImageToEpd1Bit } from '../utils/dither1bit';
+import {
+  type DitherMode,
+  EPD_H,
+  EPD_W,
+  ditherLuminanceToEpd1Bit,
+  extractEpdLuminance,
+} from '../utils/dither1bit';
+import { truncateUtf8Bytes } from '../utils/browser';
 import { EinkScreenCanvas } from './EinkScreenCanvas';
 import { IconImage, IconTrash, IconUpload } from './Icons';
 import { InkCheckbox, InkSelect } from './UiPrimitives';
@@ -28,7 +35,7 @@ export function EinkSlipCard({
   const [noteBusy, setNoteBusy] = useState(false);
 
   const imgInputRef = useRef<HTMLInputElement>(null);
-  const loadedImgRef = useRef<HTMLImageElement | null>(null);
+  const cachedLumRef = useRef<Float32Array | null>(null);
   const [ditherMode, setDitherMode] = useState<DitherMode>('atkinson');
   const [threshold, setThreshold] = useState(128);
   const [wallInvert, setWallInvert] = useState(false);
@@ -44,9 +51,9 @@ export function EinkSlipCard({
   }, [noteLoaded]);
 
   useEffect(() => {
-    const img = loadedImgRef.current;
-    if (!img) return;
-    const bytes = ditherImageToEpd1Bit(img, ditherMode, threshold, wallInvert);
+    const lum = cachedLumRef.current;
+    if (!lum) return;
+    const bytes = ditherLuminanceToEpd1Bit(lum, ditherMode, threshold, wallInvert);
     setWallPreview({ width: EPD_W, height: EPD_H, portrait: false, bytes });
   }, [ditherMode, threshold, wallInvert]);
 
@@ -56,8 +63,9 @@ export function EinkSlipCard({
     const img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(url);
-      loadedImgRef.current = img;
-      const bytes = ditherImageToEpd1Bit(img, ditherMode, threshold, wallInvert);
+      const lum = extractEpdLuminance(img);
+      cachedLumRef.current = lum;
+      const bytes = ditherLuminanceToEpd1Bit(lum, ditherMode, threshold, wallInvert);
       setWallPreview({ width: EPD_W, height: EPD_H, portrait: false, bytes });
     };
     img.onerror = () => {
@@ -69,12 +77,17 @@ export function EinkSlipCard({
 
   async function handleSaveNote(next: SleepNoteData) {
     if (noteBusy) return;
+    const clamped: SleepNoteData = {
+      title: truncateUtf8Bytes(next.title, 39),
+      body: truncateUtf8Bytes(next.body, 239),
+      qr: truncateUtf8Bytes(next.qr, 95),
+    };
     setNoteBusy(true);
     try {
-      const ok = await saveSleepNote(next);
+      const ok = await saveSleepNote(clamped);
       onNotify(ok ? t.noteSaved : t.noteSaveFail);
       if (ok) {
-        setNote(next);
+        setNote(clamped);
         onChanged();
       }
     } finally {
@@ -101,7 +114,7 @@ export function EinkSlipCard({
       const ok = await deleteSleepWallpaper();
       onNotify(ok ? t.wallCleared : t.wallUploadFail);
       if (ok) {
-        loadedImgRef.current = null;
+        cachedLumRef.current = null;
         setWallPreview(null);
         if (imgInputRef.current) imgInputRef.current.value = '';
         onChanged();
@@ -152,7 +165,7 @@ export function EinkSlipCard({
               maxLength={36}
               placeholder={t.noteTitlePh}
               value={note.title}
-              onInput={(e) => setNote({ ...note, title: e.currentTarget.value })}
+              onInput={(e) => setNote({ ...note, title: truncateUtf8Bytes(e.currentTarget.value, 39) })}
             />
           </div>
           <div class="field">
@@ -160,10 +173,10 @@ export function EinkSlipCard({
             <textarea
               id="slipBody"
               rows={3}
-              maxLength={220}
+              maxLength={239}
               placeholder={t.noteBodyPh}
               value={note.body}
-              onInput={(e) => setNote({ ...note, body: e.currentTarget.value })}
+              onInput={(e) => setNote({ ...note, body: truncateUtf8Bytes(e.currentTarget.value, 239) })}
             />
           </div>
           <div class="field">
@@ -171,10 +184,10 @@ export function EinkSlipCard({
             <input
               id="slipQr"
               type="text"
-              maxLength={90}
+              maxLength={95}
               placeholder={t.noteQrPh}
               value={note.qr}
-              onInput={(e) => setNote({ ...note, qr: e.currentTarget.value })}
+              onInput={(e) => setNote({ ...note, qr: truncateUtf8Bytes(e.currentTarget.value, 95) })}
             />
           </div>
           <div class="action-row">

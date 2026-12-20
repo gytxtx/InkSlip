@@ -1,4 +1,5 @@
 // Verify the firmware's embedded gzipped Preact web client without Wi-Fi or external dependencies.
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
@@ -25,6 +26,8 @@ assert(bytes && bytes.length === expectedLen, `Byte length mismatch: ${bytes?.le
 assert(bytes.length > 1000 && bytes.length < 80 * 1024, `Unexpected gzipped size: ${bytes.length} bytes`);
 
 const gzBuf = Buffer.from(bytes);
+const expectedEtag = `"${createHash('sha256').update(gzBuf).digest('hex').slice(0, 12)}"`;
+assert.equal(etagValue, expectedEtag, `ETag mismatch: ${etagValue} !== ${expectedEtag}`);
 const html = gunzipSync(gzBuf).toString('utf8');
 
 assert(html.toLowerCase().includes('<!doctype html>'), 'Decompressed payload is not HTML');
@@ -39,6 +42,8 @@ const requiredTokens = [
   '/api/auth',
   '/api/status',
   '/api/books',
+  '/api/book',
+  '/api/book/restore',
   '/api/book/bookmarks',
   '/api/book/reset-progress',
   '/api/screen',

@@ -1,5 +1,6 @@
-import { I18N, WEATHER_COND_KEYS, WEATHER_DAY_KEYS } from '../i18n';
+import { WEATHER_DAY_KEYS, weatherCondText, weatherDaySlotText } from '../i18n';
 import type { ForecastDayForm, Lang, WeatherForm } from '../types';
+import { truncateUtf8Bytes } from './browser';
 
 // Maps Open-Meteo WMO code to firmware services::WeatherCondCode (1..12).
 function wmoToCondCode(code: number): number {
@@ -17,18 +18,8 @@ function wmoToCondCode(code: number): number {
   return 2;                                      // cloudy
 }
 
-function condLabelForCode(condCode: number, lang: Lang): string {
-  const key = WEATHER_COND_KEYS[condCode - 1] || 'cloudy';
-  return I18N[lang].weather.cond[key];
-}
-
 function daySlotForIndex(idx: number): number {
   return idx >= 0 && idx < WEATHER_DAY_KEYS.length ? idx + 1 : 0;
-}
-
-function dayLabelForIndex(isoDate: string, idx: number, lang: Lang): string {
-  const key = WEATHER_DAY_KEYS[idx];
-  return key ? I18N[lang].weather.day[key] : isoDate.slice(5, 10);
 }
 
 // Browser-side keyless Open-Meteo fetch (zero ESP8266 BearSSL RAM risk).
@@ -77,12 +68,13 @@ export async function fetchOpenMeteoWeather(cityQuery: string, lang: Lang): Prom
   const count = Math.min(3, daily?.time?.length ?? 0);
   for (let i = 0; i < count; i++) {
     const dayCode = wmoToCondCode(daily?.weather_code?.[i] ?? 0);
+    const slot = daySlotForIndex(i);
     forecast.push({
-      label: dayLabelForIndex(daily!.time![i], i, lang),
-      cond: condLabelForCode(dayCode, lang),
+      label: weatherDaySlotText(lang, slot, daily!.time![i].slice(5, 10)),
+      cond: weatherCondText(lang, dayCode),
       low: String(Math.round(daily?.temperature_2m_min?.[i] ?? cur.temperature_2m)),
       high: String(Math.round(daily?.temperature_2m_max?.[i] ?? cur.temperature_2m)),
-      labelSlot: daySlotForIndex(i),
+      labelSlot: slot,
       condCode: dayCode,
     });
   }
@@ -91,8 +83,8 @@ export async function fetchOpenMeteoWeather(cityQuery: string, lang: Lang): Prom
   }
 
   return {
-    city: place.name.slice(0, 20),
-    cond: condLabelForCode(curCode, lang),
+    city: truncateUtf8Bytes(place.name, 23),
+    cond: truncateUtf8Bytes(weatherCondText(lang, curCode), 19),
     condCode: curCode,
     temp: (Math.round(cur.temperature_2m * 2) / 2).toString(),
     min: forecast[0].low,

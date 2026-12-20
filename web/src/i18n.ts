@@ -12,18 +12,19 @@ export * from './i18n_generated';
 
 const LOCALE_CACHE_KEY = 'inkslip_locale';
 
+function findSupportedLocale(raw?: string | null): LocaleCode | null {
+  if (typeof raw !== 'string') return null;
+  const clean = raw.trim().replace(/_/g, '-').toLowerCase();
+  if (!clean) return null;
+  const exact = SUPPORTED_LOCALES.find((l) => l.code.toLowerCase() === clean);
+  if (exact) return exact.code;
+  const primary = clean.split('-')[0];
+  const byPrimary = SUPPORTED_LOCALES.find((l) => l.code.split('-')[0].toLowerCase() === primary);
+  return byPrimary ? byPrimary.code : null;
+}
+
 export function resolveLocale(raw?: string | null): LocaleCode {
-  if (typeof raw === 'string') {
-    const clean = raw.trim().replace(/_/g, '-').toLowerCase();
-    if (clean) {
-      const exact = SUPPORTED_LOCALES.find((l) => l.code.toLowerCase() === clean);
-      if (exact) return exact.code;
-      const primary = clean.split('-')[0];
-      const byPrimary = SUPPORTED_LOCALES.find((l) => l.code.split('-')[0].toLowerCase() === primary);
-      if (byPrimary) return byPrimary.code;
-    }
-  }
-  return DEFAULT_LOCALE;
+  return findSupportedLocale(raw) ?? DEFAULT_LOCALE;
 }
 
 export function getLocaleInfo(locale: LocaleCode): LocaleInfo {
@@ -58,12 +59,8 @@ export function detectInitialLocale(): LocaleCode {
         ? [navigator.language]
         : [];
     for (const cand of candidates) {
-      const clean = cand.trim().replace(/_/g, '-').toLowerCase();
-      const exact = SUPPORTED_LOCALES.find((l) => l.code.toLowerCase() === clean);
-      if (exact) return exact.code;
-      const primary = clean.split('-')[0];
-      const byPrimary = SUPPORTED_LOCALES.find((l) => l.code.split('-')[0].toLowerCase() === primary);
-      if (byPrimary) return byPrimary.code;
+      const match = findSupportedLocale(cand);
+      if (match) return match;
     }
   }
   return DEFAULT_LOCALE;

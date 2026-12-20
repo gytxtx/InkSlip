@@ -14,7 +14,7 @@ import {
 import type { Messages } from '../i18n';
 import { formatBytes } from '../i18n';
 import type { BookBookmarksResult, BookItem, ConfirmOptions, FontItem } from '../types';
-import { maybeConvertTxtToUtf8 } from '../utils/textEncode';
+import { uploadFilesSequential, utf8ByteLength } from '../utils/browser';
 import {
   IconBookmark,
   IconBookOpen,
@@ -27,9 +27,15 @@ import {
   IconTrash,
   IconType,
   IconUpload,
-  IconX,
 } from './Icons';
-import { InkCheckbox, InkSearchInput, OverflowMenu, type MenuAction } from './UiPrimitives';
+import {
+  InkCheckbox,
+  InkSearchInput,
+  Modal,
+  OverflowMenu,
+  TextPreviewModal,
+  type MenuAction,
+} from './UiPrimitives';
 
 interface LibraryTabProps {
   sdAvailable: boolean;
@@ -39,7 +45,7 @@ interface LibraryTabProps {
   onSelectFont: (path: string) => Promise<void>;
   onNotify: (msg: string) => void;
   onConfirm: (opts: ConfirmOptions) => Promise<boolean>;
-  onChanged: () => Promise<void>;
+  onChanged: (withFonts?: boolean) => Promise<void>;
 }
 
 type LibSection = 'books' | 'fonts';
@@ -117,30 +123,24 @@ export function LibraryTab({
       onNotify(t.pickFile);
       return;
     }
-    let okAll = true;
-    let transcodedEnc = '';
-    for (const rawFile of files) {
-      let f = rawFile;
-      if (autoUtf8) {
-        const conv = await maybeConvertTxtToUtf8(rawFile);
-        f = conv.file;
-        if (conv.converted) transcodedEnc = conv.sourceEncoding;
-      }
-      setUploadPct(0);
-      const res = await uploadBookFile(f, (pct) => setUploadPct(pct));
-      if (!res.ok) {
-        okAll = false;
-        onNotify(res.status === 409 ? t.conflict : t.uploadFail);
-        break;
-      }
-    }
+    const res = await uploadFilesSequential(
+      files,
+      (file, onPct) => uploadBookFile(file, onPct),
+      { autoUtf8, onProgress: (_cur, _total, pct) => setUploadPct(pct) },
+    );
     setUploadPct(null);
     if (bookInputRef.current) bookInputRef.current.value = '';
-    if (okAll) {
-      onNotify(transcodedEnc ? `${t.uploadOk} | ${t.transcodedNote(transcodedEnc)}` : t.uploadOk);
-    }
+    onNotify(
+      res.ok
+        ? res.transcodedEnc
+          ? `${t.uploadOk} | ${t.transcodedNote(res.transcodedEnc)}`
+          : t.uploadOk
+        : res.conflict
+          ? t.conflict
+          : t.uploadFail,
+    );
     await loadBooks();
-    await onChanged();
+    await onChanged(false);
   }
 
   async function handleUploadFonts(list: FileList | null) {
@@ -155,27 +155,22 @@ export function LibraryTab({
     for (const file of files) {
       const path = '/fonts/' + file.name;
       const duplicate = paths.has(path.toLowerCase());
-      if (duplicate || new TextEncoder().encode(path).length >= 48) {
+      if (duplicate || utf8ByteLength(path) >= 48) {
         onNotify(duplicate ? t.conflict : t.fontNameTooLong);
         if (fontInputRef.current) fontInputRef.current.value = '';
         return;
       }
       paths.add(path.toLowerCase());
     }
-    let okAll = true;
-    for (const f of files) {
-      setUploadPct(0);
-      const res = await uploadBookFile(f, (pct) => setUploadPct(pct), fontToSd);
-      if (!res.ok) {
-        okAll = false;
-        onNotify(res.status === 409 ? t.conflict : t.uploadFail);
-        break;
-      }
-    }
+    const res = await uploadFilesSequential(
+      files,
+      (file, onPct) => uploadBookFile(file, onPct, fontToSd),
+      { onProgress: (_cur, _total, pct) => setUploadPct(pct) },
+    );
     setUploadPct(null);
     if (fontInputRef.current) fontInputRef.current.value = '';
-    if (okAll) onNotify(t.fontUploadOk);
-    await onChanged();
+    onNotify(res.ok ? t.fontUploadOk : res.conflict ? t.conflict : t.uploadFail);
+    await onChanged(true);
   }
 
   async function openBookmarks(book: BookItem) {
@@ -706,121 +701,94 @@ export function LibraryTab({
       )}
 
       {/* Bookmarks & Progress Modal */}
-      {bmkTarget && (
-        <div class="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setBmkTarget(null)}>
-          <div class="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div class="card-head">
-              <h2 class="truncate">{t.libBmkTitle}</h2>
+      <Modal
+        open={Boolean(bmkTarget)}
+        title={t.libBmkTitle}
+        onClose={() => setBmkTarget(null)}
+      >
+        <div class="row-title truncate" style="margin-bottom:6px;">
+          {bmkTarget?.name}
+        </div>
+        {bmkLoading || !bmkData ? (
+          <div class="empty-state muted">...</div>
+        ) : (
+          <div class="stack-sm">
+            <div class="card-flat">
+              <div class="space-head small">
+                <span>{t.libProgressFmt(bmkData.progressPct)}</span>
+                <span class="mono muted">
+                  {formatBytes(bmkData.resumeOffset)} / {formatBytes(bmkData.size)}
+                </span>
+              </div>
+              <div class="progress-track" style="margin-bottom:10px;">
+                <div class="progress-fill" style={`width:${bmkData.progressPct}%`} />
+              </div>
               <button
                 type="button"
-                class="btn-icon btn-outline"
-                onClick={() => setBmkTarget(null)}
+                class="btn-sm btn-outline full"
+                disabled={bmkData.resumeOffset === 0}
+                onClick={() => void handleResetProgress()}
               >
-                <IconX size={14} />
+                <IconRotateCcw size={13} />
+                <span>{t.libResetProgress}</span>
               </button>
             </div>
-            <div class="row-title truncate" style="margin-bottom:6px;">
-              {bmkTarget.name}
-            </div>
-            {bmkLoading || !bmkData ? (
-              <div class="empty-state muted">...</div>
+
+            {bmkData.bookmarks.length === 0 ? (
+              <div class="empty-state muted">{t.libBmkEmpty}</div>
             ) : (
-              <div class="stack-sm">
-                <div class="card-flat">
-                  <div class="space-head small">
-                    <span>{t.libProgressFmt(bmkData.progressPct)}</span>
-                    <span class="mono muted">
-                      {formatBytes(bmkData.resumeOffset)} / {formatBytes(bmkData.size)}
-                    </span>
-                  </div>
-                  <div class="progress-track" style="margin-bottom:10px;">
-                    <div class="progress-fill" style={`width:${bmkData.progressPct}%`} />
-                  </div>
-                  <button
-                    type="button"
-                    class="btn-sm btn-outline full"
-                    disabled={bmkData.resumeOffset === 0}
-                    onClick={() => void handleResetProgress()}
-                  >
-                    <IconRotateCcw size={13} />
-                    <span>{t.libResetProgress}</span>
-                  </button>
-                </div>
-
-                {bmkData.bookmarks.length === 0 ? (
-                  <div class="empty-state muted">{t.libBmkEmpty}</div>
-                ) : (
-                  <div class="list">
-                    {bmkData.bookmarks.map((b, idx) => (
-                      <div class="row-item" key={b.offset}>
-                        <div class="row-main">
-                          <div class="row-title mono">
-                            <IconBookmark size={13} />
-                            <span>
-                              #{idx + 1} | {b.pct}%
-                            </span>
-                          </div>
-                          <div class="row-meta mono">Offset {b.offset} B</div>
-                        </div>
-                        <button
-                          type="button"
-                          class="btn-icon btn-danger"
-                          title={t.delBtn}
-                          onClick={() => void handleDeleteOneBookmark(b.offset)}
-                        >
-                          <IconTrash size={13} />
-                        </button>
+              <div class="list">
+                {bmkData.bookmarks.map((b, idx) => (
+                  <div class="row-item" key={b.offset}>
+                    <div class="row-main">
+                      <div class="row-title mono">
+                        <IconBookmark size={13} />
+                        <span>
+                          #{idx + 1} | {b.pct}%
+                        </span>
                       </div>
-                    ))}
+                      <div class="row-meta mono">Offset {b.offset} B</div>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn-icon btn-danger"
+                      title={t.delBtn}
+                      onClick={() => void handleDeleteOneBookmark(b.offset)}
+                    >
+                      <IconTrash size={13} />
+                    </button>
                   </div>
-                )}
-
-                {bmkData.bookmarks.length > 0 && (
-                  <button
-                    type="button"
-                    class="btn-danger btn-sm full"
-                    onClick={() => void handleClearBookmarks()}
-                  >
-                    <IconTrash size={13} />
-                    <span>{t.libBmkClearAll}</span>
-                  </button>
-                )}
+                ))}
               </div>
             )}
-          </div>
-        </div>
-      )}
 
-      {/* Text Preview Modal */}
-      {preview && (
-        <div class="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setPreview(null)}>
-          <div class="modal-card modal-wide" onClick={(e) => e.stopPropagation()}>
-            <div class="card-head">
-              <h2 class="truncate">{preview.book.name}</h2>
-              <button type="button" class="btn-icon btn-outline" onClick={() => setPreview(null)}>
-                <IconX size={14} />
-              </button>
-            </div>
-            {preview.truncated && (
-              <div class="muted small desc">{t.fmPreviewTrunc(formatBytes(preview.totalSize))}</div>
-            )}
-            <pre class="preview-box mono">{preview.text}</pre>
-            <div class="action-row">
+            {bmkData.bookmarks.length > 0 && (
               <button
                 type="button"
-                class="btn-outline"
-                onClick={() => void handleDownloadBook(preview.book)}
+                class="btn-danger btn-sm full"
+                onClick={() => void handleClearBookmarks()}
               >
-                <IconDownload size={14} />
-                <span>{t.fmActDownload}</span>
+                <IconTrash size={13} />
+                <span>{t.libBmkClearAll}</span>
               </button>
-              <button type="button" class="btn-primary" onClick={() => setPreview(null)}>
-                {t.fmConfirm}
-              </button>
-            </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
+
+      {/* Text Preview Modal */}
+      <TextPreviewModal
+        open={Boolean(preview)}
+        title={preview?.book.name || ''}
+        text={preview?.text || ''}
+        truncated={Boolean(preview?.truncated)}
+        totalSize={preview?.totalSize || 0}
+        truncatedLabel={t.fmPreviewTrunc}
+        downloadLabel={t.fmActDownload}
+        confirmLabel={t.fmConfirm}
+        onDownload={() => preview && void handleDownloadBook(preview.book)}
+        onClose={() => setPreview(null)}
+      />
     </div>
   );
 }

@@ -12,22 +12,16 @@ const BAYER_4X4 = [
   [15, 7, 13, 5],
 ];
 
-// Convert an image into InkSlip's native 296x128 1-bit buffer (bit 1 = white paper, bit 0 = black ink).
-export function ditherImageToEpd1Bit(
-  img: HTMLImageElement,
-  mode: DitherMode,
-  threshold: number,
-  invert: boolean,
-): Uint8Array {
+// Scale & center-cover crop an image once into a reusable 296x128 luminance buffer.
+export function extractEpdLuminance(img: HTMLImageElement): Float32Array {
+  const lum = new Float32Array(EPD_W * EPD_H);
+  lum.fill(255);
   const cvs = document.createElement('canvas');
   cvs.width = EPD_W;
   cvs.height = EPD_H;
   const ctx = cvs.getContext('2d');
-  const out = new Uint8Array(EPD_BUF_SIZE);
-  out.fill(0xff);
-  if (!ctx) return out;
+  if (!ctx) return lum;
 
-  // White paper background + center-cover crop
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, EPD_W, EPD_H);
   const sw = img.naturalWidth || img.width || EPD_W;
@@ -38,10 +32,22 @@ export function ditherImageToEpd1Bit(
   ctx.drawImage(img, (EPD_W - dw) / 2, (EPD_H - dh) / 2, dw, dh);
 
   const rgba = ctx.getImageData(0, 0, EPD_W, EPD_H).data;
-  const lum = new Float32Array(EPD_W * EPD_H);
   for (let i = 0, p = 0; i < lum.length; i++, p += 4) {
     lum[i] = 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2];
   }
+  return lum;
+}
+
+// Dither a cached 296x128 luminance buffer into InkSlip's 1-bit buffer (bit 1 = paper white, bit 0 = ink).
+export function ditherLuminanceToEpd1Bit(
+  srcLum: Float32Array,
+  mode: DitherMode,
+  threshold: number,
+  invert: boolean,
+): Uint8Array {
+  const out = new Uint8Array(EPD_BUF_SIZE);
+  out.fill(0xff);
+  const lum = mode === 'bayer' ? srcLum : new Float32Array(srcLum);
 
   const addErr = (x: number, y: number, err: number) => {
     if (x >= 0 && x < EPD_W && y >= 0 && y < EPD_H) {
@@ -83,4 +89,13 @@ export function ditherImageToEpd1Bit(
     }
   }
   return out;
+}
+
+export function ditherImageToEpd1Bit(
+  img: HTMLImageElement,
+  mode: DitherMode,
+  threshold: number,
+  invert: boolean,
+): Uint8Array {
+  return ditherLuminanceToEpd1Bit(extractEpdLuminance(img), mode, threshold, invert);
 }

@@ -4,6 +4,7 @@ import type { Messages } from '../i18n';
 import { SUPPORTED_LOCALES, formatBytes } from '../i18n';
 import { CONFIG_BACKUP_SCHEMA, configKeys, defaultDeviceConfig, fontSizes, parseConfigBackup } from '../deviceConfig';
 import type { ConfirmOptions, ConfigForm, DeviceStatus, Lang, ThemeMode, WifiNetwork } from '../types';
+import { triggerBrowserDownload } from '../utils/browser';
 import { IconCpu, IconDownload, IconLock, IconRotateCcw, IconUpload, IconWifi } from './Icons';
 import { InkSelect } from './UiPrimitives';
 
@@ -71,7 +72,10 @@ export function SettingsTab({
   }, []);
 
   function setNum(key: 'fullCleanEveryPages' | 'autoSleepMinutes' | 'batteryCalibrationMv', raw: string) {
-    setForm((prev) => ({ ...prev, [key]: Number(raw) }));
+    if (raw.trim() === '') return;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return;
+    setForm((prev) => ({ ...prev, [key]: Math.trunc(n) }));
   }
 
   async function handleSaveNow() {
@@ -132,14 +136,7 @@ export function SettingsTab({
       config,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `inkslip-config-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    triggerBrowserDownload(blob, `inkslip-config-${new Date().toISOString().slice(0, 10)}.json`);
     onNotify(t.backupExportOk);
   }
 
