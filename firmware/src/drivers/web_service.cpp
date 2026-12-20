@@ -1,0 +1,1411 @@
+#include "web_service.h"
+
+#if defined(FIRMWARE_TARGET_ESP8266)
+#include <Arduino.h>
+#include <ESP8266WebServer.h>
+#include <ESP8266WiFi.h>
+#include <Updater.h>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <cstdlib>
+#include <coredecls.h>
+#include "web_ui_html.h"
+
+namespace drivers {
+
+namespace {
+ESP8266WebServer g_server(80);
+
+void formatU64(uint64_t value, char* dst, size_t cap) {
+    if (!dst || cap == 0) return;
+    char tmp[24];
+    size_t n = 0;
+    do {
+        tmp[n++] = static_cast<char>('0' + (value % 10u));
+        value /= 10u;
+    } while (value > 0 && n < sizeof(tmp));
+    size_t w = 0;
+    while (n > 0 && w + 1 < cap) {
+        dst[w++] = tmp[--n];
+    }
+    dst[w] = '\0';
+}
+
+void jsonEscapeTo(const char* src, char* dst, size_t cap) {
+    if (!dst || cap == 0) return;
+    size_t w = 0;
+    if (src) {
+        for (const unsigned char* p = reinterpret_cast<const unsigned char*>(src); *p != '\0'; ++p) {
+            if (*p < 0x20u) continue;  // Strip control characters
+            if (*p == '"' || *p == '\\') {
+                if (w + 2 >= cap) break;
+                dst[w++] = '\\';
+                dst[w++] = static_cast<char>(*p);
+            } else {
+                if (w + 1 >= cap) break;
+                dst[w++] = static_cast<char>(*p);
+            }
+        }
+    }
+    dst[w] = '\0';
+}
+
+bool hasExtIgnoreCase(const char* name, const char* ext) {
+    return services::BookUpload::hasExtIgnoreCase(name, ext);
+}
+
+bool isSafeAbsolutePath(const char* p) {
+    if (!p || p[0] != '/' || p[1] == '\0') return false;
+    const size_t len = std::strlen(p);
+    if (len >= 96 || p[len - 1] == '/' || std::strstr(p, "//") || std::strstr(p, "/.")) return false;
+    for (size_t i = 0; i < len; ++i) {
+        const unsigned char c = static_cast<unsigned char>(p[i]);
+        if (c < 0x20u || c == '\\' || c == ':' || c == '*' || c == '?' ||
+            c == '"' || c == '<' || c == '>' || c == '|') return false;
+        if (p[i] == '.' && i + 1 < len && p[i + 1] == '.') return false;
+    }
+    return true;
+}
+
+bool isSafeDirArg(const char* p) {
+    if (!p || p[0] == '\0') return false;
+    if (p[0] == '/' && p[1] == '\0') return true;
+    return isSafeAbsolutePath(p);
+}
+
+bool isProtectedSystemPath(const char* p) {
+    if (!p) return true;
+    return (std::strcmp(p, "/config") == 0 || std::strncmp(p, "/config/", 8) == 0 ||
+            std::strcmp(p, "/idx") == 0 || std::strncmp(p, "/idx/", 5) == 0 ||
+            std::strcmp(p, "/system") == 0 || std::strncmp(p, "/system/", 8) == 0 ||
+            std::strcmp(p, "/SYSTEM") == 0 || std::strncmp(p, "/SYSTEM/", 8) == 0);
+}
+
+bool isSafeNtpHost(const char* host) {
+    if (!host) return false;
+    const size_t len = std::strlen(host);
+    if (len > 32) return false;
+    for (size_t i = 0; i < len; ++i) {
+        const unsigned char c = static_cast<unsigned char>(host[i]);
+        if (c <= 0x20u || c >= 0x7Fu) return false;
+    }
+    return true;
+}
+
+const char* baseNameOf(const char* path) {
+    if (!path) return "file";
+    const char* slash = std::strrchr(path, '/');
+    return (slash && slash[1] != '\0') ? (slash + 1) : path;
+}
+
+void sanitizeHeaderFilename(const char* src, char* dst, size_t cap) {
+    if (!dst || cap == 0) return;
+    size_t w = 0;
+    if (src) {
+        for (const unsigned char* p = reinterpret_cast<const unsigned char*>(src); *p && w + 1 < cap; ++p) {
+            if (*p < 0x20u || *p == '"' || *p == '\\' || *p == '\r' || *p == '\n') continue;
+            dst[w++] = static_cast<char>(*p);
+        }
+    }
+    if (w == 0 && cap > 4) {
+        std::strcpy(dst, "file");
+        return;
+    }
+    dst[w] = '\0';
+}
+
+template <size_t N>
+void makeRandomChars(char (&out)[N]) {
+    constexpr char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    uint8_t bytes[N - 1];
+    ESP.random(bytes, sizeof(bytes));
+    for (size_t i = 0; i < N - 1; ++i) out[i] = alphabet[bytes[i] & 31u];
+    out[N - 1] = '\0';
+}
+
+void makeHotspotKey(char (&out)[13]) {
+    constexpr char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    uint8_t bytes[8];
+    ESP.random(bytes, sizeof(bytes));
+    for (size_t i = 0; i < sizeof(bytes); ++i) out[i] = alphabet[bytes[i] & 31u];
+    out[8] = '\0';
+}
+
+void makePin(char (&out)[7]) {
+    for (size_t i = 0; i < 6; ++i) {
+        uint8_t b = 255;
+        while (b >= 250u) {
+            b = static_cast<uint8_t>(ESP.random() & 0xFFu);
+        }
+        out[i] = static_cast<char>('0' + (b % 10u));
+    }
+    out[6] = '\0';
+}
+
+bool constantTimeEquals(const char* a, const char* b) {
+    if (!a || !b) return false;
+    const size_t la = std::strlen(a);
+    const size_t lb = std::strlen(b);
+    if (la != lb || la == 0) return false;
+    uint8_t diff = 0;
+    for (size_t i = 0; i < la; ++i) {
+        diff |= static_cast<uint8_t>(a[i] ^ b[i]);
+    }
+    return diff == 0;
+}
+}  // namespace
+
+WebTransferService::WebTransferService(BusManager& bus, StorageManager& storage,
+                                       FsBookLibrary& library, SensorDriver& sensors, telemetry::Clock& clock,
+                                       services::ReaderConfig& cfg, hal::IIndexStore& cfgStore)
+    : bus_(bus),
+      storage_(storage),
+      library_(library),
+      sensors_(sensors),
+      clock_(clock),
+      cfg_(cfg),
+      cfgStore_(cfgStore) {}
+
+bool WebTransferService::start(uint8_t batteryPct) {
+    if (isRunning()) return true;
+    batteryPct_ = batteryPct;
+    ntpReady_ = false;
+    ntpSynced_ = false;
+    fontChanged_ = false;
+    configChanged_ = false;
+    weatherChanged_ = false;
+
+    WiFi.forceSleepWake();
+    delay(1);
+    WiFi.persistent(false);
+
+    session_.start(cfg_.wifiSsid[0] != 0, millis());
+    if (connecting()) {
+        std::strcpy(ipBuf_, "...");
+        WiFi.mode(WIFI_STA);
+        WiFi.begin(cfg_.wifiSsid, cfg_.wifiPass);
+        return true;
+    }
+    return startListener();
+}
+
+bool WebTransferService::startListener() {
+    if (!isApMode()) {
+        const IPAddress ip = WiFi.localIP();
+        std::snprintf(ipBuf_, sizeof(ipBuf_), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+        // A plausible system time may be left over from an earlier session.
+        // Only an actual SNTP callback may trigger a write, in the main loop.
+        settimeofday_cb([this](bool fromSntp) {
+            if (fromSntp && session_.state() == State::Station) ntpReady_ = true;
+        });
+        const char* primaryNtp = cfg_.ntpServer[0] ? cfg_.ntpServer : "ntp.aliyun.com";
+        configTime("UTC0", primaryNtp, "pool.ntp.org");
+    } else {
+        WiFi.disconnect(false);
+        WiFi.mode(WIFI_AP);
+        makeHotspotKey(hotspot_);
+        if (!WiFi.softAP(app_info::kApSsid, hotspot_)) {
+            WiFi.mode(WIFI_OFF);
+            WiFi.forceSleepBegin();
+            session_.stop();
+            ipBuf_[0] = 0;
+            return false;
+        }
+        const IPAddress ip = WiFi.softAPIP();
+        std::snprintf(ipBuf_, sizeof(ipBuf_), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+    }
+
+    makePin(pin_);
+    makeRandomChars(sessionToken_);
+    authFailures_ = 0;
+    authLockUntilMs_ = 0;
+    if (!routesRegistered_) {
+        g_server.collectHeaders("X-Reader", "X-Reader-Token", "If-None-Match");
+        registerRoutes();
+        routesRegistered_ = true;
+    }
+    session_.activity(millis());
+    g_server.begin();
+    Serial.printf("[WEB] Started (%s:%s) http://%s heap=%u\n",
+                  isApMode() ? "AP" : "STA", ssid(), ipBuf_,
+                  static_cast<unsigned>(ESP.getFreeHeap()));
+    return true;
+}
+
+void WebTransferService::stop() {
+    if (!isRunning()) return;
+    g_server.stop();
+    cancelUpload();
+    cancelOta();
+    otaRebootAtMs_ = 0;
+    std::memset(pin_, 0, sizeof(pin_));
+    std::memset(sessionToken_, 0, sizeof(sessionToken_));
+    std::memset(hotspot_, 0, sizeof(hotspot_));
+    authFailures_ = 0;
+    authLockUntilMs_ = 0;
+    WiFi.softAPdisconnect(true);
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    WiFi.forceSleepBegin();
+    delay(1);
+    session_.stop();
+    Serial.printf("[WEB] Stopped, Wi-Fi sleeping, heap=%u\n",
+                  static_cast<unsigned>(ESP.getFreeHeap()));
+}
+
+void WebTransferService::handleClient() {
+    if (!isRunning()) return;
+    if (connecting()) {
+        if (session_.poll(WiFi.status() == WL_CONNECTED, millis())) startListener();
+        return;
+    }
+    g_server.handleClient();
+    if (otaRebootAtMs_ != 0u && static_cast<int32_t>(millis() - otaRebootAtMs_) >= 0) {
+        otaRebootAtMs_ = 0;
+        Serial.println("[OTA] Rebooting into updated firmware...");
+        g_server.stop();
+        storage_.unmountSd();
+        WiFi.mode(WIFI_OFF);
+        delay(50);
+        ESP.restart();
+        return;
+    }
+    if (!isApMode() && ntpReady_ && !ntpSynced_) {
+        ntpReady_ = false;
+        const time_t now = time(nullptr);
+        struct tm t{};
+        if (!gmtime_r(&now, &t)) return;
+        const telemetry::DateTime utc{static_cast<uint16_t>(t.tm_year + 1900),
+            static_cast<uint8_t>(t.tm_mon + 1), static_cast<uint8_t>(t.tm_mday),
+            static_cast<uint8_t>(t.tm_hour), static_cast<uint8_t>(t.tm_min),
+            static_cast<uint8_t>(t.tm_sec)};
+        if (utc.valid()) {
+            ntpSynced_ = true;
+            syncUtc(utc);
+        }
+    }
+}
+
+bool WebTransferService::syncUtc(const telemetry::DateTime& utc) {
+    const uint32_t now = millis();
+    const bool verified = sensors_.writeRtc(utc);
+    clock_.sync(utc, verified, now);
+    Serial.printf("[UTC] %04u-%02u-%02u %02u:%02u:%02u rtc=%s\n",
+                  utc.year, utc.month, utc.day, utc.hour, utc.minute, utc.second,
+                  verified ? "verified" : "software only");
+    return verified;
+}
+
+void WebTransferService::registerRoutes() {
+    g_server.on("/", HTTP_GET, [this]() {
+        if (!isRunning()) {
+            g_server.send(503, "text/plain", "service stopped");
+            return;
+        }
+        session_.activity(millis());
+        g_server.sendHeader("ETag", kWebUiEtag);
+        g_server.sendHeader("Cache-Control", "private, no-cache");
+        if (g_server.header("If-None-Match") == kWebUiEtag) {
+            g_server.send(304, "text/plain", "");
+            return;
+        }
+        g_server.sendHeader("Content-Encoding", "gzip");
+        g_server.send_P(200, "text/html; charset=utf-8",
+                        reinterpret_cast<const char*>(kWebUiHtmlGz),
+                        kWebUiHtmlGzLen);
+    });
+
+    g_server.on("/api/auth", HTTP_POST, [this]() {
+        if (!isRunning() || pin_[0] == '\0') {
+            g_server.send(503, "application/json", "{\"ok\":false}");
+            return;
+        }
+        if (g_server.header("X-Reader") != "1") {
+            g_server.send(403, "text/plain", "missing request header");
+            return;
+        }
+        g_server.sendHeader("Cache-Control", "no-store");
+        const uint32_t now = millis();
+        if (authLockUntilMs_ != 0u && static_cast<int32_t>(authLockUntilMs_ - now) > 0) {
+            const uint32_t remSec = (static_cast<uint32_t>(authLockUntilMs_ - now) + 999u) / 1000u;
+            char body[48];
+            std::snprintf(body, sizeof(body), "{\"ok\":false,\"retryAfter\":%u}",
+                          static_cast<unsigned>(remSec));
+            g_server.send(429, "application/json", body);
+            return;
+        }
+
+        const String raw = g_server.arg("pin");
+        char cleaned[8]{};
+        size_t w = 0;
+        for (size_t i = 0; i < raw.length(); ++i) {
+            const char c = raw[i];
+            if (c == ' ' || c == '-') continue;
+            if (w + 1 >= sizeof(cleaned)) {
+                w = 0;
+                break;
+            }
+            cleaned[w++] = c;
+        }
+        cleaned[w] = '\0';
+
+        if (constantTimeEquals(cleaned, pin_)) {
+            authFailures_ = 0;
+            authLockUntilMs_ = 0;
+            session_.activity(now);
+            char body[64];
+            std::snprintf(body, sizeof(body), "{\"ok\":true,\"token\":\"%s\"}", sessionToken_);
+            g_server.send(200, "application/json", body);
+            return;
+        }
+
+        if (authFailures_ < 10u) ++authFailures_;
+        uint32_t lockSec = 0;
+        if (authFailures_ >= 3u) {
+            const uint8_t shift = (authFailures_ > 6u) ? 3u : static_cast<uint8_t>(authFailures_ - 3u);
+            lockSec = 2u << shift;
+            if (lockSec > 15u) lockSec = 15u;
+            authLockUntilMs_ = now + lockSec * 1000u;
+        }
+        char body[48];
+        std::snprintf(body, sizeof(body), "{\"ok\":false,\"retryAfter\":%u}",
+                      static_cast<unsigned>(lockSec));
+        g_server.send(lockSec > 0 ? 429 : 401, "application/json", body);
+    });
+
+    g_server.on("/api/status", HTTP_GET, [this]() {
+        if (!authorized()) return;
+        char escIp[48];
+        char escSdDiag[64];
+        char escFont[96];
+        char escSsid[72];
+        char escNtp[72];
+        char escWeather[64];
+        char escTemp[24];
+        char escHumi[24];
+        jsonEscapeTo(ipBuf_, escIp, sizeof(escIp));
+        jsonEscapeTo(storage_.sdDiagText(), escSdDiag, sizeof(escSdDiag));
+        jsonEscapeTo(cfg_.activeFontPath, escFont, sizeof(escFont));
+        jsonEscapeTo(cfg_.wifiSsid, escSsid, sizeof(escSsid));
+        jsonEscapeTo(cfg_.ntpServer, escNtp, sizeof(escNtp));
+        char weatherSummary[32] = "--";
+        if (weather_ && weather_->hasData()) {
+            const uint32_t nowUtc = clock_.valid() ? clock_.now().seconds() : 0u;
+            services::WeatherStore::formatSummary(*weather_, weatherSummary, sizeof(weatherSummary),
+                                                  weather_->isStale(nowUtc));
+        }
+        jsonEscapeTo(weatherSummary, escWeather, sizeof(escWeather));
+        jsonEscapeTo(indoorTemp_ ? indoorTemp_ : "--", escTemp, sizeof(escTemp));
+        jsonEscapeTo(indoorHumi_ ? indoorHumi_ : "--", escHumi, sizeof(escHumi));
+
+        const auto fsSp = storage_.littleFsSpace();
+        const auto sdSp = storage_.sdSpace();
+        char fsTotalStr[24], fsUsedStr[24], sdTotalStr[24], sdUsedStr[24];
+        formatU64(fsSp.totalBytes, fsTotalStr, sizeof(fsTotalStr));
+        formatU64(fsSp.usedBytes, fsUsedStr, sizeof(fsUsedStr));
+        formatU64(sdSp.totalBytes, sdTotalStr, sizeof(sdTotalStr));
+        formatU64(sdSp.usedBytes, sdUsedStr, sizeof(sdUsedStr));
+
+        g_server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+        g_server.send(200, "application/json", "");
+        char chunk[400];
+        std::snprintf(
+            chunk, sizeof(chunk),
+            "{\"ip\":\"%s\",\"ap\":%s,\"bat\":%u,\"sd\":%s,\"sdDiag\":\"%s\","
+            "\"fsTotal\":%s,\"fsUsed\":%s,\"sdTotal\":%s,\"sdUsed\":%s,"
+            "\"heap\":%u,\"maxBlock\":%u,\"uptimeSec\":%u,"
+            "\"fullRefreshes\":%u,\"partialRefreshes\":%u,\"sessionMin\":%u,",
+            escIp,
+            isApMode() ? "true" : "false",
+            static_cast<unsigned>(batteryPct_),
+            storage_.isSdReady() ? "true" : "false",
+            escSdDiag,
+            fsTotalStr, fsUsedStr, sdTotalStr, sdUsedStr,
+            static_cast<unsigned>(ESP.getFreeHeap()),
+            static_cast<unsigned>(ESP.getMaxFreeBlockSize()),
+            static_cast<unsigned>(millis() / 1000u),
+            static_cast<unsigned>(scheduler_ ? scheduler_->totalFullRefreshes() : 0u),
+            static_cast<unsigned>(scheduler_ ? scheduler_->totalPartialRefreshes() : 0u),
+            static_cast<unsigned>(stats_ ? stats_->activeSeconds() / 60u : 0u));
+        g_server.sendContent(chunk);
+
+        std::snprintf(
+            chunk, sizeof(chunk),
+            "\"indoorTemp\":\"%s\",\"indoorHumi\":\"%s\",\"weather\":\"%s\","
+            "\"font\":\"%s\",\"fontSize\":%u,\"portrait\":%u,\"fullClean\":%u,\"autoSleep\":%u,"
+            "\"right2s\":%u,\"layout\":%u,\"statusBar\":%u,\"kinsoku\":%u,",
+            escTemp,
+            escHumi,
+            escWeather,
+            escFont,
+            static_cast<unsigned>(cfg_.fontPixelSize),
+            static_cast<unsigned>(cfg_.readerPortrait() ? 1 : 0),
+            static_cast<unsigned>(cfg_.fullCleanEveryPages),
+            static_cast<unsigned>(cfg_.autoSleepMinutes),
+            static_cast<unsigned>(cfg_.rightHold2sAction),
+            static_cast<unsigned>(cfg_.layoutPreset()),
+            static_cast<unsigned>(cfg_.hideStatusBar() ? 0 : 1),
+            static_cast<unsigned>(cfg_.kinsokuEnabled() ? 1 : 0));
+        g_server.sendContent(chunk);
+
+        std::snprintf(
+            chunk, sizeof(chunk),
+            "\"wordWrap\":%u,\"bootPage\":%u,\"rtcChip\":%u,\"rightKeyPin\":%u,"
+            "\"batCalMv\":%d,\"lang\":%u,\"timeValid\":%s,\"utcOffsetMinutes\":%d,"
+            "\"rtcVerified\":%s,\"ssid\":\"%s\",\"ntpServer\":\"%s\"}",
+            static_cast<unsigned>(cfg_.keepAsciiWords() ? 1 : 0),
+            static_cast<unsigned>(cfg_.bootToReader() ? 1 : 0),
+            static_cast<unsigned>(cfg_.rtcChipType),
+            static_cast<unsigned>(cfg_.rightKeyPin),
+            static_cast<int>(cfg_.batteryCalMv),
+            static_cast<unsigned>(cfg_.language()),
+            clock_.valid() ? "true" : "false",
+            static_cast<int>(cfg_.utcOffsetMinutes),
+            clock_.onRtc() ? "true" : "false",
+            escSsid,
+            escNtp);
+        g_server.sendContent(chunk);
+        g_server.sendContent("");
+    });
+
+    g_server.on("/api/books", HTTP_GET, [this]() {
+        if (!authorized()) return;
+        library_.refresh();
+        g_server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+        g_server.send(200, "application/json", "");
+        g_server.sendContent("[");
+        const uint16_t cnt = library_.count();
+        bool first = true;
+        char escName[96];
+        char escPath[160];
+        char itemBuf[320];
+        for (uint16_t i = 0; i < cnt; ++i) {
+            hal::BookEntry e{};
+            if (!library_.getEntry(i, e)) continue;
+            jsonEscapeTo(e.name, escName, sizeof(escName));
+            jsonEscapeTo(e.path, escPath, sizeof(escPath));
+            std::snprintf(itemBuf, sizeof(itemBuf),
+                          "%s{\"name\":\"%s\",\"path\":\"%s\",\"size\":%u,\"sd\":%s}",
+                          first ? "" : ",",
+                          escName, escPath,
+                          static_cast<unsigned>(e.fileSize),
+                          e.fromSd ? "true" : "false");
+            g_server.sendContent(itemBuf);
+            first = false;
+        }
+        g_server.sendContent("]");
+        g_server.sendContent("");
+    });
+
+    g_server.on("/api/fonts", HTTP_GET, [this]() {
+        if (!authorized()) return;
+        g_server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+        g_server.send(200, "application/json", "");
+        g_server.sendContent("[");
+        bool first = true;
+        char escName[96];
+        char escPath[128];
+        char itemBuf[288];
+        char seenFonts[12][48]{};
+        uint8_t seenCount = 0;
+        auto emitFontDir = [&](fs::FS& fs, bool acquireSd) {
+            if (acquireSd) bus_.acquire(BusMode::kSpiSd);
+            if (fs.exists("/fonts")) {
+                Dir dir = fs.openDir("/fonts");
+                while (dir.next()) {
+                    if (dir.isDirectory()) continue;
+                    const String name = dir.fileName();
+                    if (!hasExtIgnoreCase(name.c_str(), ".rfnt") ||
+                        name.length() + 7 >= sizeof(cfg_.activeFontPath)) continue;
+                    char full[48];
+                    std::snprintf(full, sizeof(full), "/fonts/%.*s",
+                                  static_cast<int>(sizeof(full) - 8), name.c_str());
+                    bool dup = false;
+                    for (uint8_t i = 0; i < seenCount; ++i) {
+                        if (std::strcmp(seenFonts[i], full) == 0) {
+                            dup = true;
+                            break;
+                        }
+                    }
+                    if (dup) continue;
+                    if (seenCount < 12) {
+                        std::snprintf(seenFonts[seenCount++], sizeof(seenFonts[0]), "%s", full);
+                    }
+                    jsonEscapeTo(name.c_str(), escName, sizeof(escName));
+                    jsonEscapeTo(full, escPath, sizeof(escPath));
+                    std::snprintf(itemBuf, sizeof(itemBuf),
+                                  "%s{\"name\":\"%s\",\"path\":\"%s\",\"size\":%u,\"sd\":%s}",
+                                  first ? "" : ",",
+                                  escName, escPath,
+                                  static_cast<unsigned>(dir.fileSize()),
+                                  acquireSd ? "true" : "false");
+                    g_server.sendContent(itemBuf);
+                    first = false;
+                }
+            }
+            if (acquireSd) bus_.release();
+        };
+        if (storage_.isSdReady()) emitFontDir(storage_.sdFs(), true);
+        if (storage_.isLittleFsReady()) emitFontDir(LittleFS, false);
+        g_server.sendContent("]");
+        g_server.sendContent("");
+    });
+
+    g_server.on("/api/font", HTTP_POST, [this]() {
+        if (!authorized()) return;
+        if (!g_server.hasArg("path")) {
+            g_server.send(400, "text/plain", "missing path");
+            return;
+        }
+        const String p = g_server.arg("path");
+        if (!isSafeAbsolutePath(p.c_str()) || isProtectedSystemPath(p.c_str()) ||
+            p.length() != std::strlen(p.c_str()) || !hasExtIgnoreCase(p.c_str(), ".rfnt")) {
+            g_server.send(400, "text/plain", "invalid font path");
+            return;
+        }
+        if (p.length() >= sizeof(cfg_.activeFontPath)) {
+            g_server.send(400, "text/plain", "font path too long");
+            return;
+        }
+        bool exists = false;
+        if (storage_.isSdReady()) {
+            bus_.acquire(BusMode::kSpiSd);
+            exists = storage_.sdFs().exists(p.c_str());
+            bus_.release();
+        }
+        if (!exists && !(storage_.isLittleFsReady() && LittleFS.exists(p.c_str()))) {
+            g_server.send(404, "text/plain", "font not found");
+            return;
+        }
+        auto next = cfg_;
+        std::snprintf(next.activeFontPath, sizeof(next.activeFontPath), "%s", p.c_str());
+        commitConfig(next, true);
+    });
+
+    g_server.on("/api/book", HTTP_DELETE, [this]() {
+        if (!authorized()) return;
+        if (!g_server.hasArg("path")) {
+            g_server.send(400, "text/plain", "missing path");
+            return;
+        }
+        const String p = g_server.arg("path");
+        if (!isSafeAbsolutePath(p.c_str()) || p.length() != std::strlen(p.c_str()) ||
+            (g_server.arg("sd") != "0" && g_server.arg("sd") != "1") ||
+            isProtectedSystemPath(p.c_str()) ||
+            !hasExtIgnoreCase(p.c_str(), ".txt")) {
+            g_server.send(400, "text/plain", "invalid book path");
+            return;
+        }
+        const bool isSd = (g_server.arg("sd") == "1");
+        const bool ok = library_.deleteBookByPath(p.c_str(), isSd);
+        g_server.send(ok ? 200 : 500, "text/plain", ok ? "ok" : "fail");
+    });
+
+    g_server.on("/api/book/restore", HTTP_POST, [this]() {
+        if (!authorized()) return;
+        if (!g_server.hasArg("path")) {
+            g_server.send(400, "text/plain", "missing path");
+            return;
+        }
+        const String p = g_server.arg("path");
+        if (!isSafeAbsolutePath(p.c_str()) || p.length() != std::strlen(p.c_str()) ||
+            (g_server.arg("sd") != "0" && g_server.arg("sd") != "1") ||
+            isProtectedSystemPath(p.c_str()) ||
+            !hasExtIgnoreCase(p.c_str(), ".txt.del")) {
+            g_server.send(400, "text/plain", "invalid path");
+            return;
+        }
+        const bool isSd = (g_server.arg("sd") == "1");
+        const bool ok = library_.restoreBookByPath(p.c_str(), isSd);
+        g_server.send(ok ? 200 : 500, "text/plain", ok ? "ok" : "fail");
+    });
+
+    g_server.on("/api/weather", HTTP_POST, [this]() {
+        if (!authorized()) return;
+        if (!weather_ || !weatherStore_ || !storage_.isLittleFsReady()) {
+            g_server.send(503, "text/plain", "weather store unavailable");
+            return;
+        }
+        const String city = g_server.arg("city");
+        const String cond = g_server.arg("cond");
+        const String tempStr = g_server.arg("temp");
+        if (!cond.length() || !tempStr.length() ||
+            city.length() >= sizeof(weather_->city) ||
+            cond.length() >= sizeof(weather_->condition)) {
+            g_server.send(400, "text/plain", "invalid weather");
+            return;
+        }
+        auto parseTenths = [](const String& s, int16_t& out) -> bool {
+            if (!s.length() || s.length() > 8) return false;
+            char* end = nullptr;
+            const float val = std::strtof(s.c_str(), &end);
+            if (end == s.c_str() || *end != '\0' || val < -60.0f || val > 70.0f) return false;
+            out = static_cast<int16_t>(val >= 0.0f ? (val * 10.0f + 0.5f) : (val * 10.0f - 0.5f));
+            return true;
+        };
+        services::WeatherSnapshot next{};
+        if (!parseTenths(tempStr, next.tempTenths)) {
+            g_server.send(400, "text/plain", "invalid temp");
+            return;
+        }
+        if (g_server.hasArg("min") && g_server.arg("min").length()) {
+            if (!parseTenths(g_server.arg("min"), next.minTenths)) {
+                g_server.send(400, "text/plain", "invalid min");
+                return;
+            }
+        }
+        if (g_server.hasArg("max") && g_server.arg("max").length()) {
+            if (!parseTenths(g_server.arg("max"), next.maxTenths)) {
+                g_server.send(400, "text/plain", "invalid max");
+                return;
+            }
+        }
+        next.humidityPct = 0xFFu;
+        if (g_server.hasArg("humi") && g_server.arg("humi").length()) {
+            char* end = nullptr;
+            const long h = std::strtol(g_server.arg("humi").c_str(), &end, 10);
+            if (end == g_server.arg("humi").c_str() || *end != '\0' || h < 0 || h > 100) {
+                g_server.send(400, "text/plain", "invalid humi");
+                return;
+            }
+            next.humidityPct = static_cast<uint8_t>(h);
+        }
+        std::snprintf(next.city, sizeof(next.city), "%s", city.c_str());
+        std::snprintf(next.condition, sizeof(next.condition), "%s", cond.c_str());
+        next.updatedUtcSec = clock_.valid() ? clock_.now().seconds() : 0u;
+        next.forecastCount = 0;
+        const char* fKeys[3] = {"f0", "f1", "f2"};
+        for (int i = 0; i < 3; ++i) {
+            if (!g_server.hasArg(fKeys[i])) continue;
+            const String row = g_server.arg(fKeys[i]);
+            if (!row.length()) continue;
+            const int p1 = row.indexOf('|');
+            const int p2 = (p1 > 0) ? row.indexOf('|', p1 + 1) : -1;
+            const int p3 = (p2 > 0) ? row.indexOf('|', p2 + 1) : -1;
+            if (p1 <= 0 || p2 <= p1 + 1 || p3 <= p2 + 1) continue;
+            const String lbl = row.substring(0, p1);
+            const String cnd = row.substring(p1 + 1, p2);
+            const String loS = row.substring(p2 + 1, p3);
+            const String hiS = row.substring(p3 + 1);
+            char* e1 = nullptr;
+            char* e2 = nullptr;
+            const long lo = std::strtol(loS.c_str(), &e1, 10);
+            const long hi = std::strtol(hiS.c_str(), &e2, 10);
+            if (e1 == loS.c_str() || *e1 || e2 == hiS.c_str() || *e2 ||
+                lo < -60 || lo > 70 || hi < -60 || hi > 70) continue;
+            auto& dst = next.days[next.forecastCount++];
+            std::snprintf(dst.label, sizeof(dst.label), "%.*s",
+                          static_cast<int>(sizeof(dst.label) - 1), lbl.c_str());
+            std::snprintf(dst.cond, sizeof(dst.cond), "%.*s",
+                          static_cast<int>(sizeof(dst.cond) - 1), cnd.c_str());
+            dst.lowC = static_cast<int8_t>(lo);
+            dst.highC = static_cast<int8_t>(hi);
+        }
+        if (!services::WeatherStore::save(*weatherStore_, next)) {
+            g_server.send(500, "text/plain", "save failed");
+            return;
+        }
+        *weather_ = next;
+        weatherChanged_ = true;
+        g_server.send(200, "text/plain", "ok");
+    });
+
+    g_server.on("/api/config", HTTP_POST, [this]() {
+        if (!authorized()) return;
+        auto next = cfg_;
+        bool ok = true;
+        auto number = [&](const char* key, int min, int max, int fallback) {
+            if (!g_server.hasArg(key)) return fallback;
+            const String arg = g_server.arg(key);
+            const char* value = arg.c_str();
+            char* end = nullptr;
+            long n = std::strtol(value, &end, 10);
+            if (arg.length() > 6 || end == value || *end || n < min || n > max) {
+                ok = false;
+                return fallback;
+            }
+            return static_cast<int>(n);
+        };
+        next.utcOffsetMinutes = number("utcOffsetMinutes", -720, 840, next.utcOffsetMinutes);
+        next.fontPixelSize = number("fontSize", 12, 24, next.fontPixelSize);
+        next.setReaderPortrait(number("portrait", 0, 1, next.readerPortrait() ? 1 : 0) != 0);
+        next.fullCleanEveryPages = number("fullClean", 1, 50, next.fullCleanEveryPages);
+        next.autoSleepMinutes = number("autoSleep", 0, 120, next.autoSleepMinutes);
+        next.rightHold2sAction = number("right2s", 0, 2, next.rightHold2sAction);
+        next.setLayoutPreset(number("layout", 0, 3, next.layoutPreset()));
+        next.setHideStatusBar(!number("statusBar", 0, 1, !next.hideStatusBar()));
+        next.setKinsokuEnabled(number("kinsoku", 0, 1, next.kinsokuEnabled()));
+        next.setKeepAsciiWords(number("wordWrap", 0, 1, next.keepAsciiWords()));
+        next.setBootToReader(number("bootPage", 0, 1, next.bootToReader()));
+        next.rtcChipType = number("rtcChip", 0, 1, next.rtcChipType);
+        next.rightKeyPin = number("rightKeyPin", 0, 5, next.rightKeyPin);
+        next.batteryCalMv = number("batCalMv", -200, 200, next.batteryCalMv);
+        next.setLanguage(number("lang", 0, 1, next.language()));
+        if (!ok || !telemetry::validOffset(next.utcOffsetMinutes) ||
+            (next.rightKeyPin != 0 && next.rightKeyPin != 3 && next.rightKeyPin != 5) ||
+            g_server.arg("ssid").length() >= sizeof(next.wifiSsid) ||
+            g_server.arg("pass").length() >= sizeof(next.wifiPass) ||
+            (g_server.hasArg("ntpServer") && !isSafeNtpHost(g_server.arg("ntpServer").c_str()))) {
+            g_server.send(400, "text/plain", "invalid settings");
+            return;
+        }
+        if (g_server.hasArg("ssid")) std::strcpy(next.wifiSsid, g_server.arg("ssid").c_str());
+        if (g_server.arg("pass").length()) std::strcpy(next.wifiPass, g_server.arg("pass").c_str());
+        if (g_server.hasArg("ntpServer")) std::strcpy(next.ntpServer, g_server.arg("ntpServer").c_str());
+        commitConfig(next);
+    });
+
+    g_server.on("/api/time", HTTP_POST, [this]() {
+        if (!authorized()) return;
+        const String args[] = {g_server.arg("year"), g_server.arg("month"), g_server.arg("day"),
+            g_server.arg("hour"), g_server.arg("minute"),
+            g_server.hasArg("second") ? g_server.arg("second") : String("0")};
+        const char* fields[6];
+        for (unsigned i = 0; i < 6; ++i) fields[i] = args[i].c_str();
+        telemetry::DateTime utc{};
+        if (!telemetry::parseDateTime(fields, utc)) {
+            g_server.send(400, "text/plain", "invalid UTC time");
+            return;
+        }
+        const bool rtcOk = syncUtc(utc);
+        g_server.send(200, "application/json",
+                      String("{\"ok\":true,\"rtc\":") + (rtcOk ? "true" : "false") + "}");
+    });
+
+    g_server.on("/api/config/reset", HTTP_POST, [this]() {
+        if (!authorized()) return;
+        auto next = cfg_;
+        services::ConfigStore::resetDefaults(next, true);
+        commitConfig(next);
+    });
+
+    g_server.on("/api/upload", HTTP_POST, [this]() {
+        if (!authorized()) return;
+        g_server.send(uploadStatus_, "text/plain", uploadStatus_ == 200 ? "ok" :
+                      (uploadStatus_ == 409 ? "already exists" : "upload failed"));
+        uploadStatus_ = 400;
+    }, [this]() { handleUpload(false); });
+
+    // --- Complete File Manager APIs ---
+    g_server.on("/api/fs/list", HTTP_GET, [this]() {
+        if (!authorized()) return;
+        const String sdArg = g_server.hasArg("sd") ? g_server.arg("sd") : String(storage_.isSdReady() ? "1" : "0");
+        if (sdArg != "0" && sdArg != "1") {
+            g_server.send(400, "text/plain", "invalid storage");
+            return;
+        }
+        const bool isSd = (sdArg == "1");
+        if ((isSd && !storage_.isSdReady()) || (!isSd && !storage_.isLittleFsReady())) {
+            g_server.send(503, "text/plain", "storage unavailable");
+            return;
+        }
+        const String dirArg = g_server.hasArg("dir") && g_server.arg("dir").length() ? g_server.arg("dir") : String("/");
+        const char* dirPath = dirArg.c_str();
+        if (!isSafeDirArg(dirPath) || isProtectedSystemPath(dirPath)) {
+            g_server.send(400, "text/plain", "invalid directory");
+            return;
+        }
+
+        const auto sp = isSd ? storage_.sdSpace() : storage_.littleFsSpace();
+        char totalStr[24], usedStr[24], escDir[128];
+        formatU64(sp.totalBytes, totalStr, sizeof(totalStr));
+        formatU64(sp.usedBytes, usedStr, sizeof(usedStr));
+        jsonEscapeTo(dirPath, escDir, sizeof(escDir));
+
+        if (isSd) bus_.acquire(BusMode::kSpiSd);
+        fs::FS& fs = isSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+        if (std::strcmp(dirPath, "/") != 0 && !fs.exists(dirPath)) {
+            if (isSd) bus_.release();
+            g_server.send(404, "text/plain", "directory not found");
+            return;
+        }
+
+        g_server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+        g_server.send(200, "application/json", "");
+        char headBuf[256];
+        std::snprintf(headBuf, sizeof(headBuf),
+                      "{\"sd\":%s,\"dir\":\"%s\",\"totalBytes\":%s,\"usedBytes\":%s,\"entries\":[",
+                      isSd ? "true" : "false", escDir, totalStr, usedStr);
+        g_server.sendContent(headBuf);
+
+        Dir dir = fs.openDir(dirPath);
+        bool first = true;
+        uint16_t emitted = 0;
+        char fullPath[96];
+        char escName[96];
+        char escPath[144];
+        char itemBuf[384];
+        while (dir.next() && emitted < 200u) {
+            ESP.wdtFeed();
+            const String fname = dir.fileName();
+            if (!fname.length() || fname[0] == '.' || fname == "System Volume Information" ||
+                fname == "FOUND.000") continue;
+            if (std::strcmp(dirPath, "/") == 0) {
+                if (fname == "config" || fname == "idx" || fname == "system" || fname == "SYSTEM") continue;
+                if (fname.length() + 2 > sizeof(fullPath)) continue;
+                std::snprintf(fullPath, sizeof(fullPath), "/%s", fname.c_str());
+            } else {
+                if (std::strlen(dirPath) + 1 + fname.length() + 1 > sizeof(fullPath)) continue;
+                std::snprintf(fullPath, sizeof(fullPath), "%s/%s", dirPath, fname.c_str());
+            }
+            const bool isDir = dir.isDirectory();
+            const uint32_t fsize = isDir ? 0u : static_cast<uint32_t>(dir.fileSize());
+            const bool isFont = !isDir && hasExtIgnoreCase(fname.c_str(), ".rfnt");
+            const bool isDeleted = !isDir && hasExtIgnoreCase(fname.c_str(), ".txt.del");
+            const bool isActive = !isDir && (library_.isActiveBook(fullPath, isSd) ||
+                                             (isFont && isActiveFontPath(fullPath)));
+            jsonEscapeTo(fname.c_str(), escName, sizeof(escName));
+            jsonEscapeTo(fullPath, escPath, sizeof(escPath));
+            std::snprintf(itemBuf, sizeof(itemBuf),
+                          "%s{\"name\":\"%s\",\"path\":\"%s\",\"dir\":%s,\"size\":%u,"
+                          "\"active\":%s,\"font\":%s,\"deleted\":%s}",
+                          first ? "" : ",",
+                          escName, escPath,
+                          isDir ? "true" : "false",
+                          static_cast<unsigned>(fsize),
+                          isActive ? "true" : "false",
+                          isFont ? "true" : "false",
+                          isDeleted ? "true" : "false");
+            g_server.sendContent(itemBuf);
+            first = false;
+            ++emitted;
+        }
+        if (isSd) bus_.release();
+        g_server.sendContent("]}");
+        g_server.sendContent("");
+    });
+
+    g_server.on("/api/fs/upload", HTTP_POST, [this]() {
+        if (!authorized()) return;
+        g_server.send(uploadStatus_, "text/plain", uploadStatus_ == 200 ? "ok" :
+                      (uploadStatus_ == 409 ? "already exists" : "upload failed"));
+        uploadStatus_ = 400;
+    }, [this]() { handleUpload(true); });
+
+    g_server.on("/api/fs/download", HTTP_GET, [this]() {
+        if (!authorized()) return;
+        const String sdArg = g_server.arg("sd");
+        const String p = g_server.arg("path");
+        if ((sdArg != "0" && sdArg != "1") || !isSafeAbsolutePath(p.c_str()) ||
+            p.length() != std::strlen(p.c_str()) || isProtectedSystemPath(p.c_str())) {
+            g_server.send(400, "text/plain", "invalid path");
+            return;
+        }
+        const bool isSd = (sdArg == "1");
+        if ((isSd && !storage_.isSdReady()) || (!isSd && !storage_.isLittleFsReady())) {
+            g_server.send(503, "text/plain", "storage unavailable");
+            return;
+        }
+        if (isSd) bus_.acquire(BusMode::kSpiSd);
+        fs::FS& fs = isSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+        File f = fs.open(p.c_str(), "r");
+        const bool ok = static_cast<bool>(f) && !f.isDirectory();
+        const size_t total = ok ? f.size() : 0u;
+        if (!ok) {
+            if (f) f.close();
+            if (isSd) bus_.release();
+            g_server.send(404, "text/plain", "file not found");
+            return;
+        }
+        if (isSd) bus_.release();
+
+        char safeName[72];
+        sanitizeHeaderFilename(baseNameOf(p.c_str()), safeName, sizeof(safeName));
+        char disp[128];
+        std::snprintf(disp, sizeof(disp), "attachment; filename=\"%s\"", safeName);
+        g_server.sendHeader("Content-Disposition", disp);
+        g_server.setContentLength(total);
+        g_server.send(200, "application/octet-stream", "");
+
+        WiFiClient client = g_server.client();
+        uint8_t buf[512];
+        size_t sent = 0;
+        while (sent < total && client.connected()) {
+            ESP.wdtFeed();
+            if (isSd) bus_.acquire(BusMode::kSpiSd);
+            const size_t n = f.read(buf, sizeof(buf));
+            if (isSd) bus_.release();
+            if (n == 0) break;
+            size_t off = 0;
+            while (off < n && client.connected()) {
+                const size_t w = client.write(buf + off, n - off);
+                if (w == 0) {
+                    delay(1);
+                    if (!client.connected()) break;
+                } else {
+                    off += w;
+                }
+            }
+            sent += off;
+            session_.activity(millis());
+            yield();
+        }
+        if (isSd) bus_.acquire(BusMode::kSpiSd);
+        f.close();
+        if (isSd) bus_.release();
+    });
+
+    g_server.on("/api/fs/preview", HTTP_GET, [this]() {
+        if (!authorized()) return;
+        const String sdArg = g_server.arg("sd");
+        const String p = g_server.arg("path");
+        if ((sdArg != "0" && sdArg != "1") || !isSafeAbsolutePath(p.c_str()) ||
+            p.length() != std::strlen(p.c_str()) || isProtectedSystemPath(p.c_str())) {
+            g_server.send(400, "text/plain", "invalid path");
+            return;
+        }
+        const bool isSd = (sdArg == "1");
+        if ((isSd && !storage_.isSdReady()) || (!isSd && !storage_.isLittleFsReady())) {
+            g_server.send(503, "text/plain", "storage unavailable");
+            return;
+        }
+        if (isSd) bus_.acquire(BusMode::kSpiSd);
+        fs::FS& fs = isSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+        File f = fs.open(p.c_str(), "r");
+        if (!f || f.isDirectory()) {
+            if (f) f.close();
+            if (isSd) bus_.release();
+            g_server.send(404, "text/plain", "file not found");
+            return;
+        }
+        const size_t total = f.size();
+        constexpr size_t kMaxPreview = 4096u;
+        const size_t toRead = total < kMaxPreview ? total : kMaxPreview;
+        char sizeHdr[24];
+        std::snprintf(sizeHdr, sizeof(sizeHdr), "%u", static_cast<unsigned>(total));
+        g_server.sendHeader("X-File-Size", sizeHdr);
+        g_server.sendHeader("X-Truncated", total > kMaxPreview ? "1" : "0");
+        g_server.setContentLength(toRead);
+        g_server.send(200, "text/plain; charset=utf-8", "");
+
+        WiFiClient client = g_server.client();
+        uint8_t buf[512];
+        size_t rem = toRead;
+        while (rem > 0 && client.connected()) {
+            const size_t chunk = rem < sizeof(buf) ? rem : sizeof(buf);
+            const size_t n = f.read(buf, chunk);
+            if (n == 0) break;
+            client.write(buf, n);
+            rem -= n;
+        }
+        f.close();
+        if (isSd) bus_.release();
+    });
+
+    g_server.on("/api/fs/mkdir", HTTP_POST, [this]() {
+        if (!authorized()) return;
+        const String sdArg = g_server.arg("sd");
+        const String p = g_server.arg("path");
+        if ((sdArg != "0" && sdArg != "1") || !isSafeAbsolutePath(p.c_str()) ||
+            p.length() != std::strlen(p.c_str()) || isProtectedSystemPath(p.c_str())) {
+            g_server.send(400, "text/plain", "invalid path");
+            return;
+        }
+        const bool isSd = (sdArg == "1");
+        if ((isSd && !storage_.isSdReady()) || (!isSd && !storage_.isLittleFsReady())) {
+            g_server.send(503, "text/plain", "storage unavailable");
+            return;
+        }
+        if (isSd) bus_.acquire(BusMode::kSpiSd);
+        fs::FS& fs = isSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+        int status = 200;
+        if (fs.exists(p.c_str())) {
+            status = 409;
+        } else if (!fs.mkdir(p.c_str())) {
+            status = 500;
+        }
+        if (isSd) bus_.release();
+        g_server.send(status, "text/plain", status == 200 ? "ok" : (status == 409 ? "already exists" : "mkdir failed"));
+    });
+
+    g_server.on("/api/fs/rename", HTTP_POST, [this]() {
+        if (!authorized()) return;
+        const String sdArg = g_server.arg("sd");
+        const String from = g_server.arg("from");
+        const String to = g_server.arg("to");
+        if ((sdArg != "0" && sdArg != "1") ||
+            !isSafeAbsolutePath(from.c_str()) || !isSafeAbsolutePath(to.c_str()) ||
+            from.length() != std::strlen(from.c_str()) || to.length() != std::strlen(to.c_str()) ||
+            isProtectedSystemPath(from.c_str()) || isProtectedSystemPath(to.c_str())) {
+            g_server.send(400, "text/plain", "invalid path");
+            return;
+        }
+        const bool isSd = (sdArg == "1");
+        if ((isSd && !storage_.isSdReady()) || (!isSd && !storage_.isLittleFsReady())) {
+            g_server.send(503, "text/plain", "storage unavailable");
+            return;
+        }
+        if (library_.isActiveBook(from.c_str(), isSd) || isActiveFontPath(from.c_str())) {
+            g_server.send(409, "text/plain", "file in use");
+            return;
+        }
+        if (isSd) bus_.acquire(BusMode::kSpiSd);
+        fs::FS& fs = isSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+        int status = 200;
+        if (!fs.exists(from.c_str())) {
+            status = 404;
+        } else if (fs.exists(to.c_str())) {
+            status = 409;
+        } else if (!fs.rename(from.c_str(), to.c_str())) {
+            status = 500;
+        }
+        if (isSd) bus_.release();
+        if (status == 200 && hasExtIgnoreCase(from.c_str(), ".txt")) {
+            library_.removeIndexCache(from.c_str(), isSd);
+        }
+        g_server.send(status, "text/plain", status == 200 ? "ok" :
+                      (status == 404 ? "not found" : (status == 409 ? "conflict" : "rename failed")));
+    });
+
+    g_server.on("/api/fs/item", HTTP_DELETE, [this]() {
+        if (!authorized()) return;
+        const String sdArg = g_server.arg("sd");
+        const String p = g_server.arg("path");
+        const bool permanent = (g_server.arg("permanent") == "1");
+        if ((sdArg != "0" && sdArg != "1") || !isSafeAbsolutePath(p.c_str()) ||
+            p.length() != std::strlen(p.c_str()) || isProtectedSystemPath(p.c_str())) {
+            g_server.send(400, "text/plain", "invalid path");
+            return;
+        }
+        const bool isSd = (sdArg == "1");
+        if ((isSd && !storage_.isSdReady()) || (!isSd && !storage_.isLittleFsReady())) {
+            g_server.send(503, "text/plain", "storage unavailable");
+            return;
+        }
+        if (library_.isActiveBook(p.c_str(), isSd) || isActiveFontPath(p.c_str())) {
+            g_server.send(409, "text/plain", "file in use");
+            return;
+        }
+        if (!permanent && hasExtIgnoreCase(p.c_str(), ".txt")) {
+            const bool ok = library_.deleteBookByPath(p.c_str(), isSd);
+            g_server.send(ok ? 200 : 500, "text/plain", ok ? "ok" : "delete failed");
+            return;
+        }
+
+        if (isSd) bus_.acquire(BusMode::kSpiSd);
+        fs::FS& fs = isSd ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+        int status = 200;
+        if (!fs.exists(p.c_str())) {
+            status = 404;
+        } else {
+            File f = fs.open(p.c_str(), "r");
+            const bool isDir = f && f.isDirectory();
+            if (f) f.close();
+            if (isDir) {
+                Dir d = fs.openDir(p.c_str());
+                if (d.next()) {
+                    status = 409;  // Non-empty directory
+                } else if (!fs.rmdir(p.c_str())) {
+                    status = 500;
+                }
+            } else if (!fs.remove(p.c_str())) {
+                status = 500;
+            }
+        }
+        if (isSd) bus_.release();
+        if (status == 200 && hasExtIgnoreCase(p.c_str(), ".txt")) {
+            library_.removeIndexCache(p.c_str(), isSd);
+        }
+        g_server.send(status, "text/plain", status == 200 ? "ok" :
+                      (status == 404 ? "not found" : (status == 409 ? "not empty" : "delete failed")));
+    });
+
+    g_server.on("/api/fs/restore", HTTP_POST, [this]() {
+        if (!authorized()) return;
+        const String sdArg = g_server.arg("sd");
+        const String p = g_server.arg("path");
+        if ((sdArg != "0" && sdArg != "1") || !isSafeAbsolutePath(p.c_str()) ||
+            p.length() != std::strlen(p.c_str()) || isProtectedSystemPath(p.c_str()) ||
+            !hasExtIgnoreCase(p.c_str(), ".txt.del")) {
+            g_server.send(400, "text/plain", "invalid path");
+            return;
+        }
+        const bool isSd = (sdArg == "1");
+        const bool ok = library_.restoreBookByPath(p.c_str(), isSd);
+        g_server.send(ok ? 200 : 500, "text/plain", ok ? "ok" : "restore failed");
+    });
+
+    // --- Wi-Fi Scan ---
+    g_server.on("/api/wifi/scan", HTTP_GET, [this]() {
+        if (!authorized()) return;
+        if (isApMode()) {
+            WiFi.mode(WIFI_AP_STA);
+            delay(20);
+        }
+        const int n = WiFi.scanNetworks(false, false);
+        g_server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+        g_server.send(200, "application/json", "");
+        g_server.sendContent("[");
+        if (n > 0) {
+            constexpr int kMaxNets = 12;
+            int picked[kMaxNets];
+            int count = 0;
+            for (int i = 0; i < n; ++i) {
+                const String ssid = WiFi.SSID(i);
+                if (!ssid.length() || ssid.length() >= 33) continue;
+                int dup = -1;
+                for (int j = 0; j < count; ++j) {
+                    if (WiFi.SSID(picked[j]) == ssid) {
+                        dup = j;
+                        break;
+                    }
+                }
+                if (dup >= 0) {
+                    if (WiFi.RSSI(i) > WiFi.RSSI(picked[dup])) picked[dup] = i;
+                } else if (count < kMaxNets) {
+                    picked[count++] = i;
+                } else {
+                    int weakest = 0;
+                    for (int j = 1; j < count; ++j) {
+                        if (WiFi.RSSI(picked[j]) < WiFi.RSSI(picked[weakest])) weakest = j;
+                    }
+                    if (WiFi.RSSI(i) > WiFi.RSSI(picked[weakest])) picked[weakest] = i;
+                }
+            }
+            for (int i = 0; i < count; ++i) {
+                for (int j = i + 1; j < count; ++j) {
+                    if (WiFi.RSSI(picked[j]) > WiFi.RSSI(picked[i])) {
+                        const int tmp = picked[i];
+                        picked[i] = picked[j];
+                        picked[j] = tmp;
+                    }
+                }
+            }
+            char escSsid[72];
+            char itemBuf[128];
+            for (int i = 0; i < count; ++i) {
+                const int idx = picked[i];
+                jsonEscapeTo(WiFi.SSID(idx).c_str(), escSsid, sizeof(escSsid));
+                const bool enc = (WiFi.encryptionType(idx) != ENC_TYPE_NONE);
+                std::snprintf(itemBuf, sizeof(itemBuf), "%s{\"ssid\":\"%s\",\"rssi\":%d,\"enc\":%s}",
+                              i == 0 ? "" : ",", escSsid, static_cast<int>(WiFi.RSSI(idx)),
+                              enc ? "true" : "false");
+                g_server.sendContent(itemBuf);
+            }
+        }
+        WiFi.scanDelete();
+        g_server.sendContent("]");
+        g_server.sendContent("");
+    });
+
+    // --- Web OTA Firmware Update ---
+    g_server.on("/api/ota", HTTP_POST, [this]() {
+        if (!authorized()) return;
+        const int st = otaStatus_;
+        char escErr[64];
+        jsonEscapeTo(otaError_, escErr, sizeof(escErr));
+        char body[112];
+        if (st == 200) {
+            std::snprintf(body, sizeof(body), "{\"ok\":true,\"rebooting\":true}");
+        } else {
+            std::snprintf(body, sizeof(body), "{\"ok\":false,\"error\":\"%s\"}",
+                          escErr[0] ? escErr : "ota failed");
+        }
+        otaStatus_ = 400;
+        otaError_[0] = '\0';
+        g_server.send(st, "application/json", body);
+    }, [this]() { handleOtaUpload(); });
+}
+
+bool WebTransferService::isActiveFontPath(const char* path) const {
+    if (!path || cfg_.activeFontPath[0] == '\0') return false;
+    return strcasecmp(path, cfg_.activeFontPath) == 0;
+}
+
+bool WebTransferService::authorized(bool respond, bool cacheable) {
+    if (!isRunning() || !pin_[0] || !sessionToken_[0]) {
+        if (respond) {
+            g_server.sendHeader("Cache-Control", "no-store");
+            g_server.send(401, "application/json", "{\"error\":\"pin_required\"}");
+        }
+        return false;
+    }
+    const String tok = g_server.header("X-Reader-Token");
+    const bool tokenOk = constantTimeEquals(tok.c_str(), sessionToken_);
+    const bool basicOk = !tokenOk && g_server.authenticate("admin", pin_);
+    if (!tokenOk && !basicOk) {
+        if (respond) {
+            g_server.sendHeader("Cache-Control", "no-store");
+            g_server.send(401, "application/json", "{\"error\":\"pin_required\"}");
+        }
+        return false;
+    }
+    if (g_server.method() != HTTP_GET && g_server.header("X-Reader") != "1") {
+        if (respond) g_server.send(403, "text/plain", "missing request header");
+        return false;
+    }
+    session_.activity(millis());
+    if (respond && !cacheable) g_server.sendHeader("Cache-Control", "no-store");
+    return true;
+}
+
+void WebTransferService::cancelUpload() {
+    if (uploadToSd_) bus_.acquire(BusMode::kSpiSd);
+    if (uploadFile_) uploadFile_.close();
+    if (upload_.pending()) {
+        auto& fs = uploadToSd_ ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+        upload_.cancel(fs);
+    }
+    if (uploadToSd_) bus_.release();
+    uploadToSd_ = false;
+    uploadStatus_ = 400;
+}
+
+void WebTransferService::handleUpload(bool fromFileManager) {
+    auto& part = g_server.upload();
+    if (part.status == UPLOAD_FILE_START) {
+        cancelUpload();
+        // Multipart callbacks precede the HTTP handler. Authenticate before opening anything.
+        if (!authorized(false)) return;
+        if (fromFileManager || g_server.hasArg("sd")) {
+            const String sdArg = g_server.hasArg("sd") ? g_server.arg("sd") : String(storage_.isSdReady() ? "1" : "0");
+            if (sdArg != "0" && sdArg != "1") { uploadStatus_ = 400; return; }
+            uploadToSd_ = (sdArg == "1");
+        } else {
+            uploadToSd_ = storage_.isSdReady();
+        }
+        if ((uploadToSd_ && !storage_.isSdReady()) || (!uploadToSd_ && !storage_.isLittleFsReady())) {
+            uploadStatus_ = 503;
+            return;
+        }
+    } else if (!upload_.pending()) return;
+    if (part.status == UPLOAD_FILE_ABORTED) { cancelUpload(); return; }
+
+    session_.activity(millis());
+    if (uploadToSd_) bus_.acquire(BusMode::kSpiSd);
+    auto& fs = uploadToSd_ ? storage_.sdFs() : static_cast<fs::FS&>(LittleFS);
+    if (part.status == UPLOAD_FILE_START) {
+        if (fromFileManager) {
+            const String dirArg = g_server.hasArg("dir") && g_server.arg("dir").length()
+                                      ? g_server.arg("dir")
+                                      : String("/");
+            const char* dirPath = dirArg.c_str();
+            if (!isSafeDirArg(dirPath) || isProtectedSystemPath(dirPath)) {
+                uploadStatus_ = 400;
+            } else {
+                if (std::strcmp(dirPath, "/") != 0 && !fs.exists(dirPath)) {
+                    uploadStatus_ = 404;
+                } else {
+                    uploadStatus_ = upload_.prepareInDir(fs, dirPath, part.filename.c_str(), ESP.random());
+                }
+            }
+        } else {
+            const bool isRfnt = hasExtIgnoreCase(part.filename.c_str(), ".rfnt");
+            if (isRfnt) {
+                if (!fs.exists("/fonts")) fs.mkdir("/fonts");
+            } else if (uploadToSd_) {
+                if (!fs.exists("/books")) fs.mkdir("/books");
+            }
+            uploadStatus_ = upload_.prepare(fs, part.filename.c_str(), uploadToSd_, ESP.random());
+        }
+        if (!uploadStatus_) {
+            uploadFile_ = fs.open(upload_.temp(), "w");
+            if (!uploadFile_) uploadStatus_ = 507;
+        }
+    } else if (part.status == UPLOAD_FILE_WRITE) {
+        if (uploadFile_.write(part.buf, part.currentSize) != part.currentSize) uploadStatus_ = 507;
+    } else if (part.status == UPLOAD_FILE_END) {
+        uploadFile_.close();
+        uploadStatus_ = upload_.finish(fs, part.totalSize) ? 200 : 500;
+    }
+    if (uploadStatus_ >= 400 && upload_.pending()) {
+        if (uploadFile_) uploadFile_.close();
+        upload_.cancel(fs);
+    }
+    if (uploadToSd_) bus_.release();
+}
+
+void WebTransferService::cancelOta() {
+    if (otaActive_) {
+        Update.end(false);
+        otaActive_ = false;
+    }
+    otaSawHeader_ = false;
+}
+
+void WebTransferService::handleOtaUpload() {
+    auto& part = g_server.upload();
+    if (part.status == UPLOAD_FILE_START) {
+        cancelOta();
+        otaStatus_ = 400;
+        otaError_[0] = '\0';
+        if (!authorized(false)) {
+            otaStatus_ = 401;
+            std::snprintf(otaError_, sizeof(otaError_), "unauthorized");
+            return;
+        }
+        if (!hasExtIgnoreCase(part.filename.c_str(), ".bin")) {
+            otaStatus_ = 400;
+            std::snprintf(otaError_, sizeof(otaError_), "expected .bin firmware");
+            return;
+        }
+        const uint32_t maxSpace = (ESP.getFreeSketchSpace() - 0x1000u) & 0xFFFFF000u;
+        if (maxSpace < 65536u || !Update.begin(maxSpace, U_FLASH)) {
+            otaStatus_ = 507;
+            std::snprintf(otaError_, sizeof(otaError_), "not enough flash space");
+            return;
+        }
+        otaActive_ = true;
+        otaSawHeader_ = false;
+        Serial.printf("[OTA] Begin %s (max=%u)\n", part.filename.c_str(), static_cast<unsigned>(maxSpace));
+    } else if (part.status == UPLOAD_FILE_WRITE) {
+        if (!otaActive_) return;
+        session_.activity(millis());
+        ESP.wdtFeed();
+        if (!otaSawHeader_ && part.currentSize > 0) {
+            otaSawHeader_ = true;
+            if (part.buf[0] != 0xE9u) {
+                cancelOta();
+                otaStatus_ = 400;
+                std::snprintf(otaError_, sizeof(otaError_), "invalid ESP8266 image magic");
+                return;
+            }
+        }
+        if (Update.write(part.buf, part.currentSize) != part.currentSize) {
+            cancelOta();
+            otaStatus_ = 500;
+            std::snprintf(otaError_, sizeof(otaError_), "flash write failed");
+        }
+    } else if (part.status == UPLOAD_FILE_END) {
+        if (!otaActive_) return;
+        otaActive_ = false;
+        if (!otaSawHeader_ || part.totalSize < 65536u) {
+            Update.end(false);
+            otaStatus_ = 400;
+            std::snprintf(otaError_, sizeof(otaError_), "firmware file too small");
+            return;
+        }
+        if (Update.end(true)) {
+            otaStatus_ = 200;
+            otaError_[0] = '\0';
+            otaRebootAtMs_ = millis() + 800u;
+            Serial.printf("[OTA] Verified %u bytes, reboot scheduled\n", static_cast<unsigned>(part.totalSize));
+        } else {
+            otaStatus_ = 500;
+            std::snprintf(otaError_, sizeof(otaError_), "verify failed (%u)",
+                          static_cast<unsigned>(Update.getError()));
+        }
+    } else if (part.status == UPLOAD_FILE_ABORTED) {
+        cancelOta();
+        otaStatus_ = 499;
+        std::snprintf(otaError_, sizeof(otaError_), "upload aborted");
+    }
+}
+
+void WebTransferService::commitConfig(const services::ReaderConfig& next, bool font) {
+    if (!storage_.isLittleFsReady() || !services::ConfigStore::save(cfgStore_, next)) {
+        g_server.send(500, "text/plain", "not persisted");
+        return;
+    }
+    if (font || next.fontPixelSize != cfg_.fontPixelSize ||
+        std::strcmp(next.activeFontPath, cfg_.activeFontPath) != 0) {
+        fontChanged_ = true;
+    }
+    if (!font) configChanged_ = true;
+    cfg_ = next;
+    g_server.send(200, "text/plain", "ok");
+}
+
+}  // namespace drivers
+#endif

@@ -1,0 +1,169 @@
+#include "sensor_driver.h"
+
+#if defined(FIRMWARE_TARGET_ESP8266)
+#include <Arduino.h>
+#include <Wire.h>
+#include "board_config.h"
+
+namespace drivers {
+
+SensorDriver::SensorDriver(BusManager& bus) : bus_(bus) {}
+
+namespace {
+using telemetry::RtcSample;
+using telemetry::RtcStatus;
+
+template <size_t N>
+bool receive(uint8_t address, uint8_t (&bytes)[N]) {
+    if (Wire.requestFrom(address, static_cast<uint8_t>(N)) != N) return false;
+    for (auto& b : bytes) b = Wire.read();
+    return true;
+}
+
+template <size_t N>
+bool readRegisters(uint8_t (&frame)[N], uint8_t start = 0) {
+    Wire.beginTransmission(board::kI2cAddrRtc);
+    Wire.write(start);
+    // RX-8025T 8.6.6: repeated START keeps the selected register pointer.
+    return Wire.endTransmission(false) == 0 && receive(board::kI2cAddrRtc, frame);
+}
+
+bool writeRegisters(uint8_t start, const uint8_t* data, size_t size) {
+    Wire.beginTransmission(board::kI2cAddrRtc);
+    Wire.write(start);
+    Wire.write(data, size);
+    return Wire.endTransmission(true) == 0;
+}
+
+bool programRtc(const telemetry::DateTime& utc) {
+    uint8_t frame[16]{};
+    if (!readRegisters(frame)) return false;
+    // Reject floating buses and incompatible register maps before programming.
+    if ((frame[14] & 0xC4) || (frame[15] & 0x06)) return false;
+    // Confirm the T-series low-nibble addressing before writing any data.
+    // SA/NB variants use the high nibble and require a different protocol.
+    uint8_t check[2]{};
+    if (!readRegisters(check, 6) || check[0] != frame[6] || check[1] != frame[7]) return false;
+    uint8_t data[8];
+    telemetry::encodeRtc(utc, data);
+    if (!writeRegisters(0, data, sizeof(data))) return false;
+    if (frame[14] & 0x02) {
+        // VLF: alarm/timer data is undefined. Disable both, restart, and clear
+        // the loss flag only after writing the calendar and control registers.
+        const uint8_t init[] = {0x80, 0x80, 0x80, 0, 0, 0};
+        const uint8_t control = 0x40;
+        const uint8_t flags = 0;
+        if (!writeRegisters(8, init, sizeof(init)) ||
+            !writeRegisters(15, &control, 1) || !writeRegisters(14, &flags, 1)) return false;
+    } else if (frame[15] & 1) {
+        const uint8_t control = frame[15] & 0xF8;
+        if (!writeRegisters(15, &control, 1)) return false;
+    }
+    delay(1);
+    return readRegisters(frame) && frame[7] == data[7] &&
+           telemetry::matchesWrite(utc, telemetry::decodeRtc(frame, 0));
+}
+}  // namespace
+
+bool SensorDriver::tryReadBattery(float& volts, int16_t calMv) {
+    if (!bus_.trySensor(BusMode::kAdcBattery)) return false;
+    (void)analogRead(A0);
+    delay(5);
+    uint32_t sum = 0;
+    constexpr uint8_t kSamples = 20;
+    for (uint8_t i = 0; i < kSamples; ++i) {
+        sum += static_cast<uint32_t>(analogRead(A0));
+    }
+    bus_.release();
+    const float avg = static_cast<float>(sum) / static_cast<float>(kSamples);
+    const float raw = (avg / 1023.0f) * board::kBatteryDividerScale;
+    const float adjusted = raw <= 0.1f ? raw : raw + static_cast<float>(calMv) * 0.001f;
+    volts = adjusted > 0.0f ? adjusted : 0.0f;
+    return true;
+}
+
+uint8_t SensorDriver::voltageToPercent(float volts) {
+    // Monotonic piecewise-linear LiPo discharge curve (3.30V..4.20V)
+    static constexpr float kVolts[] = {3.30f, 3.50f, 3.65f, 3.75f, 3.85f, 3.98f, 4.10f, 4.20f};
+    static constexpr uint8_t kPcts[] = {0, 8, 22, 42, 62, 80, 94, 100};
+    if (volts <= kVolts[0]) return 0;
+    if (volts >= kVolts[7]) return 100;
+    for (uint8_t i = 0; i < 7; ++i) {
+        if (volts <= kVolts[i + 1]) {
+            const float t = (volts - kVolts[i]) / (kVolts[i + 1] - kVolts[i]);
+            return static_cast<uint8_t>(kPcts[i] + t * (kPcts[i + 1] - kPcts[i]) + 0.5f);
+        }
+    }
+    return 100;
+}
+
+RtcSample SensorDriver::readRtcReadOnly(uint8_t chipType) {
+    RtcSample sample{};
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        if (!bus_.trySensor(BusMode::kI2cRtc)) return {};
+        uint8_t frame[16]{};
+        if (attempt == 0 && readRegisters(frame)) {
+            sample = telemetry::decodeRtc(frame, 0);
+        } else if (attempt != 0) {
+            Wire.setClock(10000);
+            if (!receive(board::kI2cAddrRtc, frame)) {
+                bus_.release();
+                return {};
+            }
+            // A7's unaddressed protocol. Respect the configured order, including
+            // its flags. Never reinterpret a lost-power calendar as an alarm.
+            const uint8_t first = chipType == 1 ? 8 : 0;
+            sample = telemetry::decodeRtc(frame, first);
+            if (!sample.time.valid()) {
+                const auto alternative = telemetry::decodeRtc(frame, 8 - first);
+                if (alternative.time.valid()) sample = alternative;
+            }
+        }
+        bus_.release();
+        if (sample.status != RtcStatus::Io && sample.status != RtcStatus::Invalid) break;
+        if (!attempt) delay(10);
+    }
+    return sample;
+}
+
+bool SensorDriver::writeRtc(const telemetry::DateTime& utc) {
+    if (!utc.valid() || !bus_.trySensor(BusMode::kI2cRtc)) return false;
+    const bool ok = programRtc(utc);
+    bus_.release();
+    return ok;
+}
+
+telemetry::IndoorEnv SensorDriver::readSht30() {
+    // A7: GPIO12 high, 2 ms, Wire.begin(13,14), 0x44, high precision,
+    // no clock stretching, 50 ms. Retry with a fresh power cycle and V14 command.
+    constexpr uint8_t addresses[] = {board::kI2cAddrSht30, 0x45};
+    constexpr uint16_t commands[] = {0x2400, 0x2C10};
+    for (uint16_t command : commands) {
+        if (!bus_.trySensor(BusMode::kI2cSht)) continue;
+        if (command == 0x2C10) Wire.setClock(10000);
+        for (uint8_t address : addresses) {
+            Wire.beginTransmission(address);
+            Wire.write(static_cast<uint8_t>(command >> 8));
+            Wire.write(static_cast<uint8_t>(command));
+            if (Wire.endTransmission(true) != 0) continue;
+            delay(50);
+            uint8_t data[6]{};
+            const bool complete = receive(address, data);
+            const auto env = complete ? telemetry::decodeSht(data) : telemetry::IndoorEnv{};
+            if (env.valid) {
+                bus_.release();
+                Serial.printf("[SHT] 0x%02X cmd=%04X %.1fC %.1f%%\n",
+                              address, command, env.tempC, env.humiPct);
+                return env;
+            }
+            Serial.printf("[SHT] 0x%02X %s\n", address, complete ? "CRC" : "short read");
+        }
+        bus_.release();
+        delay(2);
+    }
+    Serial.println("[SHT] no valid sample");
+    return {};
+}
+
+}  // namespace drivers
+#endif
