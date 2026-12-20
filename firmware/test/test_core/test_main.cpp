@@ -20,6 +20,7 @@
 #include "navigation_router.h"
 #include "qr_code.h"
 #include "refresh_scheduler.h"
+#include "sleep_note.h"
 #include "weather_cache.h"
 #include "widgets.h"
 #include "utf8.h"
@@ -357,6 +358,9 @@ void test_config_store_roundtrip_and_corruption_fallback() {
     cfg.setLastBook("/books/样例=0.txt", true);
     cfg.setReaderPortrait(true);
     cfg.setKinsokuEnabled(false);
+    cfg.invertDisplay = true;
+    cfg.sleepMode = 2;
+    cfg.lowPowerIdle = false;
     cfg.rightKeyPin = 5;
     cfg.rightHold2sAction = 1;
     cfg.rtcChipType = 1;
@@ -367,8 +371,11 @@ void test_config_store_roundtrip_and_corruption_fallback() {
     TEST_ASSERT_TRUE(services::ConfigStore::save(store, cfg));
 
     const auto* record = reinterpret_cast<const char*>(store.buf_);
-    TEST_ASSERT_EQUAL_STRING_LEN("version=5\n", record, 10);
+    TEST_ASSERT_EQUAL_STRING_LEN("version=6\n", record, 10);
     TEST_ASSERT_NOT_NULL(std::strstr(record, "\nreaderOrientation=portrait\n"));
+    TEST_ASSERT_NOT_NULL(std::strstr(record, "\ninvertDisplay=true\n"));
+    TEST_ASSERT_NOT_NULL(std::strstr(record, "\nsleepMode=note\n"));
+    TEST_ASSERT_NOT_NULL(std::strstr(record, "\nlowPowerIdle=false\n"));
     TEST_ASSERT_NOT_NULL(std::strstr(record, "\nrightHoldAction=web-transfer\n"));
     TEST_ASSERT_NOT_NULL(std::strstr(record, "\nrtcChip=rx8025t\n"));
     TEST_ASSERT_NOT_NULL(std::strstr(record, "\nrightKeyPin=gpio5\n"));
@@ -388,6 +395,9 @@ void test_config_store_roundtrip_and_corruption_fallback() {
     TEST_ASSERT_TRUE(loaded.matchesLastBook("/books/样例=0.txt", true));
     TEST_ASSERT_TRUE(loaded.readerPortrait());
     TEST_ASSERT_FALSE(loaded.kinsokuEnabled());
+    TEST_ASSERT_TRUE(loaded.invertDisplay);
+    TEST_ASSERT_EQUAL_UINT8(2, loaded.sleepMode);
+    TEST_ASSERT_FALSE(loaded.lowPowerIdle);
     TEST_ASSERT_EQUAL_UINT8(5, loaded.rightKeyPin);
     std::memcpy(store.backup, store.buf_, store.len_);
 
@@ -426,7 +436,7 @@ void test_config_store_roundtrip_and_corruption_fallback() {
                       static_cast<unsigned long>(hal::checksum32(store.buf_, payloadSize)));
     };
     std::memcpy(store.buf_, store.backup, store.len_);
-    store.buf_[8] = '4';
+    store.buf_[8] = '5';
     updateChecksum();
     TEST_ASSERT_FALSE(services::ConfigStore::load(store, fallback));
     std::memcpy(store.buf_, store.backup, store.len_);
@@ -564,6 +574,13 @@ void test_app_controller_settings_edit_and_reset() {
     TEST_ASSERT_EQUAL_UINT16(15, sched.policy().fullCleanEveryPages);
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
 
+    // 7: Dark Display (Off -> On, triggers FULL_CLEAN)
+    app.handleEvent(input::InputEvent::kRightShort);
+    const auto rInvert = app.handleEvent(input::InputEvent::kRightLong);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kFullClean), static_cast<int>(rInvert.refreshMode));
+    TEST_ASSERT_TRUE(cfg.invertDisplay);
+    TEST_ASSERT_TRUE(app.consumeConfigChanged());
+
     // Back to Settings root -> Group 1: Power & Keys
     app.handleEvent(input::InputEvent::kMidLong);
     app.handleEvent(input::InputEvent::kRightShort);
@@ -587,6 +604,26 @@ void test_app_controller_settings_edit_and_reset() {
     app.handleEvent(input::InputEvent::kRightShort);
     const auto rClean = app.handleEvent(input::InputEvent::kRightLong);
     TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kFullClean), static_cast<int>(rClean.refreshMode));
+
+    // 4: Sleep Screen Mode (0=Card -> 1=Freeze)
+    app.handleEvent(input::InputEvent::kRightShort);
+    app.handleEvent(input::InputEvent::kRightLong);
+    TEST_ASSERT_EQUAL_UINT8(1, cfg.sleepMode);
+
+    // 5: Idle Power Save (On -> Off)
+    app.handleEvent(input::InputEvent::kRightShort);
+    app.handleEvent(input::InputEvent::kRightLong);
+    TEST_ASSERT_FALSE(cfg.lowPowerIdle);
+
+    // 6: Storage Clear confirm dialog (Cancel default, then Confirm)
+    app.handleEvent(input::InputEvent::kRightShort);
+    app.handleEvent(input::InputEvent::kRightLong);  // Open confirm (Cancel selected)
+    app.handleEvent(input::InputEvent::kRightLong);  // Cancel
+    TEST_ASSERT_FALSE(app.consumeStorageClearRequested());
+    app.handleEvent(input::InputEvent::kRightLong);  // Open confirm
+    app.handleEvent(input::InputEvent::kRightShort); // Select Clear
+    app.handleEvent(input::InputEvent::kRightLong);  // Confirm
+    TEST_ASSERT_TRUE(app.consumeStorageClearRequested());
 
     // Test RightHold2s == 1 (WebSync) jumps to Transfer page, then MidLong returns to Settings
     const auto rSync = app.handleEvent(input::InputEvent::kRightHold2s);
@@ -1496,8 +1533,239 @@ void test_font_renderer_justified_cjk_english_and_excessive_slack() {
     TEST_ASSERT_EQUAL_UINT16(40u, renderer.drawTextJustified(canvas, 0, 0, 100u, eng, std::strlen(eng), true));
 }
 
+void test_eink_dirty_rect_physical_mapping_and_halftone() {
+    // 1) Portrait 128x296 (180 deg rotation): bottom drawer (0, 160, 128, 136) -> top physical strip (0, 0, 128, 136)
+    const hal::Rect pDrawer = hal::mapLogicalDirtyToPhysical(128, 296, {0, 160, 128, 136}, 128, 296);
+    TEST_ASSERT_EQUAL_INT16(0, pDrawer.x);
+    TEST_ASSERT_EQUAL_INT16(0, pDrawer.y);
+    TEST_ASSERT_EQUAL_INT16(128, pDrawer.w);
+    TEST_ASSERT_EQUAL_INT16(136, pDrawer.h);
+
+    // Portrait sub-rect with unaligned X (10..30) aligns to 8-px physical X boundary
+    const hal::Rect pSub = hal::mapLogicalDirtyToPhysical(128, 296, {10, 20, 20, 30}, 128, 296);
+    TEST_ASSERT_EQUAL_INT16(0, pSub.x & 7);
+    TEST_ASSERT_EQUAL_INT16(0, pSub.w & 7);
+    TEST_ASSERT_EQUAL_INT16(246, pSub.y);
+    TEST_ASSERT_EQUAL_INT16(30, pSub.h);
+
+    // 2) Landscape 296x128 (270 deg CW): clock box (6, 26, 160, 62) -> physX=[24, 88), physY=[130, 290)
+    const hal::Rect lClock = hal::mapLogicalDirtyToPhysical(296, 128, {6, 26, 160, 62}, 128, 296);
+    TEST_ASSERT_EQUAL_INT16(24, lClock.x);
+    TEST_ASSERT_EQUAL_INT16(64, lClock.w);
+    TEST_ASSERT_EQUAL_INT16(130, lClock.y);
+    TEST_ASSERT_EQUAL_INT16(160, lClock.h);
+
+    // 3) Ordered 4x4 Bayer halftone densities on 16x16 block (256 pixels)
+    gfx::Canvas canvas;
+    auto countBlack = [&](gfx::FillPattern pat) -> int {
+        canvas.clear(true);
+        canvas.fillRectPattern(0, 0, 16, 16, pat);
+        int cnt = 0;
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 16; ++x)
+                if (canvas.getPixel(x, y)) ++cnt;
+        return cnt;
+    };
+    TEST_ASSERT_EQUAL_INT(0, countBlack(gfx::FillPattern::kWhite));
+    TEST_ASSERT_EQUAL_INT(64, countBlack(gfx::FillPattern::kLightGray));   // 25%
+    TEST_ASSERT_EQUAL_INT(128, countBlack(gfx::FillPattern::kMediumGray)); // 50%
+    TEST_ASSERT_EQUAL_INT(192, countBlack(gfx::FillPattern::kDarkGray));   // 75%
+    TEST_ASSERT_EQUAL_INT(256, countBlack(gfx::FillPattern::kBlack));      // 100%
+}
+
+void test_eink_regional_telemetry_and_scrubber_partial_refresh() {
+    gfx::Canvas canvas;
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
+    display_sched::RefreshScheduler sched;
+    ui::AppController app(canvas, font, sched);
+    ui::SystemTelemetry tel{};
+    tel.timeText = "12:00";
+    tel.dateText = "2026-12-21 Mon";
+    tel.indoorTemp = "22.5C";
+    tel.indoorHumi = "50.0%";
+    tel.batteryPct = 85;
+    app.setTelemetry(tel);
+
+    // 1) Clock page: no change -> kNone
+    app.init(ui::PageId::kClock);
+    const auto rIdle = app.refreshTelemetryPage();
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kNone), static_cast<int>(rIdle.refreshMode));
+
+    // Change ONLY timeText -> strictly left clock box
+    tel.timeText = "12:01";
+    app.setTelemetry(tel);
+    const auto rTime = app.refreshTelemetryPage();
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kPartialRect), static_cast<int>(rTime.refreshMode));
+    TEST_ASSERT_TRUE(rTime.dirtyRect.w <= 176);
+    TEST_ASSERT_TRUE(rTime.dirtyRect.y >= 24 && rTime.dirtyRect.bottom() <= 96);
+
+    // Change ONLY indoorTemp -> strictly right-top indoor zone
+    tel.indoorTemp = "23.1C";
+    app.setTelemetry(tel);
+    const auto rIn = app.refreshTelemetryPage();
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kPartialRect), static_cast<int>(rIn.refreshMode));
+    TEST_ASSERT_TRUE(rIn.dirtyRect.x >= 168);
+    TEST_ASSERT_TRUE(rIn.dirtyRect.y >= 40 && rIn.dirtyRect.bottom() <= 80);
+
+    // 2) Home page: change ONLY timeText -> strictly top header bar
+    app.init(ui::PageId::kModeSelect);
+    tel.timeText = "12:02";
+    app.setTelemetry(tel);
+    const auto rHome = app.refreshTelemetryPage();
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kPartialRect), static_cast<int>(rHome.refreshMode));
+    TEST_ASSERT_EQUAL_INT16(0, rHome.dirtyRect.y);
+    TEST_ASSERT_TRUE(rHome.dirtyRect.h <= 24);
+
+    // 3) Weather page: change ONLY indoorTemp -> strictly bottom indoor strip
+    app.init(ui::PageId::kWeather);
+    tel.indoorTemp = "23.8C";
+    app.setTelemetry(tel);
+    const auto rWxIn = app.refreshTelemetryPage();
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kPartialRect), static_cast<int>(rWxIn.refreshMode));
+    TEST_ASSERT_TRUE(rWxIn.dirtyRect.y >= 96);
+
+    // 4) Jump Scrubber partial step preserves bottom hint area (dirty bottom <= 96 in landscape)
+    reader::ReaderEngine engine(font);
+    std::string book(600, 'A');
+    hal::MemoryReadStream stream(book.c_str());
+    TEST_ASSERT_TRUE(engine.open(&stream));
+    app.bindReader(&engine, "TestBook");
+    app.init(ui::PageId::kReader);
+    app.handleEvent(input::InputEvent::kRightLong);   // Menu
+    app.handleEvent(input::InputEvent::kRightShort);  // Jump
+    app.handleEvent(input::InputEvent::kRightLong);   // Enter Jump
+    app.handleEvent(input::InputEvent::kRightLong);   // Enter Scrubber
+    const auto rScrub = app.handleEvent(input::InputEvent::kRightShort);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kPartialRect), static_cast<int>(rScrub.refreshMode));
+    TEST_ASSERT_TRUE(rScrub.dirtyRect.bottom() <= 96);
+}
+
+void test_eink_bistable_sleep_modes_dark_qr_and_idle_power_plan() {
+    class MemStore : public hal::IIndexStore {
+    public:
+        uint32_t size() const override { return len_; }
+        size_t readAt(uint32_t off, uint8_t* dst, size_t n) const override {
+            if (off >= len_) return 0;
+            const size_t k = (n < len_ - off) ? n : (len_ - off);
+            std::memcpy(dst, buf_ + off, k);
+            return k;
+        }
+        bool writeAt(uint32_t off, const uint8_t* src, size_t n) override {
+            if (off + n > sizeof(buf_)) return false;
+            std::memcpy(buf_ + off, src, n);
+            if (off + n > len_) len_ = static_cast<uint32_t>(off + n);
+            return true;
+        }
+        bool truncate(uint32_t newSize) override {
+            len_ = newSize;
+            return true;
+        }
+        uint8_t buf_[5000]{};
+        uint32_t len_ = 0;
+    };
+
+    // 1) SleepNoteStore roundtrip & checksum rejection
+    MemStore noteStore;
+    services::SleepNote note{};
+    std::strcpy(note.title, "Desk Slip");
+    std::strcpy(note.body, "Line 1\nLine 2 CJK \xE4\xB8\xAD\xE6\x96\x87");
+    std::strcpy(note.qrPayload, "https://inkslip.local");
+    TEST_ASSERT_TRUE(services::SleepNoteStore::save(noteStore, note));
+    services::SleepNote loaded{};
+    TEST_ASSERT_TRUE(services::SleepNoteStore::load(noteStore, loaded));
+    TEST_ASSERT_EQUAL_STRING("Desk Slip", loaded.title);
+    TEST_ASSERT_EQUAL_STRING("https://inkslip.local", loaded.qrPayload);
+    noteStore.buf_[12] ^= 0xFFu;
+    TEST_ASSERT_FALSE(services::SleepNoteStore::load(noteStore, loaded));
+
+    // 2) Sleep display modes (Freeze, Note, Wallpaper, Storage Clear)
+    MemStore wallStore;
+    std::memset(wallStore.buf_, 0xAA, gfx::Canvas::kBufferSize);
+    wallStore.len_ = gfx::Canvas::kBufferSize;
+
+    gfx::Canvas canvas;
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
+    display_sched::RefreshScheduler sched;
+    services::ReaderConfig cfg{};
+    ui::AppController app(canvas, font, sched);
+    app.bindConfig(&cfg);
+    app.bindSleepAssets(&note, &wallStore);
+
+    // Freeze mode on Reader -> zero refresh (kNone)
+    cfg.sleepMode = 1;
+    app.init(ui::PageId::kReader);
+    const auto rFreezeReader = app.renderSleepScreen(ui::SleepReason::kManual, true);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kNone), static_cast<int>(rFreezeReader.refreshMode));
+
+    // Freeze mode on Clock -> falls back to sleep card (kFullClean) so time does not appear live
+    app.init(ui::PageId::kClock);
+    const auto rFreezeClock = app.renderSleepScreen(ui::SleepReason::kManual, true);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kFullClean), static_cast<int>(rFreezeClock.refreshMode));
+
+    // Note mode -> renders memo card with QR
+    cfg.sleepMode = 2;
+    cfg.invertDisplay = true;
+    const auto rNote = app.renderSleepScreen(ui::SleepReason::kManual, true);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kFullClean), static_cast<int>(rNote.refreshMode));
+    TEST_ASSERT_TRUE(app.lastSleepShouldInvert());
+
+    // Wallpaper mode -> loads raw 4736 B bitmap directly, un-inverted
+    cfg.sleepMode = 3;
+    const auto rWall = app.renderSleepScreen(ui::SleepReason::kManual, true);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kFullClean), static_cast<int>(rWall.refreshMode));
+    TEST_ASSERT_FALSE(app.lastSleepShouldInvert());
+    TEST_ASSERT_EQUAL_UINT8(0xAA, canvas.data()[0]);
+    TEST_ASSERT_EQUAL_UINT8(0xAA, canvas.data()[gfx::Canvas::kBufferSize - 1]);
+
+    // Storage Clear -> 100% pure white (0xFF), never inverted even if Dark Display is on
+    const auto rClear = app.renderSleepScreen(ui::SleepReason::kStorageClear, true);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kFullClean), static_cast<int>(rClear.refreshMode));
+    TEST_ASSERT_FALSE(app.lastSleepShouldInvert());
+    for (size_t i = 0; i < gfx::Canvas::kBufferSize; ++i) {
+        TEST_ASSERT_EQUAL_UINT8(0xFF, canvas.data()[i]);
+    }
+
+    // 3) Transfer QR code protection under Dark Display: corner quiet-zone inside QR box is pre-inverted
+    ui::SystemTelemetry tel{};
+    tel.ipAddress = "192.168.1.50";
+    tel.webPassword = "123456";
+    app.setTelemetry(tel);
+    cfg.invertDisplay = false;
+    app.init(ui::PageId::kTransfer);
+    const bool lightQrCorner = canvas.getPixel(188, 20);
+    cfg.invertDisplay = true;
+    app.init(ui::PageId::kTransfer);
+    const bool darkQrCorner = canvas.getPixel(188, 20);
+    TEST_ASSERT_NOT_EQUAL(lightQrCorner, darkQrCorner);
+
+    // 4) Static-display idle power plan
+    const auto activePlan = ui::computeIdlePowerPlan(ui::PageId::kReader, 500, true, false, false, false);
+    TEST_ASSERT_FALSE(activePlan.cpuLowPower);
+    TEST_ASSERT_EQUAL_UINT16(10u, activePlan.pollDelayMs);
+
+    const auto wifiPlan = ui::computeIdlePowerPlan(ui::PageId::kTransfer, 30000, true, true, false, false);
+    TEST_ASSERT_FALSE(wifiPlan.cpuLowPower);
+
+    const auto readerIdle = ui::computeIdlePowerPlan(ui::PageId::kReader, 15000, true, false, false, false);
+    TEST_ASSERT_TRUE(readerIdle.cpuLowPower);
+    TEST_ASSERT_EQUAL_UINT32(15000u, readerIdle.batteryIntervalMs);
+
+    const auto clockIdle = ui::computeIdlePowerPlan(ui::PageId::kClock, 70000, true, false, false, false);
+    TEST_ASSERT_TRUE(clockIdle.cpuLowPower);
+    TEST_ASSERT_EQUAL_UINT16(25u, clockIdle.pollDelayMs);
+    TEST_ASSERT_EQUAL_UINT32(60000u, clockIdle.sensorIntervalMs);
+
+    const auto disabledIdle = ui::computeIdlePowerPlan(ui::PageId::kClock, 70000, false, false, false, false);
+    TEST_ASSERT_FALSE(disabledIdle.cpuLowPower);
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_eink_dirty_rect_physical_mapping_and_halftone);
+    RUN_TEST(test_eink_regional_telemetry_and_scrubber_partial_refresh);
+    RUN_TEST(test_eink_bistable_sleep_modes_dark_qr_and_idle_power_plan);
     RUN_TEST(test_font_renderer_justified_cjk_english_and_excessive_slack);
     RUN_TEST(test_font_renderer_tab_zero_width_and_list_font_isolation);
     RUN_TEST(test_qr_code_encoder_and_wifi_payload);

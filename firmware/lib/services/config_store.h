@@ -11,7 +11,7 @@ inline constexpr uint16_t kReaderFontSizes[] = {12, 14, 16, 18, 20, 24};
 
 // Runtime settings. ConfigStore defines their representation in LittleFS.
 struct ReaderConfig {
-    static constexpr uint16_t kCurrentVersion = 5;
+    static constexpr uint16_t kCurrentVersion = 6;
 
     uint16_t fullCleanEveryPages = 10;
     uint16_t autoSleepMinutes = 10;
@@ -23,9 +23,12 @@ struct ReaderConfig {
     uint8_t layout = 0;             // Standard, Compact, Comfort, Large
     uint8_t orientation = 0;       // Landscape, Portrait
     uint8_t startupPage = 0;       // Mode Select, Reader
+    uint8_t sleepMode = 0;          // 0=Card, 1=Freeze Page, 2=Memo Slip, 3=Custom Wallpaper
     bool enableKinsoku = true;
     bool wrapAsciiWords = true;
     bool showStatusBar = true;
+    bool invertDisplay = false;
+    bool lowPowerIdle = true;
 
     uint32_t lastBookOffset = 0;
     char lastBookPath[96] = {};

@@ -158,6 +158,21 @@ void enterDeepSleep(int8_t wakePin, bool wakeActiveLow) {
     }
 }
 
+void setCpuLowPower(bool lowPower) {
+    static bool s_lowPower = false;
+    static uint32_t s_defaultMhz = 0u;
+    if (s_defaultMhz == 0u) {
+        s_defaultMhz = getCpuFrequencyMhz();
+    }
+    if (s_lowPower == lowPower) return;
+    s_lowPower = lowPower;
+    if (lowPower && s_defaultMhz > 80u) {
+        setCpuFrequencyMhz(80u);
+    } else if (!lowPower && s_defaultMhz >= 80u) {
+        setCpuFrequencyMhz(s_defaultMhz);
+    }
+}
+
 void spiBegin(int8_t sck, int8_t miso, int8_t mosi, int8_t ss) {
     if (sck >= 0 && mosi >= 0) {
         SPI.begin(sck, miso, mosi, ss);

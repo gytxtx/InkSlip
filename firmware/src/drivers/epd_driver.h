@@ -16,15 +16,20 @@ public:
     void init() override;
     void flush(const uint8_t* framebuffer, uint16_t width, uint16_t height,
                hal::RefreshMode mode, const hal::Rect& dirty) override;
+    void setInverted(bool inverted) override { inverted_ = inverted; }
+    bool isInverted() const { return inverted_; }
     void powerOff() override;
     void hibernate() override;
 
 private:
     void writeRotatedStrip(const uint8_t* fb, uint16_t fbW, uint16_t fbH,
                            int16_t physX, int16_t physY, int16_t physW, int16_t physH);
+    void writePortrait180Strip(const uint8_t* fb,
+                               int16_t physX, int16_t physY, int16_t physW, int16_t physH);
 
     BusManager& bus_;
     bool initialized_ = false;
+    bool inverted_ = false;
 };
 
 }  // namespace drivers

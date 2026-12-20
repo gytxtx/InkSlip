@@ -376,6 +376,32 @@ const char kS_140_0[] I18N_PROGMEM = "电量低于3.3V，请充电";
 const char kS_140_1[] I18N_PROGMEM = "Battery <3.3V. Charge USB";
 const char kS_141_0[] I18N_PROGMEM = "提示";
 const char kS_141_1[] I18N_PROGMEM = "Notice";
+const char kS_142_0[] I18N_PROGMEM = "深色显示";
+const char kS_142_1[] I18N_PROGMEM = "Dark Display";
+const char kS_143_0[] I18N_PROGMEM = "休眠画面";
+const char kS_143_1[] I18N_PROGMEM = "Sleep Screen";
+const char kS_144_0[] I18N_PROGMEM = "待机节能";
+const char kS_144_1[] I18N_PROGMEM = "Idle Power Save";
+const char kS_145_0[] I18N_PROGMEM = "收纳清白屏";
+const char kS_145_1[] I18N_PROGMEM = "Storage Clear";
+const char kS_146_0[] I18N_PROGMEM = "进度卡";
+const char kS_146_1[] I18N_PROGMEM = "Card";
+const char kS_147_0[] I18N_PROGMEM = "定格当前页";
+const char kS_147_1[] I18N_PROGMEM = "Freeze Page";
+const char kS_148_0[] I18N_PROGMEM = "电子纸条";
+const char kS_148_1[] I18N_PROGMEM = "Memo Slip";
+const char kS_149_0[] I18N_PROGMEM = "自定义壁纸";
+const char kS_149_1[] I18N_PROGMEM = "Wallpaper";
+const char kS_150_0[] I18N_PROGMEM = "收纳清白屏";
+const char kS_150_1[] I18N_PROGMEM = "Storage Clear";
+const char kS_151_0[] I18N_PROGMEM = "刷纯白并深睡，适合长期存放";
+const char kS_151_1[] I18N_PROGMEM = "Clear panel pure white & sleep?";
+const char kS_152_0[] I18N_PROGMEM = "清屏休眠";
+const char kS_152_1[] I18N_PROGMEM = "Clear";
+const char kS_153_0[] I18N_PROGMEM = "电子纸条";
+const char kS_153_1[] I18N_PROGMEM = "InkSlip Note";
+const char kS_154_0[] I18N_PROGMEM = "暂无纸条，可在网页管理台推送";
+const char kS_154_1[] I18N_PROGMEM = "No slip yet. Push from Web UI.";
 const char* const kStrings[kStrCount][kLangCount] I18N_PROGMEM = {
     {kS_0_0, kS_0_1},
     {kS_1_0, kS_1_1},
@@ -519,6 +545,19 @@ const char* const kStrings[kStrCount][kLangCount] I18N_PROGMEM = {
     {kS_139_0, kS_139_1},
     {kS_140_0, kS_140_1},
     {kS_141_0, kS_141_1},
+    {kS_142_0, kS_142_1},
+    {kS_143_0, kS_143_1},
+    {kS_144_0, kS_144_1},
+    {kS_145_0, kS_145_1},
+    {kS_146_0, kS_146_1},
+    {kS_147_0, kS_147_1},
+    {kS_148_0, kS_148_1},
+    {kS_149_0, kS_149_1},
+    {kS_150_0, kS_150_1},
+    {kS_151_0, kS_151_1},
+    {kS_152_0, kS_152_1},
+    {kS_153_0, kS_153_1},
+    {kS_154_0, kS_154_1},
 };
 
 const char kWd_0_0[] I18N_PROGMEM = "周日";

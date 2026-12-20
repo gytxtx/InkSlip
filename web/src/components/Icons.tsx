@@ -14,6 +14,7 @@ import {
   FileText,
   Folder,
   FolderPlus,
+  Image,
   LayoutGrid,
   Lock,
   LogOut,
@@ -75,6 +76,7 @@ export const IconX = wrap(X);
 export const IconMore = wrap(Ellipsis);
 export const IconBookmark = wrap(Bookmark);
 export const IconMonitor = wrap(Monitor);
+export const IconImage = wrap(Image);
 export const IconPower = wrap(Power);
 export const IconLogOut = wrap(LogOut);
 export const IconChevronDown = wrap(ChevronDown);

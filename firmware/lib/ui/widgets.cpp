@@ -5,6 +5,7 @@
 #include "app_info.h"
 #include "display_numerals.h"
 #include "icons.h"
+#include "utf8.h"
 
 namespace ui {
 
@@ -186,10 +187,18 @@ void drawProgressBar(gfx::Canvas& canvas, int16_t x, int16_t y, int16_t w, int16
     if (percent > 100) percent = 100;
     canvas.drawRect(x, y, w, h, black);
     const int16_t innerW = static_cast<int16_t>(w - 2);
+    const int16_t innerH = static_cast<int16_t>(h - 2);
     const int16_t fillW = static_cast<int16_t>((static_cast<uint32_t>(percent) * innerW) / 100u);
     if (fillW > 0) {
         canvas.fillRect(static_cast<int16_t>(x + 1), static_cast<int16_t>(y + 1),
-                        fillW, static_cast<int16_t>(h - 2), black);
+                        fillW, innerH, black);
+    }
+    if (fillW < innerW) {
+        const gfx::FillPattern bg = (h >= 6)
+            ? (black ? gfx::FillPattern::kLightGray : gfx::FillPattern::kDarkGray)
+            : (black ? gfx::FillPattern::kWhite : gfx::FillPattern::kBlack);
+        canvas.fillRectPattern(static_cast<int16_t>(x + 1 + fillW), static_cast<int16_t>(y + 1),
+                               static_cast<int16_t>(innerW - fillW), innerH, bg);
     }
 }
 
@@ -643,6 +652,79 @@ void drawSleepCard(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     if (content.wakeHint) {
         font.drawTextEllipsis(canvas, 28, 108, static_cast<uint16_t>(gfx::Canvas::kWidth - 36),
                               content.wakeHint, true);
+    }
+}
+
+void drawSleepNoteScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
+                         const services::SleepNote& note, const char* dateText,
+                         uint8_t batteryPct, const char* defaultTitle,
+                         const char* emptyHint, bool invertQr) {
+    canvas.setPortrait(false);
+    canvas.clear(true);
+
+    const char* title = (note.title[0] != '\0') ? note.title
+                        : (defaultTitle ? defaultTitle : app_info::kName);
+    drawHeaderBar(canvas, font, title,
+                  (dateText && dateText[0] != '\0') ? dateText : nullptr,
+                  batteryPct);
+
+    const bool hasQr = note.qrPayload[0] != '\0';
+    int16_t textMaxW = static_cast<int16_t>(gfx::Canvas::kWidth - 16);
+    if (hasQr) {
+        textMaxW = 176;
+        canvas.drawVLine(190, 24, 98, true);
+        gfx::QrCode qr;
+        if (qr.encode(note.qrPayload)) {
+            drawQrCode(canvas, 194, 24, 96, 96, qr);
+            if (invertQr) {
+                canvas.invertRect(194, 24, 96, 96);
+            }
+        }
+    }
+
+    const char* body = (note.body[0] != '\0') ? note.body
+                       : (!hasQr && emptyHint ? emptyHint : "");
+    const size_t bodyLen = std::strlen(body);
+    const int16_t lineStep = static_cast<int16_t>(font.pixelSize() + 4);
+    const int16_t startX = 8;
+    int16_t curY = 26;
+    const int16_t maxY = static_cast<int16_t>(gfx::Canvas::kHeight - font.pixelSize() - 4);
+
+    size_t pos = 0;
+    while (pos < bodyLen && curY <= maxY) {
+        if (body[pos] == '\r') {
+            ++pos;
+            continue;
+        }
+        if (body[pos] == '\n') {
+            ++pos;
+            curY = static_cast<int16_t>(curY + lineStep);
+            continue;
+        }
+        const size_t lineStart = pos;
+        uint16_t lineW = 0;
+        size_t lineEnd = pos;
+        while (pos < bodyLen) {
+            if (body[pos] == '\r' || body[pos] == '\n') break;
+            const auto dec = gfx::decodeUtf8(body + pos, bodyLen - pos);
+            const uint8_t adv = font.measureCodepoint(dec.codepoint);
+            if (lineW > 0 && static_cast<int16_t>(lineW + adv) > textMaxW) {
+                break;
+            }
+            lineW = static_cast<uint16_t>(lineW + adv);
+            pos += dec.bytesConsumed;
+            lineEnd = pos;
+        }
+        if (lineEnd > lineStart) {
+            font.drawText(canvas, startX, curY, body + lineStart, lineEnd - lineStart, true);
+        } else if (pos < bodyLen) {
+            // Ensure forward progress if a single glyph exceeds width
+            const auto dec = gfx::decodeUtf8(body + pos, bodyLen - pos);
+            pos += dec.bytesConsumed;
+        }
+        if (pos < bodyLen && body[pos] == '\r') ++pos;
+        if (pos < bodyLen && body[pos] == '\n') ++pos;
+        curY = static_cast<int16_t>(curY + lineStep);
     }
 }
 

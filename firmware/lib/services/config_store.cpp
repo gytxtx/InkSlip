@@ -19,6 +19,9 @@ const Choice kHoldActions[] INKSLIP_PROGMEM = {
     {"sleep", 0}, {"web-transfer", 1}, {"full-refresh", 2},
 };
 const Choice kStartupPages[] INKSLIP_PROGMEM = {{"mode-select", 0}, {"reader", 1}};
+const Choice kSleepModes[] INKSLIP_PROGMEM = {
+    {"card", 0}, {"freeze", 1}, {"note", 2}, {"wallpaper", 3},
+};
 const Choice kRtcChips[] INKSLIP_PROGMEM = {{"bl8025t", 0}, {"rx8025t", 1}};
 const Choice kRightPins[] INKSLIP_PROGMEM = {{"auto", 0}, {"gpio3", 3}, {"gpio5", 5}};
 const Choice kBookStorage[] INKSLIP_PROGMEM = {{"littlefs", 0}, {"sd", 1}};
@@ -39,8 +42,11 @@ const ConfigField kFields[] INKSLIP_PROGMEM = {
     FIELD("showStatusBar", showStatusBar, kBool, 0, 0),
     FIELD("kinsoku", enableKinsoku, kBool, 0, 0),
     FIELD("keepAsciiWords", wrapAsciiWords, kBool, 0, 0),
+    FIELD("invertDisplay", invertDisplay, kBool, 0, 0),
     FIELD("fullCleanEveryPages", fullCleanEveryPages, kU16, 1, 50),
     FIELD("autoSleepMinutes", autoSleepMinutes, kU16, 0, 120),
+    CHOICE("sleepMode", sleepMode, kSleepModes, kPublic),
+    FIELD("lowPowerIdle", lowPowerIdle, kBool, 0, 0),
     CHOICE("rightHoldAction", rightHold2sAction, kHoldActions, kPublic),
     CHOICE("startupPage", startupPage, kStartupPages, kPublic),
     FIELD("utcOffsetMinutes", utcOffsetMinutes, kI16, -720, 840),

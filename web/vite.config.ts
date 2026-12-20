@@ -138,6 +138,8 @@ function mockDeviceApi(): Plugin {
     timeText: '18:24',
     dateText: '2026-12-20 周日',
     lunarText: '冬月十二',
+    hasSleepNote: true,
+    hasSleepWallpaper: false,
     weatherData: {
       hasData: true,
       city: '上海',
@@ -233,6 +235,11 @@ function mockDeviceApi(): Plugin {
   ];
 
   const extraDirs = new Set<string>(['1:/books', '1:/fonts', '0:/fonts']);
+  let sleepNote = {
+    title: '今日备忘',
+    body: '1. 完成墨水屏局刷优化\n2. 晚上读完《山间来信》',
+    qr: 'https://github.com/gytxtx/InkSlip',
+  };
 
   const pctOf = (off: number, sz: number) => (sz > 0 ? Math.min(100, Math.round((off * 100) / sz)) : 0);
 
@@ -301,6 +308,7 @@ function mockDeviceApi(): Plugin {
           res.setHeader('X-Width', '296');
           res.setHeader('X-Height', '128');
           res.setHeader('X-Portrait', state.config.readerOrientation === 'portrait' ? '1' : '0');
+          res.setHeader('X-Inverted', state.config.invertDisplay ? '1' : '0');
           res.end(screenBuf);
           return;
         }
@@ -312,6 +320,39 @@ function mockDeviceApi(): Plugin {
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ ok: true, action }));
           return;
+        }
+
+        if (url.pathname === '/api/sleep/note') {
+          if (method === 'GET') {
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify(sleepNote));
+            return;
+          }
+          if (method === 'POST') {
+            const params = new URLSearchParams(await readBody(req));
+            sleepNote = {
+              title: params.get('title') || '',
+              body: params.get('body') || '',
+              qr: params.get('qr') || '',
+            };
+            state.hasSleepNote = Boolean(sleepNote.title || sleepNote.body || sleepNote.qr);
+            res.end('ok');
+            return;
+          }
+        }
+
+        if (url.pathname === '/api/sleep/wallpaper') {
+          if (method === 'POST') {
+            await readBody(req);
+            state.hasSleepWallpaper = true;
+            res.end('ok');
+            return;
+          }
+          if (method === 'DELETE') {
+            state.hasSleepWallpaper = false;
+            res.end('ok');
+            return;
+          }
         }
 
         if (url.pathname === '/api/books' && method === 'GET') {

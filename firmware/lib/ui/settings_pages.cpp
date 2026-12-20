@@ -32,6 +32,10 @@ enum SettingsItem : uint16_t {
     kSetManualClean,
     kSetDeviceInfo,
     kSetResetConfig,
+    kSetInvertDisplay,
+    kSetSleepMode,
+    kSetLowPowerIdle,
+    kSetStorageClear,
     kSettingsCount,
     kSetAutoTurn = kSettingsCount,
 };
@@ -54,10 +58,11 @@ const uint8_t* const kGroupIcons[kSettingsGroupCount] = {
 
 const SettingsItem kGrpReadingItems[] = {
     kSetOrientation, kSetFontSize, kSetFont, kSetLayout, kSetStatusBar,
-    kSetKinsoku, kSetWordWrap, kSetFullClean,
+    kSetKinsoku, kSetWordWrap, kSetFullClean, kSetInvertDisplay,
 };
 const SettingsItem kGrpPowerItems[] = {
     kSetAutoSleep, kSetRightHold2s, kSetBootPage, kSetManualClean,
+    kSetSleepMode, kSetLowPowerIdle, kSetStorageClear,
 };
 const SettingsItem kGrpHardwareItems[] = {
     kSetZone, kSetRtcChip, kSetRightKeyPin,
@@ -78,7 +83,7 @@ const SettingsGroupDef kSettingsGroups[kSettingsGroupCount] = {
     {kGrpSystemItems, static_cast<uint16_t>(sizeof(kGrpSystemItems) / sizeof(kGrpSystemItems[0]))},
 };
 
-constexpr uint16_t kReaderLayoutCount = 9;
+constexpr uint16_t kReaderLayoutCount = 10;
 const SettingsItem kReaderLayoutItems[kReaderLayoutCount] = {
     kSetOrientation,
     kSetFontSize,
@@ -88,6 +93,7 @@ const SettingsItem kReaderLayoutItems[kReaderLayoutCount] = {
     kSetKinsoku,
     kSetWordWrap,
     kSetFullClean,
+    kSetInvertDisplay,
     kSetAutoTurn,
 };
 
@@ -110,6 +116,10 @@ const StrId kSettingsLabelIds[kSettingsCount + 1] = {
     StrId::kSetManualClean,
     StrId::kSetDeviceInfo,
     StrId::kSetResetConfig,
+    StrId::kSetInvertDisplay,
+    StrId::kSetSleepMode,
+    StrId::kSetLowPowerIdle,
+    StrId::kSetStorageClear,
     StrId::kSetAutoTurn,
 };
 
@@ -191,6 +201,33 @@ RenderResult AppController::handleSettings(input::InputEvent ev) {
                 configChanged_ = true;
                 fontChanged_ = true;
                 telemetryRefreshRequested_ = true;
+            }
+            renderSettingsFull();
+            return commit(display_sched::RefreshHint::kForceFullClean);
+        }
+        if (ev == input::InputEvent::kMidLong) {
+            settingsOverlay_ = SettingsOverlay::kNone;
+            resetConfirmOkSelected_ = false;
+            renderSettingsFull();
+            return commit(display_sched::RefreshHint::kForceFullClean);
+        }
+        return unchanged();
+    }
+    if (settingsOverlay_ == SettingsOverlay::kStorageClearConfirm) {
+        if (ev == input::InputEvent::kMidShort || ev == input::InputEvent::kRightShort) {
+            resetConfirmOkSelected_ = !resetConfirmOkSelected_;
+            drawConfirmDialog(canvas_, uiFont_, text(StrId::kStorageClearTitle),
+                              text(StrId::kStorageClearMsg), text(StrId::kResetCancel),
+                              text(StrId::kStorageClearOk), resetConfirmOkSelected_, icons::kPower16);
+            return commit(display_sched::RefreshHint::kRegionPartial);
+        }
+        if (ev == input::InputEvent::kRightLong) {
+            const bool doClear = resetConfirmOkSelected_;
+            settingsOverlay_ = SettingsOverlay::kNone;
+            resetConfirmOkSelected_ = false;
+            if (doClear) {
+                storageClearRequested_ = true;
+                return unchanged();
             }
             renderSettingsFull();
             return commit(display_sched::RefreshHint::kForceFullClean);
@@ -408,6 +445,24 @@ void AppController::formatSettingValue(uint16_t itemIndex, char* out, size_t out
         case kSetResetConfig:
             std::snprintf(out, outCap, "%s", text(StrId::kValRun));
             break;
+        case kSetInvertDisplay:
+            std::snprintf(out, outCap, "%s",
+                          config_->invertDisplay ? text(StrId::kValOn) : text(StrId::kValOff));
+            break;
+        case kSetSleepMode: {
+            static const StrId kSleepIds[4] = {
+                StrId::kValSleepCard, StrId::kValSleepFreeze,
+                StrId::kValSleepNote, StrId::kValSleepWall};
+            std::snprintf(out, outCap, "%s", text(kSleepIds[config_->sleepMode & 0x03u]));
+            break;
+        }
+        case kSetLowPowerIdle:
+            std::snprintf(out, outCap, "%s",
+                          config_->lowPowerIdle ? text(StrId::kValOn) : text(StrId::kValOff));
+            break;
+        case kSetStorageClear:
+            std::snprintf(out, outCap, "%s", text(StrId::kValRun));
+            break;
         case kSetAutoTurn:
             if (autoTurnSeconds_ == 0) {
                 std::snprintf(out, outCap, "%s", text(StrId::kValOff));
@@ -553,6 +608,30 @@ RenderResult AppController::activateSettingItem(uint16_t itemIndex) {
             drawConfirmDialog(canvas_, uiFont_, text(StrId::kResetTitle),
                               text(StrId::kResetMsg), text(StrId::kResetCancel),
                               text(StrId::kResetOk), false, icons::kInfo16);
+            return commit(display_sched::RefreshHint::kRegionPartial);
+        case kSetInvertDisplay:
+            config_->invertDisplay = !config_->invertDisplay;
+            configChanged_ = true;
+            if (router_.current().page == PageId::kReaderLayout) {
+                renderReaderLayoutFull();
+            } else {
+                renderSettingsFull();
+            }
+            return commit(display_sched::RefreshHint::kForceFullClean);
+        case kSetSleepMode:
+            config_->sleepMode = static_cast<uint8_t>((config_->sleepMode + 1u) % 4u);
+            modified = true;
+            break;
+        case kSetLowPowerIdle:
+            config_->lowPowerIdle = !config_->lowPowerIdle;
+            modified = true;
+            break;
+        case kSetStorageClear:
+            settingsOverlay_ = SettingsOverlay::kStorageClearConfirm;
+            resetConfirmOkSelected_ = false;
+            drawConfirmDialog(canvas_, uiFont_, text(StrId::kStorageClearTitle),
+                              text(StrId::kStorageClearMsg), text(StrId::kResetCancel),
+                              text(StrId::kStorageClearOk), false, icons::kPower16);
             return commit(display_sched::RefreshHint::kRegionPartial);
         case kSetAutoTurn:
             autoTurnSeconds_ = nextPresetValue(autoTurnSeconds_, kAutoTurnPresets);

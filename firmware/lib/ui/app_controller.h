@@ -13,6 +13,7 @@
 #include "power_policy.h"
 #include "reading_session.h"
 #include "refresh_scheduler.h"
+#include "sleep_note.h"
 
 namespace ui {
 
@@ -64,6 +65,7 @@ enum class SleepReason : uint8_t {
     kManual = 0,
     kAutoTimeout = 1,
     kLowBattery = 2,
+    kStorageClear = 3,
 };
 
 // Unified application UI controller shared identically by ESP8266 and PC simulator.
@@ -87,8 +89,9 @@ public:
     RenderResult forceFullRedraw();
     RenderResult refreshTelemetryPage();
 
-    // Render a dedicated full-screen sleep / low-battery notice before deepSleep().
+    // Render a dedicated full-screen sleep / low-battery / storage-clear screen before deepSleep().
     RenderResult renderSleepScreen(SleepReason reason, bool saved = true);
+    bool lastSleepShouldInvert() const { return lastSleepShouldInvert_; }
 
     void setTelemetry(const SystemTelemetry& t) { telemetry_ = t; }
     void bindConfig(services::ReaderConfig* config);
@@ -97,6 +100,10 @@ public:
     void setActiveBookIndex(uint16_t index) { activeBookIndex_ = index; }
     void bindChapters(reader::ChapterScanner* chapters) { chapters_ = chapters; }
     void bindBookmarks(reader::BookmarkStore* bookmarks) { bookmarks_ = bookmarks; }
+    void bindSleepAssets(const services::SleepNote* note, const hal::IIndexStore* wallpaperStore) {
+        sleepNote_ = note;
+        sleepWallpaperStore_ = wallpaperStore;
+    }
     void applyConfigToReader();
     bool resumeLastBook();
     bool saveProgress();
@@ -104,6 +111,7 @@ public:
     bool consumeConfigChanged();
     bool consumeFontChanged();
     bool consumeTelemetryRefreshRequested();
+    bool consumeStorageClearRequested();
     const NavigationRouter& router() const { return router_; }
     uint32_t readerPage() const;
     uint32_t readerTotalPages() const;
@@ -116,6 +124,7 @@ private:
         kZone,
         kDeviceInfo,
         kResetConfirm,
+        kStorageClearConfirm,
     };
 
     enum class LibraryOverlay : uint8_t {
@@ -162,14 +171,25 @@ private:
     uint8_t libraryActionCount(const hal::BookEntry& entry) const;
     void renderTocFull();
     void renderJump();
-    void renderJumpScrubber();
+    void renderJumpScrubber(bool partialOnly = false);
     uint16_t jumpCount() const;
     uint32_t jumpTarget(uint16_t item) const;
     RenderResult jumpTo(uint32_t offset);
     RenderResult notice(StrId message);
     void renderTocRowAt(uint16_t visibleRow, uint16_t itemIndex, bool selected);
     void renderClockFull();
+    void renderClockHeader();
+    void renderClockTimeRegion();
+    void renderClockIndoorValues();
+    void renderClockOutdoorSection();
     void renderWeatherFull();
+    void renderWeatherOutdoorSection();
+    void renderWeatherIndoorStrip();
+    void snapshotTelemetryHashes(PageId page);
+    uint32_t hashHeaderTelemetry(PageId page) const;
+    uint32_t hashClockTimeTelemetry() const;
+    uint32_t hashIndoorTelemetry() const;
+    uint32_t hashOutdoorTelemetry() const;
     void renderTransferFull();
     void renderSettingsFull();
     void renderSettingsRowAt(uint16_t visibleRow, uint16_t itemIndex, bool selected);
@@ -201,7 +221,15 @@ private:
     bool fontChanged_ = false;
     bool fontReloadPending_ = false;
     bool telemetryRefreshRequested_ = false;
+    bool storageClearRequested_ = false;
+    bool lastSleepShouldInvert_ = false;
     bool readerLayoutDirty_ = false;
+    uint32_t telHeaderHash_ = 0;
+    uint32_t telClockTimeHash_ = 0;
+    uint32_t telIndoorHash_ = 0;
+    uint32_t telOutdoorHash_ = 0;
+    const services::SleepNote* sleepNote_ = nullptr;
+    const hal::IIndexStore* sleepWallpaperStore_ = nullptr;
     int16_t zoneDraft_ = 0;
     SettingsOverlay settingsOverlay_ = SettingsOverlay::kNone;
     int8_t settingsGroup_ = -1;       // -1 = root 4-group menu, 0..3 = submenu

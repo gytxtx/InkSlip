@@ -815,6 +815,12 @@ select:focus {
   outline: none;
 }
 
+input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+  margin-top: 9px;
+}
+
 input:disabled,
 select:disabled,
 textarea:disabled {

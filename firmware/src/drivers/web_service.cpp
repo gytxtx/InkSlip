@@ -266,6 +266,7 @@ void WebTransferService::stop() {
     g_sntpNotified = false;
     g_server.stop();
     cancelUpload();
+    cancelWallpaperUpload();
     cancelOta();
     otaRebootAtMs_ = 0;
     pendingAction_ = DeviceAction::kNone;
@@ -528,10 +529,13 @@ void WebTransferService::registerRoutes() {
         std::snprintf(
             chunk, sizeof(chunk),
             "\"version\":\"%s\",\"chip\":\"%s\",\"board\":\"%s\",\"psramFree\":%u,"
-            "\"timeText\":\"%s\",\"dateText\":\"%s\",\"lunarText\":\"%s\",",
+            "\"timeText\":\"%s\",\"dateText\":\"%s\",\"lunarText\":\"%s\","
+            "\"hasSleepNote\":%s,\"hasSleepWallpaper\":%s,",
             escVer, escChip, escBoard,
             static_cast<unsigned>(sysInfo.psramFreeBytes),
-            escTime, escDate, escLunar);
+            escTime, escDate, escLunar,
+            (sleepNote_ && sleepNote_->hasData()) ? "true" : "false",
+            (sleepWallpaperStore_ && sleepWallpaperStore_->size() == gfx::Canvas::kBufferSize) ? "true" : "false");
         g_server.sendContent(chunk);
 
         // Active book summary
@@ -1696,6 +1700,7 @@ void WebTransferService::registerRoutes() {
         g_server.sendHeader("X-Width", wBuf);
         g_server.sendHeader("X-Height", hBuf);
         g_server.sendHeader("X-Portrait", canvas_->isPortrait() ? "1" : "0");
+        g_server.sendHeader("X-Inverted", cfg_.invertDisplay ? "1" : "0");
         g_server.setContentLength(canvas_->size());
         g_server.send(200, "application/octet-stream", "");
         WiFiClient client = g_server.client();
@@ -1727,6 +1732,9 @@ void WebTransferService::registerRoutes() {
         } else if (act == "sleep") {
             pendingAction_ = DeviceAction::kSleep;
             pendingActionAtMs_ = platform::millisNow() + 350u;
+        } else if (act == "storage_clear") {
+            pendingAction_ = DeviceAction::kStorageClear;
+            pendingActionAtMs_ = platform::millisNow() + 350u;
         } else if (act == "reboot") {
             pendingAction_ = DeviceAction::kReboot;
             pendingActionAtMs_ = platform::millisNow() + 350u;
@@ -1739,6 +1747,77 @@ void WebTransferService::registerRoutes() {
         char body[64];
         std::snprintf(body, sizeof(body), "{\"ok\":true,\"action\":\"%s\"}", escAct);
         g_server.send(200, "application/json", body);
+    });
+
+    // --- Offline Bistable Sleep Note (InkSlip Memo Card) ---
+    g_server.on("/api/sleep/note", HTTP_GET, [this]() {
+        if (!authorized()) return;
+        char escTitle[120]{};
+        char escBody[640]{};
+        char escQr[220]{};
+        if (sleepNote_) {
+            jsonEscapeTo(sleepNote_->title, escTitle, sizeof(escTitle));
+            jsonEscapeTo(sleepNote_->body, escBody, sizeof(escBody));
+            jsonEscapeTo(sleepNote_->qrPayload, escQr, sizeof(escQr));
+        }
+        g_server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+        g_server.send(200, "application/json", "");
+        g_server.sendContent("{\"title\":\"");
+        g_server.sendContent(escTitle);
+        g_server.sendContent("\",\"body\":\"");
+        g_server.sendContent(escBody);
+        g_server.sendContent("\",\"qr\":\"");
+        g_server.sendContent(escQr);
+        g_server.sendContent("\"}");
+        g_server.sendContent("");
+    });
+
+    g_server.on("/api/sleep/note", HTTP_POST, [this]() {
+        if (!authorized()) return;
+        if (!sleepNote_ || !sleepNoteStore_ || !storage_.isLittleFsReady()) {
+            g_server.send(503, "text/plain", "note store unavailable");
+            return;
+        }
+        const String title = g_server.arg("title");
+        const String body = g_server.arg("body");
+        const String qr = g_server.arg("qr");
+        if (title.length() >= sizeof(sleepNote_->title) ||
+            body.length() >= sizeof(sleepNote_->body) ||
+            qr.length() >= sizeof(sleepNote_->qrPayload)) {
+            g_server.send(400, "text/plain", "note too long");
+            return;
+        }
+        services::SleepNote next{};
+        std::snprintf(next.title, sizeof(next.title), "%s", title.c_str());
+        std::snprintf(next.body, sizeof(next.body), "%s", body.c_str());
+        std::snprintf(next.qrPayload, sizeof(next.qrPayload), "%s", qr.c_str());
+        if (!services::SleepNoteStore::save(*sleepNoteStore_, next)) {
+            g_server.send(500, "text/plain", "save failed");
+            return;
+        }
+        *sleepNote_ = next;
+        g_server.send(200, "text/plain", "ok");
+    });
+
+    // --- Custom 1-bit Dithered Sleep Wallpaper (4736 B raw monochrome) ---
+    g_server.on("/api/sleep/wallpaper", HTTP_POST, [this]() {
+        if (!authorized()) return;
+        const int st = wallStatus_;
+        wallStatus_ = 400;
+        g_server.send(st, "text/plain", st == 200 ? "ok" : "wallpaper upload failed");
+    }, [this]() { handleWallpaperUpload(); });
+
+    g_server.on("/api/sleep/wallpaper", HTTP_DELETE, [this]() {
+        if (!authorized()) return;
+        if (!storage_.isLittleFsReady()) {
+            g_server.send(503, "text/plain", "storage unavailable");
+            return;
+        }
+        auto& fs = storage_.internalFs();
+        if (fs.exists("/config/sleep.bin")) {
+            fs.remove("/config/sleep.bin");
+        }
+        g_server.send(200, "text/plain", "ok");
     });
 }
 
@@ -1849,6 +1928,74 @@ void WebTransferService::handleUpload(bool fromFileManager) {
     if (uploadToSd_) bus_.release();
 }
 
+void WebTransferService::cancelWallpaperUpload() {
+    if (wallFile_) wallFile_.close();
+    if (storage_.isLittleFsReady()) {
+        auto& fs = storage_.internalFs();
+        if (fs.exists("/config/sleep.bin.part")) {
+            fs.remove("/config/sleep.bin.part");
+        }
+    }
+    wallBytes_ = 0;
+    wallStatus_ = 400;
+}
+
+void WebTransferService::handleWallpaperUpload() {
+    auto& part = g_server.upload();
+    if (part.status == UPLOAD_FILE_START) {
+        cancelWallpaperUpload();
+        if (!authorized(false)) {
+            wallStatus_ = 401;
+            return;
+        }
+        if (!storage_.isLittleFsReady()) {
+            wallStatus_ = 503;
+            return;
+        }
+        auto& fs = storage_.internalFs();
+        if (!fs.exists("/config")) fs.mkdir("/config");
+        wallFile_ = fs.open("/config/sleep.bin.part", "w");
+        wallBytes_ = 0;
+        wallStatus_ = wallFile_ ? 0 : 507;
+    } else if (part.status == UPLOAD_FILE_WRITE) {
+        if (!wallFile_ || wallStatus_ != 0) return;
+        session_.activity(platform::millisNow());
+        if (wallBytes_ + part.currentSize > gfx::Canvas::kBufferSize) {
+            wallStatus_ = 400;
+            cancelWallpaperUpload();
+            wallStatus_ = 400;
+            return;
+        }
+        if (wallFile_.write(part.buf, part.currentSize) != part.currentSize) {
+            cancelWallpaperUpload();
+            wallStatus_ = 507;
+            return;
+        }
+        wallBytes_ += part.currentSize;
+    } else if (part.status == UPLOAD_FILE_END) {
+        if (!wallFile_ || wallStatus_ != 0) {
+            cancelWallpaperUpload();
+            return;
+        }
+        wallFile_.close();
+        auto& fs = storage_.internalFs();
+        if (wallBytes_ != gfx::Canvas::kBufferSize) {
+            fs.remove("/config/sleep.bin.part");
+            wallStatus_ = 400;
+            return;
+        }
+        if (fs.exists("/config/sleep.bin")) fs.remove("/config/sleep.bin");
+        if (fs.rename("/config/sleep.bin.part", "/config/sleep.bin")) {
+            wallStatus_ = 200;
+        } else {
+            fs.remove("/config/sleep.bin.part");
+            wallStatus_ = 500;
+        }
+    } else if (part.status == UPLOAD_FILE_ABORTED) {
+        cancelWallpaperUpload();
+    }
+}
+
 void WebTransferService::cancelOta() {
     if (otaActive_) {
         platform::otaEnd(false);
@@ -1936,7 +2083,8 @@ void WebTransferService::commitConfig(const services::ReaderConfig& next, bool f
         fontChanged_ = true;
     }
     if (std::strcmp(next.localeCode(), cfg_.localeCode()) != 0 ||
-        next.utcOffsetMinutes != cfg_.utcOffsetMinutes) {
+        next.utcOffsetMinutes != cfg_.utcOffsetMinutes ||
+        next.invertDisplay != cfg_.invertDisplay) {
         liveRefreshNeeded_ = true;
     }
     if (!font) configChanged_ = true;

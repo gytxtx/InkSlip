@@ -56,12 +56,12 @@ RenderResult AppController::handleJump(input::InputEvent ev) {
     if (jumpScrubbing_) {
         if (ev == input::InputEvent::kMidShort) {
             jumpDraftPct_ = (jumpDraftPct_ >= 5u) ? static_cast<uint8_t>(jumpDraftPct_ - 5u) : 100u;
-            renderJumpScrubber();
+            renderJumpScrubber(true);
             return commit(display_sched::RefreshHint::kRegionPartial);
         }
         if (ev == input::InputEvent::kRightShort) {
             jumpDraftPct_ = (jumpDraftPct_ <= 95u) ? static_cast<uint8_t>(jumpDraftPct_ + 5u) : 0u;
-            renderJumpScrubber();
+            renderJumpScrubber(true);
             return commit(display_sched::RefreshHint::kRegionPartial);
         }
         if (ev == input::InputEvent::kRightLong) {
@@ -194,13 +194,26 @@ uint32_t AppController::jumpTarget(uint16_t item) const {
     return 0u;
 }
 
-void AppController::renderJumpScrubber() {
+void AppController::renderJumpScrubber(bool partialOnly) {
     canvas_.setPortrait(isPortraitPage(PageId::kJump));
-    canvas_.clear(true);
+    const int16_t cw = static_cast<int16_t>(canvas_.width());
 
     char pctBuf[8];
     std::snprintf(pctBuf, sizeof(pctBuf), "%u%%", static_cast<unsigned>(jumpDraftPct_));
-    drawHeaderBar(canvas_, uiFont_, text(StrId::kMenuJump), pctBuf);
+
+    if (!partialOnly) {
+        canvas_.clear(true);
+        drawHeaderBar(canvas_, uiFont_, text(StrId::kMenuJump), pctBuf);
+    } else {
+        // Update only the right header percentage badge in place.
+        const int16_t badgeW = 48;
+        const int16_t badgeX = static_cast<int16_t>(cw - layout::kMarginX - badgeW);
+        canvas_.fillRect(badgeX, 0, badgeW, static_cast<int16_t>(layout::kHeaderHeight - 1), false);
+        const uint16_t rw = uiFont_.measureText(pctBuf);
+        const int16_t textY = static_cast<int16_t>((layout::kHeaderHeight - 1 - uiFont_.pixelSize()) / 2);
+        uiFont_.drawText(canvas_, static_cast<int16_t>(cw - layout::kMarginX - static_cast<int16_t>(rw)),
+                         textY < 0 ? 0 : textY, pctBuf, true);
+    }
 
     const uint32_t totalPages = readerTotalPages();
     uint32_t estPage = (totalPages > 0)
@@ -218,10 +231,12 @@ void AppController::renderJumpScrubber() {
                       text(StrId::kPosition), static_cast<unsigned>(jumpDraftPct_));
     }
 
-    const int16_t cw = static_cast<int16_t>(canvas_.width());
     const uint16_t numW = gfx::measureDisplayNumerals(pctBuf, gfx::DisplayNumeralSize::kMedium);
 
     if (canvas_.isPortrait()) {
+        if (partialOnly) {
+            canvas_.fillRect(4, 72, static_cast<int16_t>(cw - 8), 92, false);
+        }
         const int16_t numX = static_cast<int16_t>((cw - static_cast<int16_t>(numW)) / 2);
         gfx::drawDisplayNumerals(canvas_, numX, 74, pctBuf, gfx::DisplayNumeralSize::kMedium, true);
 
@@ -234,22 +249,27 @@ void AppController::renderJumpScrubber() {
         const int16_t by = 148;
         const int16_t bh = 14;
         drawProgressBar(canvas_, bx, by, bw, bh, jumpDraftPct_, true);
-        for (int p = 0; p <= 100; p += 25) {
-            const int16_t tx = static_cast<int16_t>(bx + (p * (bw - 1)) / 100);
-            canvas_.drawVLine(tx, static_cast<int16_t>(by + bh + 2), 4, true);
-        }
+        if (!partialOnly) {
+            for (int p = 0; p <= 100; p += 25) {
+                const int16_t tx = static_cast<int16_t>(bx + (p * (bw - 1)) / 100);
+                canvas_.drawVLine(tx, static_cast<int16_t>(by + bh + 2), 4, true);
+            }
 
-        canvas_.drawDottedHLine(8, 250, static_cast<int16_t>(cw - 16), 2, true);
-        const char* hint = text(StrId::kJumpHintPort);
-        const uint16_t hw = uiFont_.measureText(hint);
-        const int16_t hx = (hw + 8 <= static_cast<uint16_t>(cw))
-                               ? static_cast<int16_t>((cw - static_cast<int16_t>(hw)) / 2)
-                               : 6;
-        uiFont_.drawTextEllipsis(canvas_, hx, 260, static_cast<uint16_t>(cw - 12), hint, true);
+            canvas_.drawDottedHLine(8, 250, static_cast<int16_t>(cw - 16), 2, true);
+            const char* hint = text(StrId::kJumpHintPort);
+            const uint16_t hw = uiFont_.measureText(hint);
+            const int16_t hx = (hw + 8 <= static_cast<uint16_t>(cw))
+                                   ? static_cast<int16_t>((cw - static_cast<int16_t>(hw)) / 2)
+                                   : 6;
+            uiFont_.drawTextEllipsis(canvas_, hx, 260, static_cast<uint16_t>(cw - 12), hint, true);
+        }
         return;
     }
 
     // Landscape 296x128 visual progress scrubber
+    if (partialOnly) {
+        canvas_.fillRect(16, 28, static_cast<int16_t>(cw - 32), 64, false);
+    }
     const int16_t numX = static_cast<int16_t>((cw - static_cast<int16_t>(numW)) / 2);
     gfx::drawDisplayNumerals(canvas_, numX, 30, pctBuf, gfx::DisplayNumeralSize::kMedium, true);
 
@@ -262,18 +282,20 @@ void AppController::renderJumpScrubber() {
     const int16_t by = 78;
     const int16_t bh = 12;
     drawProgressBar(canvas_, bx, by, bw, bh, jumpDraftPct_, true);
-    for (int p = 0; p <= 100; p += 25) {
-        const int16_t tx = static_cast<int16_t>(bx + (p * (bw - 1)) / 100);
-        canvas_.drawVLine(tx, static_cast<int16_t>(by + bh + 1), 3, true);
-    }
+    if (!partialOnly) {
+        for (int p = 0; p <= 100; p += 25) {
+            const int16_t tx = static_cast<int16_t>(bx + (p * (bw - 1)) / 100);
+            canvas_.drawVLine(tx, static_cast<int16_t>(by + bh + 1), 3, true);
+        }
 
-    canvas_.drawDottedHLine(10, 102, static_cast<int16_t>(cw - 20), 2, true);
-    const char* hint = text(StrId::kJumpHintLand);
-    const uint16_t hw = uiFont_.measureText(hint);
-    const int16_t hx = (hw + 12 <= static_cast<uint16_t>(cw))
-                           ? static_cast<int16_t>((cw - static_cast<int16_t>(hw)) / 2)
-                           : 8;
-    uiFont_.drawTextEllipsis(canvas_, hx, 108, static_cast<uint16_t>(cw - 16), hint, true);
+        canvas_.drawDottedHLine(10, 102, static_cast<int16_t>(cw - 20), 2, true);
+        const char* hint = text(StrId::kJumpHintLand);
+        const uint16_t hw = uiFont_.measureText(hint);
+        const int16_t hx = (hw + 12 <= static_cast<uint16_t>(cw))
+                               ? static_cast<int16_t>((cw - static_cast<int16_t>(hw)) / 2)
+                               : 8;
+        uiFont_.drawTextEllipsis(canvas_, hx, 108, static_cast<uint16_t>(cw - 16), hint, true);
+    }
 }
 
 void AppController::renderJump() {

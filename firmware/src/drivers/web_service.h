@@ -14,6 +14,7 @@
 #include "refresh_scheduler.h"
 #include "sd_library.h"
 #include "sensor_driver.h"
+#include "sleep_note.h"
 #include "weather_cache.h"
 
 namespace drivers {
@@ -57,12 +58,19 @@ public:
         kFullRefresh,
         kExitTransfer,
         kSleep,
+        kStorageClear,
         kReboot,
     };
 
     void bindWeather(services::WeatherSnapshot* weather, hal::IIndexStore* store) {
         weather_ = weather;
         weatherStore_ = store;
+    }
+    void bindSleepAssets(services::SleepNote* note, hal::IIndexStore* noteStore,
+                         hal::IIndexStore* wallpaperStore) {
+        sleepNote_ = note;
+        sleepNoteStore_ = noteStore;
+        sleepWallpaperStore_ = wallpaperStore;
     }
     void bindDiagnostics(const display_sched::RefreshScheduler* scheduler,
                          const services::ReadingStats* stats,
@@ -107,6 +115,8 @@ private:
     void cancelUpload();
     void handleOtaUpload();
     void cancelOta();
+    void handleWallpaperUpload();
+    void cancelWallpaperUpload();
     void commitConfig(const services::ReaderConfig& next, bool font = false);
     bool isActiveFontPath(const char* path) const;
 
@@ -134,6 +144,12 @@ private:
     bool routesRegistered_ = false;
     services::WeatherSnapshot* weather_ = nullptr;
     hal::IIndexStore* weatherStore_ = nullptr;
+    services::SleepNote* sleepNote_ = nullptr;
+    hal::IIndexStore* sleepNoteStore_ = nullptr;
+    hal::IIndexStore* sleepWallpaperStore_ = nullptr;
+    File wallFile_{};
+    int wallStatus_ = 400;
+    size_t wallBytes_ = 0;
     const display_sched::RefreshScheduler* scheduler_ = nullptr;
     const services::ReadingStats* stats_ = nullptr;
     const char* indoorTemp_ = "--.-C";

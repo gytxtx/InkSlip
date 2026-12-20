@@ -9,6 +9,7 @@ import type {
   FsListResult,
   Lang,
   ScreenSnapshot,
+  SleepNoteData,
   TimeSyncResult,
   WeatherForm,
   WifiNetwork,
@@ -221,10 +222,12 @@ export async function fetchScreenSnapshot(): Promise<ScreenSnapshot | null> {
     const width = Number(res.headers.get('X-Width') || 296);
     const height = Number(res.headers.get('X-Height') || 128);
     const portrait = res.headers.get('X-Portrait') === '1';
+    const inverted = res.headers.get('X-Inverted') === '1';
     return {
       width: Number.isFinite(width) && width > 0 ? width : 296,
       height: Number.isFinite(height) && height > 0 ? height : 128,
       portrait,
+      inverted,
       bytes: new Uint8Array(buf),
     };
   } catch (err) {
@@ -239,6 +242,51 @@ export async function triggerDeviceAction(action: DeviceActionName): Promise<boo
       method: 'POST',
       body: new URLSearchParams({ action }),
     });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchSleepNote(): Promise<SleepNoteData | null> {
+  try {
+    const res = await request('/api/sleep/note');
+    if (res.status === 401) throw new AuthRequiredError();
+    if (!res.ok) return null;
+    return res.json();
+  } catch (err) {
+    if (err instanceof AuthRequiredError) throw err;
+    return null;
+  }
+}
+
+export async function saveSleepNote(note: SleepNoteData): Promise<boolean> {
+  try {
+    const res = await request('/api/sleep/note', {
+      method: 'POST',
+      body: new URLSearchParams({
+        title: note.title,
+        body: note.body,
+        qr: note.qr,
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function uploadSleepWallpaper(bytes: Uint8Array): Promise<boolean> {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const file = new File([copy], 'sleep.bin', { type: 'application/octet-stream' });
+  const res = await uploadMultipartXhr('/api/sleep/wallpaper', file);
+  return res.ok;
+}
+
+export async function deleteSleepWallpaper(): Promise<boolean> {
+  try {
+    const res = await request('/api/sleep/wallpaper', { method: 'DELETE' });
     return res.ok;
   } catch {
     return false;

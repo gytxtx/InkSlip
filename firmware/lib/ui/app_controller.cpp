@@ -244,6 +244,12 @@ bool AppController::consumeTelemetryRefreshRequested() {
     return v;
 }
 
+bool AppController::consumeStorageClearRequested() {
+    const bool v = storageClearRequested_;
+    storageClearRequested_ = false;
+    return v;
+}
+
 void AppController::bindReader(reader::ReaderEngine* engine, const char* bookTitle) {
     readerEngine_ = engine;
     if (bookTitle) {
@@ -280,15 +286,159 @@ RenderResult AppController::forceFullRedraw() {
     return commit(display_sched::RefreshHint::kForceFullClean);
 }
 
+uint32_t AppController::hashHeaderTelemetry(PageId page) const {
+    uint32_t h = 2166136261u;
+    auto mix = [&](const char* s) {
+        if (!s) s = "";
+        while (*s) {
+            h ^= static_cast<uint8_t>(*s++);
+            h *= 16777619u;
+        }
+        h ^= 0xFFu;
+        h *= 16777619u;
+    };
+    h ^= telemetry_.batteryPct;
+    h *= 16777619u;
+    if (page == PageId::kClock) {
+        mix(telemetry_.dateText);
+        mix(telemetry_.lunarText);
+        mix(telemetry_.clockSource);
+    } else {
+        mix(telemetry_.timeText);
+    }
+    return h;
+}
+
+uint32_t AppController::hashClockTimeTelemetry() const {
+    const char* s = telemetry_.timeText ? telemetry_.timeText : "";
+    return hal::checksum32(s, std::strlen(s));
+}
+
+uint32_t AppController::hashIndoorTelemetry() const {
+    uint32_t h = 2166136261u;
+    auto mix = [&](const char* s) {
+        if (!s) s = "";
+        while (*s) {
+            h ^= static_cast<uint8_t>(*s++);
+            h *= 16777619u;
+        }
+        h ^= 0xFEu;
+        h *= 16777619u;
+    };
+    mix(telemetry_.indoorTemp);
+    mix(telemetry_.indoorHumi);
+    mix(telemetry_.indoorRange);
+    return h;
+}
+
+uint32_t AppController::hashOutdoorTelemetry() const {
+    uint32_t h = 2166136261u;
+    auto mix = [&](const char* s) {
+        if (!s) s = "";
+        while (*s) {
+            h ^= static_cast<uint8_t>(*s++);
+            h *= 16777619u;
+        }
+        h ^= 0xFDu;
+        h *= 16777619u;
+    };
+    h ^= telemetry_.outdoorCondCode;
+    h *= 16777619u;
+    mix(telemetry_.outdoorWeather);
+    mix(telemetry_.outdoorDetail);
+    mix(telemetry_.outdoorTemp);
+    mix(telemetry_.outdoorCond);
+    mix(telemetry_.outdoorCity);
+    mix(telemetry_.outdoorExtra);
+    for (int i = 0; i < 3; ++i) {
+        mix(telemetry_.forecastLines[i]);
+        mix(telemetry_.forecastDays[i].label);
+        mix(telemetry_.forecastDays[i].cond);
+        mix(telemetry_.forecastDays[i].tempRange);
+        h ^= telemetry_.forecastDays[i].condCode;
+        h *= 16777619u;
+    }
+    return h;
+}
+
+void AppController::snapshotTelemetryHashes(PageId page) {
+    telHeaderHash_ = hashHeaderTelemetry(page);
+    telClockTimeHash_ = hashClockTimeTelemetry();
+    telIndoorHash_ = hashIndoorTelemetry();
+    telOutdoorHash_ = hashOutdoorTelemetry();
+}
+
 RenderResult AppController::refreshTelemetryPage() {
     const auto page = router_.current().page;
     if (page != PageId::kClock && page != PageId::kWeather && page != PageId::kModeSelect)
-        return {hal::RefreshMode::kNone, {}, page, router_.current().focusIndex};
-    renderCurrentPageFull();
+        return unchanged();
+
+    // True dirty-rect partial updates: redraw ONLY the regions whose telemetry changed.
+    canvas_.setPortrait(false);
+    const uint32_t hHead = hashHeaderTelemetry(page);
+    const uint32_t hTime = hashClockTimeTelemetry();
+    const uint32_t hIn = hashIndoorTelemetry();
+    const uint32_t hOut = hashOutdoorTelemetry();
+    bool any = false;
+
+    if (page == PageId::kModeSelect) {
+        if (hHead != telHeaderHash_) {
+            drawHeaderBar(canvas_, uiFont_, app_info::kName, telemetry_.timeText, telemetry_.batteryPct);
+            telHeaderHash_ = hHead;
+            any = true;
+        }
+    } else if (page == PageId::kClock) {
+        if (hHead != telHeaderHash_) {
+            renderClockHeader();
+            telHeaderHash_ = hHead;
+            any = true;
+        }
+        if (hTime != telClockTimeHash_) {
+            renderClockTimeRegion();
+            telClockTimeHash_ = hTime;
+            any = true;
+        }
+        if (hIn != telIndoorHash_) {
+            renderClockIndoorValues();
+            telIndoorHash_ = hIn;
+            any = true;
+        }
+        if (hOut != telOutdoorHash_) {
+            renderClockOutdoorSection();
+            telOutdoorHash_ = hOut;
+            any = true;
+        }
+    } else if (page == PageId::kWeather) {
+        if (hHead != telHeaderHash_) {
+            drawHeaderBar(canvas_, uiFont_, text(StrId::kWeatherHeader), telemetry_.timeText, telemetry_.batteryPct);
+            telHeaderHash_ = hHead;
+            any = true;
+        }
+        if (hOut != telOutdoorHash_) {
+            renderWeatherOutdoorSection();
+            telOutdoorHash_ = hOut;
+            any = true;
+        }
+        if (hIn != telIndoorHash_) {
+            renderWeatherIndoorStrip();
+            telIndoorHash_ = hIn;
+            any = true;
+        }
+    }
+    if (!any) return unchanged();
     return commit(display_sched::RefreshHint::kRegionPartial);
 }
 
 RenderResult AppController::renderSleepScreen(SleepReason reason, bool saved) {
+    if (reason == SleepReason::kStorageClear) {
+        lastSleepShouldInvert_ = false;
+        canvas_.setPortrait(false);
+        canvas_.clear(true);
+        return commit(display_sched::RefreshHint::kForceFullClean);
+    }
+
+    lastSleepShouldInvert_ = config_->invertDisplay;
+
     SleepScreenContent content{};
     content.timeText = telemetry_.timeText;
     content.batteryPct = telemetry_.batteryPct;
@@ -303,8 +453,34 @@ RenderResult AppController::renderSleepScreen(SleepReason reason, bool saved) {
         return commit(display_sched::RefreshHint::kForceFullClean);
     }
 
+    // Bistable zero-power sleep display modes (only when state saved cleanly).
+    const PageId curPage = router_.current().page;
+    if (saved && config_->sleepMode == 1u &&
+        curPage != PageId::kTransfer && curPage != PageId::kClock) {
+        // Freeze Current Page: zero refresh, preserve exact active screen on e-ink.
+        return unchanged();
+    }
+
+    if (saved && config_->sleepMode == 3u && sleepWallpaperStore_ &&
+        sleepWallpaperStore_->size() == gfx::Canvas::kBufferSize) {
+        canvas_.setPortrait(false);
+        if (sleepWallpaperStore_->readAt(0, canvas_.mutableBuffer(), gfx::Canvas::kBufferSize) ==
+            gfx::Canvas::kBufferSize) {
+            lastSleepShouldInvert_ = false;  // Custom 1-bit wallpaper is authored WYSIWYG.
+            canvas_.markFullDirty();
+            return commit(display_sched::RefreshHint::kForceFullClean);
+        }
+    }
+
+    if (saved && config_->sleepMode == 2u && sleepNote_ && sleepNote_->hasData()) {
+        drawSleepNoteScreen(canvas_, uiFont_, *sleepNote_, telemetry_.dateText,
+                            telemetry_.batteryPct, text(StrId::kSleepNoteDefaultTitle),
+                            text(StrId::kSleepNoteEmpty), config_->invertDisplay);
+        return commit(display_sched::RefreshHint::kForceFullClean);
+    }
+
     content.headerStatus = text(StrId::kSleepStatus);
-    if (saved && router_.current().page == PageId::kReader &&
+    if (saved && curPage == PageId::kReader &&
         readerEngine_ && readerEngine_->isOpen()) {
         content.icon24 = icons::kBookOpen24;
         content.primaryTitle = boundBookTitle_ ? boundBookTitle_ : text(StrId::kDefaultBookTitle);
@@ -665,6 +841,7 @@ void AppController::renderModeSelectFull() {
         renderModeTileAt(i, i == router_.current().focusIndex);
     }
     renderLastReadBar(router_.current().focusIndex == kModeLastReadIdx);
+    snapshotTelemetryHashes(PageId::kModeSelect);
 }
 
 void AppController::renderModeTileAt(uint16_t index, bool selected) {
@@ -855,8 +1032,7 @@ RenderResult AppController::notice(StrId message) {
     return commit(display_sched::RefreshHint::kRegionPartial);
 }
 
-void AppController::renderClockFull() {
-    // Divider-based visual hierarchy: no nested boxes, modern 44px bold sans numerals.
+void AppController::renderClockHeader() {
     char titleBuf[48];
     if (telemetry_.lunarText && telemetry_.lunarText[0] != '\0') {
         std::snprintf(titleBuf, sizeof(titleBuf), "%s  %s", telemetry_.dateText, telemetry_.lunarText);
@@ -864,29 +1040,15 @@ void AppController::renderClockFull() {
         std::snprintf(titleBuf, sizeof(titleBuf), "%s", telemetry_.dateText);
     }
     drawHeaderBar(canvas_, uiFont_, titleBuf, telemetry_.clockSource, telemetry_.batteryPct);
+}
 
-    // Left hero clock zone (x=6..166): 44px bold numerals + dotted rule + UTC & weather switch hint
+void AppController::renderClockTimeRegion() {
+    canvas_.fillRect(6, 26, 160, 62, false);
     drawBigClockTime(canvas_, 6, 26, 160, 62, telemetry_.timeText);
-    canvas_.drawDottedHLine(10, 94, 152, 2, true);
+}
 
-    char zone[16];
-    formatZone(zone, sizeof(zone), config_->utcOffsetMinutes);
-    uiFont_.drawText(canvas_, 10, 102, zone, true);
-
-    const char* swHint = text(StrId::kClockToWeatherHint);
-    const uint16_t swW = uiFont_.measureText(swHint);
-    const int16_t swX = static_cast<int16_t>(162 - static_cast<int16_t>(swW));
-    if (swX > 82) {
-        uiFont_.drawText(canvas_, swX, 102, swHint, true);
-    }
-
-    // Crisp vertical divider separating time from indoor/outdoor telemetry
-    canvas_.drawVLine(172, 25, 96, true);
-
-    // Right-top: Indoor sensor (SHT30)
-    canvas_.drawBitmap1BppProgmem(178, 25, icons::kThermometer16, 16, 16, true);
-    uiFont_.drawText(canvas_, 196, 27, text(StrId::kClockIndoor), true);
-
+void AppController::renderClockIndoorValues() {
+    canvas_.fillRect(176, 42, 116, 28, false);
     char inTempNum[16];
     extractTempDigits(telemetry_.indoorTemp, inTempNum, sizeof(inTempNum));
     gfx::drawDisplayNumerals(canvas_, 180, 44, inTempNum, gfx::DisplayNumeralSize::kMedium, true);
@@ -896,11 +1058,10 @@ void AppController::renderClockFull() {
         uiFont_.drawText(canvas_, static_cast<int16_t>(289 - static_cast<int16_t>(hw)),
                          50, telemetry_.indoorHumi, true);
     }
+}
 
-    // Dotted horizontal separator between Indoor and Outdoor
-    canvas_.drawDottedHLine(180, 73, 108, 2, true);
-
-    // Right-bottom: Outdoor weather
+void AppController::renderClockOutdoorSection() {
+    canvas_.fillRect(176, 76, 116, 48, false);
     const char* condSrc = (telemetry_.outdoorCond && telemetry_.outdoorCond[0] != '\0')
                               ? telemetry_.outdoorCond
                               : telemetry_.outdoorWeather;
@@ -935,8 +1096,43 @@ void AppController::renderClockFull() {
     }
 }
 
-void AppController::renderWeatherFull() {
-    drawHeaderBar(canvas_, uiFont_, text(StrId::kWeatherHeader), telemetry_.timeText, telemetry_.batteryPct);
+void AppController::renderClockFull() {
+    // Divider-based visual hierarchy: no nested boxes, modern 44px bold sans numerals.
+    renderClockHeader();
+
+    // Left hero clock zone (x=6..166): 44px bold numerals + dotted rule + UTC & weather switch hint
+    renderClockTimeRegion();
+    canvas_.drawDottedHLine(10, 94, 152, 2, true);
+
+    char zone[16];
+    formatZone(zone, sizeof(zone), config_->utcOffsetMinutes);
+    uiFont_.drawText(canvas_, 10, 102, zone, true);
+
+    const char* swHint = text(StrId::kClockToWeatherHint);
+    const uint16_t swW = uiFont_.measureText(swHint);
+    const int16_t swX = static_cast<int16_t>(162 - static_cast<int16_t>(swW));
+    if (swX > 82) {
+        uiFont_.drawText(canvas_, swX, 102, swHint, true);
+    }
+
+    // Crisp vertical divider separating time from indoor/outdoor telemetry
+    canvas_.drawVLine(172, 25, 96, true);
+
+    // Right-top: Indoor sensor (SHT30)
+    canvas_.drawBitmap1BppProgmem(178, 25, icons::kThermometer16, 16, 16, true);
+    uiFont_.drawText(canvas_, 196, 27, text(StrId::kClockIndoor), true);
+    renderClockIndoorValues();
+
+    // Dotted horizontal separator between Indoor and Outdoor
+    canvas_.drawDottedHLine(180, 73, 108, 2, true);
+
+    // Right-bottom: Outdoor weather
+    renderClockOutdoorSection();
+    snapshotTelemetryHashes(PageId::kClock);
+}
+
+void AppController::renderWeatherOutdoorSection() {
+    canvas_.fillRect(0, 21, gfx::Canvas::kWidth, 73, false);
 
     const bool hasStructured = telemetry_.outdoorTemp && telemetry_.outdoorTemp[0] != '\0';
     const bool hasDetail = telemetry_.outdoorDetail && telemetry_.outdoorDetail[0] != '\0';
@@ -947,87 +1143,87 @@ void AppController::renderWeatherFull() {
     if (!hasAnyOutdoor) {
         canvas_.drawBitmap1BppProgmem(12, 42, icons::kWeather24, 24, 24, true);
         uiFont_.drawTextEllipsis(canvas_, 46, 48, 240, text(StrId::kWeatherNoData), true);
+        return;
+    }
+
+    // Left current-weather panel (x=6..126): 24px Lucide icon + 20px bold temp + city/condition + extra
+    const char* condSrc = (telemetry_.outdoorCond && telemetry_.outdoorCond[0] != '\0')
+                              ? telemetry_.outdoorCond
+                              : (hasDetail ? telemetry_.outdoorDetail : telemetry_.outdoorWeather);
+    canvas_.drawBitmap1BppProgmem(8, 28, weatherIcon24ByCode(telemetry_.outdoorCondCode, condSrc), 24, 24, true);
+
+    char tempNum[16];
+    extractTempDigits(hasStructured ? telemetry_.outdoorTemp
+                                    : (hasDetail ? telemetry_.outdoorDetail : telemetry_.outdoorWeather),
+                      tempNum, sizeof(tempNum));
+    gfx::drawDisplayNumerals(canvas_, 38, 30, tempNum, gfx::DisplayNumeralSize::kMedium, true);
+
+    char line1[40]{};
+    if (telemetry_.outdoorCity && telemetry_.outdoorCity[0] != '\0' &&
+        telemetry_.outdoorCond && telemetry_.outdoorCond[0] != '\0') {
+        std::snprintf(line1, sizeof(line1), "%s  %s", telemetry_.outdoorCond, telemetry_.outdoorCity);
+    } else if (telemetry_.outdoorCond && telemetry_.outdoorCond[0] != '\0') {
+        std::snprintf(line1, sizeof(line1), "%s", telemetry_.outdoorCond);
+    } else if (hasDetail) {
+        std::snprintf(line1, sizeof(line1), "%s", telemetry_.outdoorDetail);
     } else {
-        // Left current-weather panel (x=6..126): 24px Lucide icon + 20px bold temp + city/condition + extra
-        const char* condSrc = (telemetry_.outdoorCond && telemetry_.outdoorCond[0] != '\0')
-                                  ? telemetry_.outdoorCond
-                                  : (hasDetail ? telemetry_.outdoorDetail : telemetry_.outdoorWeather);
-        canvas_.drawBitmap1BppProgmem(8, 28, weatherIcon24ByCode(telemetry_.outdoorCondCode, condSrc), 24, 24, true);
+        std::snprintf(line1, sizeof(line1), "%s", telemetry_.outdoorWeather);
+    }
+    uiFont_.drawTextEllipsis(canvas_, 8, 59, 118, line1, true);
 
-        char tempNum[16];
-        extractTempDigits(hasStructured ? telemetry_.outdoorTemp
-                                        : (hasDetail ? telemetry_.outdoorDetail : telemetry_.outdoorWeather),
-                          tempNum, sizeof(tempNum));
-        gfx::drawDisplayNumerals(canvas_, 38, 30, tempNum, gfx::DisplayNumeralSize::kMedium, true);
+    if (telemetry_.outdoorExtra && telemetry_.outdoorExtra[0] != '\0') {
+        uiFont_.drawTextEllipsis(canvas_, 8, 76, 118, telemetry_.outdoorExtra, true);
+    }
 
-        char line1[40]{};
-        if (telemetry_.outdoorCity && telemetry_.outdoorCity[0] != '\0' &&
-            telemetry_.outdoorCond && telemetry_.outdoorCond[0] != '\0') {
-            std::snprintf(line1, sizeof(line1), "%s  %s", telemetry_.outdoorCond, telemetry_.outdoorCity);
-        } else if (telemetry_.outdoorCond && telemetry_.outdoorCond[0] != '\0') {
-            std::snprintf(line1, sizeof(line1), "%s", telemetry_.outdoorCond);
-        } else if (hasDetail) {
-            std::snprintf(line1, sizeof(line1), "%s", telemetry_.outdoorDetail);
-        } else {
-            std::snprintf(line1, sizeof(line1), "%s", telemetry_.outdoorWeather);
+    // Crisp vertical divider separating current weather from 3-day forecast
+    canvas_.drawVLine(132, 25, 65, true);
+
+    // Right 3-day forecast rows (x=138..290)
+    bool hasAnyForecast = false;
+    for (int i = 0; i < 3; ++i) {
+        if ((telemetry_.forecastDays[i].label && telemetry_.forecastDays[i].label[0] != '\0') ||
+            (telemetry_.forecastLines[i] && telemetry_.forecastLines[i][0] != '\0')) {
+            hasAnyForecast = true;
+            break;
         }
-        uiFont_.drawTextEllipsis(canvas_, 8, 59, 118, line1, true);
-
-        if (telemetry_.outdoorExtra && telemetry_.outdoorExtra[0] != '\0') {
-            uiFont_.drawTextEllipsis(canvas_, 8, 76, 118, telemetry_.outdoorExtra, true);
-        }
-
-        // Crisp vertical divider separating current weather from 3-day forecast
-        canvas_.drawVLine(132, 25, 65, true);
-
-        // Right 3-day forecast rows (x=138..290)
-        bool hasAnyForecast = false;
+    }
+    if (!hasAnyForecast) {
+        uiFont_.drawTextEllipsis(canvas_, 140, 48, 148, text(StrId::kWeatherNoData), true);
+    } else {
         for (int i = 0; i < 3; ++i) {
-            if ((telemetry_.forecastDays[i].label && telemetry_.forecastDays[i].label[0] != '\0') ||
-                (telemetry_.forecastLines[i] && telemetry_.forecastLines[i][0] != '\0')) {
-                hasAnyForecast = true;
-                break;
+            const int16_t ry = static_cast<int16_t>(26 + i * 22);
+            const auto& d = telemetry_.forecastDays[i];
+            const bool hasDay = d.label && d.label[0] != '\0';
+            const bool hasLine = telemetry_.forecastLines[i] && telemetry_.forecastLines[i][0] != '\0';
+            if (hasDay) {
+                uiFont_.drawTextEllipsis(canvas_, 138, static_cast<int16_t>(ry + 2), 34, d.label, true);
+                canvas_.drawBitmap1BppProgmem(173, ry, weatherIcon16ByCode(d.condCode, d.cond), 16, 16, true);
+                int16_t rightEdge = 289;
+                if (d.tempRange && d.tempRange[0] != '\0') {
+                    const uint16_t rw = uiFont_.measureText(d.tempRange);
+                    const int16_t rx = static_cast<int16_t>(rightEdge - static_cast<int16_t>(rw));
+                    uiFont_.drawText(canvas_, rx, static_cast<int16_t>(ry + 2), d.tempRange, true);
+                    rightEdge = static_cast<int16_t>(rx - 4);
+                }
+                if (d.cond && d.cond[0] != '\0' && rightEdge > 196) {
+                    uiFont_.drawTextEllipsis(canvas_, 192, static_cast<int16_t>(ry + 2),
+                                             static_cast<uint16_t>(rightEdge - 192), d.cond, true);
+                }
+            } else if (hasLine) {
+                canvas_.drawBitmap1BppProgmem(137, ry,
+                                              weatherIcon16(telemetry_.forecastLines[i]), 16, 16, true);
+                uiFont_.drawTextEllipsis(canvas_, 156, static_cast<int16_t>(ry + 2), 133,
+                                         telemetry_.forecastLines[i], true);
             }
-        }
-        if (!hasAnyForecast) {
-            uiFont_.drawTextEllipsis(canvas_, 140, 48, 148, text(StrId::kWeatherNoData), true);
-        } else {
-            for (int i = 0; i < 3; ++i) {
-                const int16_t ry = static_cast<int16_t>(26 + i * 22);
-                const auto& d = telemetry_.forecastDays[i];
-                const bool hasDay = d.label && d.label[0] != '\0';
-                const bool hasLine = telemetry_.forecastLines[i] && telemetry_.forecastLines[i][0] != '\0';
-                if (hasDay) {
-                    uiFont_.drawTextEllipsis(canvas_, 138, static_cast<int16_t>(ry + 2), 34, d.label, true);
-                    canvas_.drawBitmap1BppProgmem(173, ry, weatherIcon16ByCode(d.condCode, d.cond), 16, 16, true);
-                    int16_t rightEdge = 289;
-                    if (d.tempRange && d.tempRange[0] != '\0') {
-                        const uint16_t rw = uiFont_.measureText(d.tempRange);
-                        const int16_t rx = static_cast<int16_t>(rightEdge - static_cast<int16_t>(rw));
-                        uiFont_.drawText(canvas_, rx, static_cast<int16_t>(ry + 2), d.tempRange, true);
-                        rightEdge = static_cast<int16_t>(rx - 4);
-                    }
-                    if (d.cond && d.cond[0] != '\0' && rightEdge > 196) {
-                        uiFont_.drawTextEllipsis(canvas_, 192, static_cast<int16_t>(ry + 2),
-                                                 static_cast<uint16_t>(rightEdge - 192), d.cond, true);
-                    }
-                } else if (hasLine) {
-                    canvas_.drawBitmap1BppProgmem(137, ry,
-                                                  weatherIcon16(telemetry_.forecastLines[i]), 16, 16, true);
-                    uiFont_.drawTextEllipsis(canvas_, 156, static_cast<int16_t>(ry + 2), 133,
-                                             telemetry_.forecastLines[i], true);
-                }
-                if (i < 2 && (hasDay || hasLine)) {
-                    canvas_.drawDottedHLine(138, static_cast<int16_t>(ry + 19), 151, 3, true);
-                }
+            if (i < 2 && (hasDay || hasLine)) {
+                canvas_.drawDottedHLine(138, static_cast<int16_t>(ry + 19), 151, 3, true);
             }
         }
     }
+}
 
-    // Bottom horizontal divider + indoor telemetry & daily range
-    canvas_.drawHLine(layout::kMarginX, 95, static_cast<int16_t>(gfx::Canvas::kWidth - layout::kMarginX * 2), true);
-    canvas_.drawBitmap1BppProgmem(8, 104, icons::kThermometer16, 16, 16, true);
-
+void AppController::renderWeatherIndoorStrip() {
+    canvas_.fillRect(26, 102, 266, 22, false);
     char inBuf[72];
     if (telemetry_.indoorRange && telemetry_.indoorRange[0] != '\0') {
         std::snprintf(inBuf, sizeof(inBuf), "%s %s %s  %s %s",
@@ -1038,6 +1234,17 @@ void AppController::renderWeatherFull() {
                       telemetry_.indoorTemp, telemetry_.indoorHumi);
     }
     uiFont_.drawTextEllipsis(canvas_, 28, 106, 262, inBuf, true);
+}
+
+void AppController::renderWeatherFull() {
+    drawHeaderBar(canvas_, uiFont_, text(StrId::kWeatherHeader), telemetry_.timeText, telemetry_.batteryPct);
+    renderWeatherOutdoorSection();
+
+    // Bottom horizontal divider + indoor telemetry & daily range
+    canvas_.drawHLine(layout::kMarginX, 95, static_cast<int16_t>(gfx::Canvas::kWidth - layout::kMarginX * 2), true);
+    canvas_.drawBitmap1BppProgmem(8, 104, icons::kThermometer16, 16, 16, true);
+    renderWeatherIndoorStrip();
+    snapshotTelemetryHashes(PageId::kWeather);
 }
 
 void AppController::renderTransferFull() {
@@ -1100,6 +1307,10 @@ void AppController::renderTransferFull() {
     // Right 108x108 QR zone (x=188..295, y=20..127) separated by crisp 1px rule at x=186.
     canvas_.drawVLine(186, 24, 98, true);
     drawQrCode(canvas_, 188, 20, 108, 108, qr);
+    // Keep QR code black-on-white when Dark Display inverts the panel output.
+    if (config_->invertDisplay) {
+        canvas_.invertRect(188, 20, 108, 108);
+    }
 
     char pinDisplay[20]{};
     if (std::strlen(pin) == 6u) {

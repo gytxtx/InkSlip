@@ -96,29 +96,31 @@ python ../tools/check_sim.py .pio/build/native_sim/program   # Windows 为 progr
 
 ### 墨水屏与功耗
 
-- `EpdDriver` 初始化时发送 `0x3C = 0x33` 消除黑边；局刷后同步双 RAM 并 `powerOff()`。
-- 时钟页的周期更新不消耗阅读全刷计数，改为每 30 分钟独立全刷。
+- `EpdDriver` 初始化时发送 `0x3C = 0x33` 消除黑边；横竖屏均支持 8 px 对齐的物理窗口局部刷新（`mapLogicalDirtyToPhysical`），局刷后同步双 RAM 并 `powerOff()`；支持深色反显（传书与纸条二维码自动保持白底黑码可扫）。
+- 时钟、天气、首页与跳转进度滑块按变化区域执行脏矩形局刷，且时钟页更新不消耗阅读全刷计数（每 30 分钟独立全刷）。
+- 进度条未填充轨道采用 4×4 Bayer 有序半色调底纹增强 1-bit 纸感层次。
+- 休眠画面支持 4 种模式：阅读进度卡、`freeze` 定格当前页（零刷新保留阅读/天气画面，时钟与传书自动回退进度卡）、`note` 离线电子纸条（`/config/slip.bin`，含多行 UTF-8 文案与可选二维码）、`wallpaper` 自定义 1-bit 抖动壁纸（`/config/sleep.bin`，4,736 B）；另提供「收纳清白屏」动作用于长期不供电存放前全白刷屏保护。
+- 静态待机节能（`lowPowerIdle`）：Wi-Fi 关闭且静态显示空闲超过 2 秒后，MCU 自动降至 80 MHz，并拉长电量 ADC、时钟轮询与传感器采样间隔；按键或刷屏前即时恢复全速。
 - `setup()` 早期启用 8 s 软件看门狗。开机前检测右键快捷状态；若共享的 `GPIO5` 被占用，等待释放后再验压，超过 10 s 进入深睡保护。
-- 每 3 秒采集一组电压，连续三组有效值取平均后更新电量并检查低电压。
-- 休眠或低电保护前先落盘进度与配置；阅读页的休眠卡显示书名、进度与本次阅读时长，落盘失败会明确提示。
+- 休眠或低电保护前先落盘进度与配置，落盘失败会明确提示。
 - 自动休眠分页面策略：阅读按配置时长；书库最长 5 分钟；设置与菜单最长 3 分钟；时钟与天气不因空闲休眠（可在设置中关闭自动休眠）；传书模式在认证 HTTP 活动 10 分钟空闲后自动退出。
 
 ### 设置
 
-机内设置共 17 项，含语言（中 / 英）、横竖屏、字号（12-24 px）、4 套排版预设、全刷间隔、状态栏、标点避头尾、整词换行、自动翻页、自动休眠、右键 2 秒动作、开机默认页、RTC 芯片、时区、右键检测、手动全刷、设备信息（版本、电量、SD 状态、堆内存、刷新统计）与二次确认的恢复默认。
+机内设置共 21 项，含语言（中 / 英）、横竖屏、字号（12-24 px）、4 套排版预设、深色显示、全刷间隔、状态栏、标点避头尾、整词换行、自动翻页、自动休眠、休眠画面模式、待机节能、右键 2 秒动作、开机默认页、RTC 芯片、时区、右键检测、手动全刷、收纳清白屏、设备信息（版本、电量、SD 状态、堆内存、刷新统计）与二次确认的恢复默认。
 
 ### 按需 Wi-Fi 与 Web API
 
 - 只在「传书」模式启用 Wi-Fi：非阻塞连接已保存的 STA 网络（8 秒）并自动 SNTP 校时；失败则开启带随机密码的 WPA2 热点 `InkSlip`，屏幕显示二维码。路由只注册一次以避免堆泄漏，退出后彻底关闭射频。
 - 每次开启生成新的 6 位 PIN，经 `POST /api/auth` 换取会话令牌 `X-Reader-Token`；非 GET 请求还需 `X-Reader: 1`，响应带 `Cache-Control: no-store`。
 - 上传先写 `.part` 临时文件，校验完整大小后原子改名；同名文件返回 `409`，不覆盖原书。
-- 接口：`/api/auth`、`/api/status`、`/api/upload`、`/api/fs/*`、`/api/books`、`/api/book`、`/api/book/restore`、`/api/fonts`、`/api/font`、`/api/config`、`/api/config/reset`、`/api/time`、`/api/weather`、`/api/wifi/scan`、`/api/ota`。`tools/check_sim.py` 与 `tools/check_web.mjs` 对其做自动回归。
+- 接口：`/api/auth`、`/api/status`、`/api/screen`、`/api/device/action`、`/api/sleep/note`、`/api/sleep/wallpaper`、`/api/upload`、`/api/fs/*`、`/api/books`、`/api/book`、`/api/book/restore`、`/api/fonts`、`/api/font`、`/api/config`、`/api/config/reset`、`/api/time`、`/api/weather`、`/api/wifi/scan`、`/api/ota`。`tools/check_sim.py` 与 `tools/check_web.mjs` 对其做自动回归。
 
 ## 设备配置格式
 
-`/config/reader.cfg` 由固件维护，当前 `ReaderConfig::kCurrentVersion = 5`。
+`/config/reader.cfg` 由固件维护，当前 `ReaderConfig::kCurrentVersion = 6`。
 
-- 首行 `version=5`，其后每行一个 `字段ID=值`，LF 换行。
+- 首行 `version=6`，其后每行一个 `字段ID=值`，LF 换行。
 - 布尔值为 `true` / `false`；枚举用名称（如 `readerOrientation=portrait`）；数字为十进制。
 - 字符串保留原始字节，`%` 与 ASCII 控制字符用 `%HH` 转义。
 - 末行 `checksum` 是前面全部字节的八位十六进制 FNV-1a。

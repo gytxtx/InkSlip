@@ -290,6 +290,45 @@ export interface Messages {
   readonly ariaRemoveFile: string;
   readonly ariaClearSearch: string;
   readonly ariaClose: string;
+  readonly actStorageClear: string;
+  readonly cfmStorageClearTitle: string;
+  readonly cfmStorageClearMsg: string;
+  readonly lblInvertDisplay: string;
+  readonly lblSleepMode: string;
+  readonly optSleepCard: string;
+  readonly optSleepFreeze: string;
+  readonly optSleepNote: string;
+  readonly optSleepWall: string;
+  readonly lblLowPowerIdle: string;
+  readonly einkCardTitle: string;
+  readonly einkCardSub: string;
+  readonly einkTabNote: string;
+  readonly einkTabWall: string;
+  readonly noteTitleLbl: string;
+  readonly noteTitlePh: string;
+  readonly noteBodyLbl: string;
+  readonly noteBodyPh: string;
+  readonly noteQrLbl: string;
+  readonly noteQrPh: string;
+  readonly noteSaveBtn: string;
+  readonly noteClearBtn: string;
+  readonly noteSaved: string;
+  readonly noteSaveFail: string;
+  readonly noteHasData: string;
+  readonly wallPickBtn: string;
+  readonly wallDitherLbl: string;
+  readonly wallOptAtkinson: string;
+  readonly wallOptFs: string;
+  readonly wallOptBayer: string;
+  readonly wallContrastLbl: string;
+  readonly wallInvertLbl: string;
+  readonly wallUploadBtn: string;
+  readonly wallClearBtn: string;
+  readonly wallUploaded: string;
+  readonly wallUploadFail: string;
+  readonly wallCleared: string;
+  readonly wallHasData: string;
+  readonly wallEmptyHint: string;
   readonly bookmarksCount: (n:number) => string;
   readonly transcodedNote: (enc:string) => string;
   readonly uploadCount: (n:number) => string;
@@ -595,6 +634,45 @@ export const I18N: Record<LocaleCode, Messages> = {
     ariaRemoveFile: "移除文件",
     ariaClearSearch: "清空搜索",
     ariaClose: "关闭",
+    actStorageClear: "收纳清白屏",
+    cfmStorageClearTitle: "收纳清白屏并深睡",
+    cfmStorageClearMsg: "将把墨水屏完全刷新为纯白色并进入深睡，适合长期不供电存放以保护屏幕。确定继续？",
+    lblInvertDisplay: "深色反显（黑底白字）",
+    lblSleepMode: "休眠画面模式",
+    optSleepCard: "阅读进度卡",
+    optSleepFreeze: "定格当前页（零刷新）",
+    optSleepNote: "离线电子纸条",
+    optSleepWall: "自定义 1-bit 壁纸",
+    lblLowPowerIdle: "静态待机节能（80MHz 降频与低频采样）",
+    einkCardTitle: "零功耗纸条与壁纸",
+    einkCardSub: "BISTABLE",
+    einkTabNote: "电子纸条",
+    einkTabWall: "休眠壁纸",
+    noteTitleLbl: "标题（可选）",
+    noteTitlePh: "例如：今日待办 / 桌面名片",
+    noteBodyLbl: "正文内容（支持换行，最多 230 字节）",
+    noteBodyPh: "推送后将离线保存，选择「离线电子纸条」休眠模式即可断电长显。",
+    noteQrLbl: "附加二维码内容（可选，如网址 / 联系方式）",
+    noteQrPh: "https://... 或任意短文本",
+    noteSaveBtn: "保存纸条",
+    noteClearBtn: "清空",
+    noteSaved: "电子纸条已保存到设备",
+    noteSaveFail: "纸条保存失败",
+    noteHasData: "已存纸条",
+    wallPickBtn: "选择图片（自动转 296x128 黑白抖动）",
+    wallDitherLbl: "抖动算法",
+    wallOptAtkinson: "Atkinson（复古高对比）",
+    wallOptFs: "Floyd-Steinberg（细腻过渡）",
+    wallOptBayer: "Bayer 4x4（网点印刷）",
+    wallContrastLbl: "对比度 / 阈值",
+    wallInvertLbl: "反色",
+    wallUploadBtn: "上传为休眠壁纸",
+    wallClearBtn: "删除壁纸",
+    wallUploaded: "休眠壁纸已上传（4,736 B）",
+    wallUploadFail: "壁纸上传失败",
+    wallCleared: "已清除自定义壁纸",
+    wallHasData: "已存壁纸",
+    wallEmptyHint: "选择本地图片在浏览器离线抖动为 296x128 1-bit 位图后上传。",
     bookmarksCount: (n) => `${n} 个书签`,
     transcodedNote: (enc) => `已自动从 ${enc} 转码 UTF-8`,
     uploadCount: (n) => `开始上传（${n} 个文件）`,
@@ -898,6 +976,45 @@ export const I18N: Record<LocaleCode, Messages> = {
     ariaRemoveFile: "Remove file",
     ariaClearSearch: "Clear search",
     ariaClose: "Close",
+    actStorageClear: "Storage Clear",
+    cfmStorageClearTitle: "Clear Screen for Storage",
+    cfmStorageClearMsg: "Refresh the e-ink display to pure white and enter deep sleep to protect the panel during long-term storage. Continue?",
+    lblInvertDisplay: "Dark Display (White on Black)",
+    lblSleepMode: "Sleep Screen Mode",
+    optSleepCard: "Reading Progress Card",
+    optSleepFreeze: "Freeze Current Page (Zero Refresh)",
+    optSleepNote: "Offline Memo Slip",
+    optSleepWall: "Custom 1-bit Wallpaper",
+    lblLowPowerIdle: "Idle Power Save (80MHz & Slow Polling)",
+    einkCardTitle: "Zero-Power Slip & Wallpaper",
+    einkCardSub: "BISTABLE",
+    einkTabNote: "Memo Slip",
+    einkTabWall: "Wallpaper",
+    noteTitleLbl: "Title (optional)",
+    noteTitlePh: "e.g., Today's Tasks / Desk Card",
+    noteBodyLbl: "Body (multiline, up to 230 bytes)",
+    noteBodyPh: "Saved offline on device. Select \"Offline Memo Slip\" sleep mode to display with zero power.",
+    noteQrLbl: "Optional QR Payload (URL / contact)",
+    noteQrPh: "https://... or short text",
+    noteSaveBtn: "Save Slip",
+    noteClearBtn: "Clear",
+    noteSaved: "Memo slip saved to device",
+    noteSaveFail: "Failed to save slip",
+    noteHasData: "Slip Saved",
+    wallPickBtn: "Pick Image (Offline 296x128 1-bit Dither)",
+    wallDitherLbl: "Dither",
+    wallOptAtkinson: "Atkinson (Crisp Vintage)",
+    wallOptFs: "Floyd-Steinberg (Smooth)",
+    wallOptBayer: "Bayer 4x4 (Halftone)",
+    wallContrastLbl: "Threshold",
+    wallInvertLbl: "Invert",
+    wallUploadBtn: "Upload Sleep Wallpaper",
+    wallClearBtn: "Remove",
+    wallUploaded: "Sleep wallpaper uploaded (4,736 B)",
+    wallUploadFail: "Wallpaper upload failed",
+    wallCleared: "Custom wallpaper removed",
+    wallHasData: "Wallpaper Saved",
+    wallEmptyHint: "Pick any local image to dither offline to 296x128 1-bit monochrome and upload.",
     bookmarksCount: (n) => (n === 1 ? `${n} bookmark` : `${n} bookmarks`),
     transcodedNote: (enc) => `Converted from ${enc} to UTF-8`,
     uploadCount: (n) => (n === 1 ? `Upload (${n} file)` : `Upload (${n} files)`),

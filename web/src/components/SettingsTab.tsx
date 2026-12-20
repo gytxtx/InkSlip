@@ -253,17 +253,31 @@ export function SettingsTab({
             />
           </div>
 
-          <div class="field">
-            <label for="cfgStatusBar">{t.lblStatusBar}</label>
-            <InkSelect
-              id="cfgStatusBar"
-              value={form.showStatusBar ? 1 : 0}
-              options={[
-                { value: 1, label: t.optBarShow },
-                { value: 0, label: t.optBarHide },
-              ]}
-              onChange={(v) => setForm((prev) => ({ ...prev, showStatusBar: v === 1 }))}
-            />
+          <div class="grid2">
+            <div class="field">
+              <label for="cfgStatusBar">{t.lblStatusBar}</label>
+              <InkSelect
+                id="cfgStatusBar"
+                value={form.showStatusBar ? 1 : 0}
+                options={[
+                  { value: 1, label: t.optBarShow },
+                  { value: 0, label: t.optBarHide },
+                ]}
+                onChange={(v) => setForm((prev) => ({ ...prev, showStatusBar: v === 1 }))}
+              />
+            </div>
+            <div class="field">
+              <label for="cfgInvertDisplay">{t.lblInvertDisplay}</label>
+              <InkSelect
+                id="cfgInvertDisplay"
+                value={form.invertDisplay ? 1 : 0}
+                options={[
+                  { value: 0, label: t.optOff },
+                  { value: 1, label: t.optOn },
+                ]}
+                onChange={(v) => setForm((prev) => ({ ...prev, invertDisplay: v === 1 }))}
+              />
+            </div>
           </div>
 
           <div class="grid2">
@@ -322,6 +336,35 @@ export function SettingsTab({
                 max={120}
                 value={form.autoSleepMinutes}
                 onInput={(e) => setNum('autoSleepMinutes', e.currentTarget.value)}
+              />
+            </div>
+          </div>
+
+          <div class="grid2">
+            <div class="field">
+              <label for="cfgSleepMode">{t.lblSleepMode}</label>
+              <InkSelect
+                id="cfgSleepMode"
+                value={form.sleepMode}
+                options={[
+                  { value: 'card', label: t.optSleepCard },
+                  { value: 'freeze', label: t.optSleepFreeze },
+                  { value: 'note', label: t.optSleepNote },
+                  { value: 'wallpaper', label: t.optSleepWall },
+                ]}
+                onChange={(v) => setForm((prev) => ({ ...prev, sleepMode: v }))}
+              />
+            </div>
+            <div class="field">
+              <label for="cfgLowPowerIdle">{t.lblLowPowerIdle}</label>
+              <InkSelect
+                id="cfgLowPowerIdle"
+                value={form.lowPowerIdle ? 1 : 0}
+                options={[
+                  { value: 1, label: t.optOn },
+                  { value: 0, label: t.optOff },
+                ]}
+                onChange={(v) => setForm((prev) => ({ ...prev, lowPowerIdle: v === 1 }))}
               />
             </div>
           </div>

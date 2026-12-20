@@ -15,6 +15,7 @@
 #include "reader_engine.h"
 #include "reading_stats.h"
 #include "refresh_scheduler.h"
+#include "sleep_note.h"
 #include "stream_if.h"
 #include "stream_rfnt_font.h"
 #include "telemetry.h"
@@ -99,8 +100,11 @@ static drivers::FsBookLibrary g_library(g_bus, g_storage);
 static drivers::FsReadStream g_fontStream;
 static drivers::LittleFsIndexStore g_cfgStore("/config/reader.cfg");
 static drivers::LittleFsIndexStore g_weatherStore("/config/weather.bin");
+static drivers::LittleFsIndexStore g_sleepNoteStore("/config/slip.bin");
+static drivers::LittleFsIndexStore g_sleepWallStore("/config/sleep.bin");
 static services::ReaderConfig g_cfg{};
 static services::WeatherSnapshot g_weather{};
+static services::SleepNote g_sleepNote{};
 static services::IndoorRangeTracker g_indoorRange;
 static services::ReadingStats g_readingStats;
 static services::AutoTurnController g_autoTurn;
@@ -411,6 +415,7 @@ static void syncWebModeState(ui::RenderResult& res) {
             g_bus.setRightKeyPin(g_cfg.rightKeyPin);
             g_inputDriver.setLockedRightPin(g_cfg.rightKeyPin);
             g_refresh.setPolicy({.fullCleanEveryPages = g_cfg.fullCleanEveryPages});
+            g_epd.setInverted(g_cfg.invertDisplay);
             refreshTelemetry();
         }
         if (fontChanged) loadActiveFont();
@@ -430,6 +435,7 @@ static void syncLocalConfigChanges() {
         g_bus.setRightKeyPin(g_cfg.rightKeyPin);
         g_inputDriver.setLockedRightPin(g_cfg.rightKeyPin);
         g_refresh.setPolicy({.fullCleanEveryPages = g_cfg.fullCleanEveryPages});
+        g_epd.setInverted(g_cfg.invertDisplay);
         refreshSampleBookLocaleIfActive();
         updateClockStrings();
         updateWeatherStrings();
@@ -453,6 +459,7 @@ static void syncLocalConfigChanges() {
 }
 
 static void enterSafeDeepSleep(ui::SleepReason reason = ui::SleepReason::kManual) {
+    platform::setCpuLowPower(false);
     g_web.stop();
     // Indefinite sleep has no known elapsed duration. On reboot only a live
     // RTC or a new sync can establish UTC, never a saved pre-sleep snapshot.
@@ -461,8 +468,11 @@ static void enterSafeDeepSleep(ui::SleepReason reason = ui::SleepReason::kManual
     updateClockStrings();
     pushTelemetryToApp();
     const ui::RenderResult sleepRes = g_app.renderSleepScreen(reason, progressSaved && configSaved);
-    g_epd.flush(g_canvas.data(), g_canvas.width(), g_canvas.height(),
-                sleepRes.refreshMode, sleepRes.dirtyRect);
+    if (sleepRes.refreshMode != hal::RefreshMode::kNone) {
+        g_epd.setInverted(g_app.lastSleepShouldInvert());
+        g_epd.flush(g_canvas.data(), g_canvas.width(), g_canvas.height(),
+                    sleepRes.refreshMode, sleepRes.dirtyRect);
+    }
     g_library.closeActiveBook();
     g_fontStream.close();
     g_storage.unmountSd();
@@ -474,6 +484,8 @@ static void enterSafeDeepSleep(ui::SleepReason reason = ui::SleepReason::kManual
 
 static void flushResult(const ui::RenderResult& res) {
     if (res.refreshMode != hal::RefreshMode::kNone) {
+        platform::setCpuLowPower(false);
+        g_epd.setInverted(g_cfg.invertDisplay);
         if (res.activePage == ui::PageId::kClock ||
             (res.activePage == ui::PageId::kModeSelect && res.dirtyRect.y == 0))
             g_shownBatPct = g_lastBatPct;
@@ -503,6 +515,7 @@ static void commitPageTurns() {
 }
 
 static void handleKey(input::InputEvent event) {
+    platform::setCpuLowPower(false);
     if (g_app.canQueueTurns() &&
         (event == input::InputEvent::kMidShort || event == input::InputEvent::kRightShort)) {
         g_refresh.enqueuePageDelta(event == input::InputEvent::kMidShort ? -1 : 1, platform::millisNow());
@@ -510,6 +523,9 @@ static void handleKey(input::InputEvent event) {
     }
     commitPageTurns();
     auto res = g_app.handleEvent(event);
+    if (g_app.consumeStorageClearRequested()) {
+        enterSafeDeepSleep(ui::SleepReason::kStorageClear);
+    }
     if (g_app.consumeFontChanged()) {
         loadActiveFont();
         pushTelemetryToApp();
@@ -566,6 +582,7 @@ void setup() {
     if (g_storage.mountLittleFs()) {
         const bool loaded = services::ConfigStore::load(g_cfgStore, g_cfg);
         (void)services::WeatherStore::load(g_weatherStore, g_weather);
+        (void)services::SleepNoteStore::load(g_sleepNoteStore, g_sleepNote);
         Serial.printf("[FS] LittleFS mounted, cfg=%s (rpin=%u)\n",
                       loaded ? "loaded" : "default",
                       static_cast<unsigned>(g_cfg.rightKeyPin));
@@ -601,11 +618,14 @@ void setup() {
                   g_clockText.time, g_clockText.date, g_tempStr, g_humiStr);
 
     g_epd.init();
+    g_epd.setInverted(g_cfg.invertDisplay);
     g_app.bindConfig(&g_cfg);
     g_app.bindLibrary(&g_library);
     g_app.bindChapters(&g_chapters);
     g_app.bindBookmarks(&g_bookmarks);
+    g_app.bindSleepAssets(&g_sleepNote, &g_sleepWallStore);
     g_web.bindWeather(&g_weather, &g_weatherStore);
+    g_web.bindSleepAssets(&g_sleepNote, &g_sleepNoteStore, &g_sleepWallStore);
     g_web.bindDiagnostics(&g_refresh, &g_readingStats, g_tempStr, g_humiStr);
     g_web.bindScreenAndTime(&g_canvas, g_clockText.time, g_clockText.date, g_lunarStr, &g_bookmarks);
 
@@ -645,6 +665,9 @@ void loop() {
             case drivers::WebTransferService::DeviceAction::kSleep:
                 enterSafeDeepSleep(ui::SleepReason::kManual);
                 break;
+            case drivers::WebTransferService::DeviceAction::kStorageClear:
+                enterSafeDeepSleep(ui::SleepReason::kStorageClear);
+                break;
             case drivers::WebTransferService::DeviceAction::kReboot:
                 g_web.stop();
                 g_app.saveProgress();
@@ -659,6 +682,14 @@ void loop() {
         }
     }
     const uint32_t now = platform::millisNow();
+    const auto page = g_app.router().current().page;
+    const bool bgWorkPending = !g_web.isRunning() &&
+                               ((!g_chapters.isComplete() && g_library.activeStream() != nullptr) ||
+                                !g_reader.isIndexComplete() ||
+                                g_refresh.hasPendingPageDelta());
+    const auto powerPlan = ui::computeIdlePowerPlan(
+        page, static_cast<uint32_t>(now - g_lastActivityMs),
+        g_cfg.lowPowerIdle, g_web.isRunning(), bgWorkPending, false);
     g_app.tickProgress(now);
     syncLocalConfigChanges();
     if (g_web.isRunning() && g_web.idle(now)) {
@@ -668,7 +699,8 @@ void loop() {
     bool batteryChanged = false;
     if constexpr (board::kHasBatteryAdc) {
         float volts = 0;
-        if (now - g_lastBatteryMs >= 3000u && g_sensors.tryReadBattery(volts, g_cfg.batteryCalMv)) {
+        if (now - g_lastBatteryMs >= powerPlan.batteryIntervalMs &&
+            g_sensors.tryReadBattery(volts, g_cfg.batteryCalMv)) {
             g_lastBatteryMs = now;
             float average;
             if (g_batteryFilter.add(volts, average)) {
@@ -683,7 +715,6 @@ void loop() {
         }
     }
 
-    const auto page = g_app.router().current().page;
     if (page == ui::PageId::kReader) {
         g_readingStats.onEnterReader(now);
         g_readingStats.tick(now);
@@ -695,8 +726,8 @@ void loop() {
     }
 
     const bool visible = showsTelemetry(page);
-    const bool sampleDue = visible && now - g_lastTelemetryMs >= kSensorIntervalMs;
-    if (sampleDue || now - g_lastClockTickMs >= 1000u || batteryChanged) {
+    const bool sampleDue = visible && now - g_lastTelemetryMs >= powerPlan.sensorIntervalMs;
+    if (sampleDue || now - g_lastClockTickMs >= powerPlan.clockTickMs || batteryChanged) {
         g_lastClockTickMs = now;
         const bool sensorsChanged = sampleDue && refreshTelemetry();
         const bool clockChanged = updateClockStrings();
@@ -711,7 +742,10 @@ void loop() {
 
     const auto keys = g_inputDriver.poll(now);
     const bool anyKeyDown = keys.anyKeyDown;
-    if (anyKeyDown) g_lastActivityMs = now;
+    if (anyKeyDown) {
+        g_lastActivityMs = now;
+        platform::setCpuLowPower(false);
+    }
 
     if (keys.newlyLockedRightPin != 0u) {
         g_cfg.rightKeyPin = keys.newlyLockedRightPin;
@@ -778,7 +812,12 @@ void loop() {
         if (timeout && now - g_lastActivityMs >= timeout) enterSafeDeepSleep(ui::SleepReason::kAutoTimeout);
     }
 
-    platform::delayMs(10);
+    const auto loopPlan = ui::computeIdlePowerPlan(
+        g_app.router().current().page,
+        static_cast<uint32_t>(platform::millisNow() - g_lastActivityMs),
+        g_cfg.lowPowerIdle, g_web.isRunning(), bgWorkPending, anyKeyDown);
+    platform::setCpuLowPower(loopPlan.cpuLowPower);
+    platform::delayMs(loopPlan.pollDelayMs);
 }
 
 #elif defined(NATIVE_SIM)
@@ -838,7 +877,7 @@ static bool writePbm(const char* path, const gfx::Canvas& canvas) {
     return true;
 }
 
-static void emitJsonFrame(const ui::RenderResult& res, const gfx::Canvas& canvas) {
+static void emitJsonFrame(const ui::RenderResult& res, const gfx::Canvas& canvas, bool invert = false) {
     static const char kHex[] = "0123456789abcdef";
     std::printf(
         "{\"page\":%u,\"focus\":%u,\"refresh\":\"%s\",\"dirty\":[%d,%d,%d,%d],\"w\":%u,\"h\":%u,\"fb\":\"",
@@ -848,9 +887,11 @@ static void emitJsonFrame(const ui::RenderResult& res, const gfx::Canvas& canvas
         res.dirtyRect.x, res.dirtyRect.y, res.dirtyRect.w, res.dirtyRect.h,
         static_cast<unsigned>(canvas.width()), static_cast<unsigned>(canvas.height()));
     const uint8_t* raw = canvas.data();
+    const uint8_t xorMask = invert ? 0xFFu : 0x00u;
     for (size_t i = 0; i < canvas.size(); ++i) {
-        std::putchar(kHex[raw[i] >> 4]);
-        std::putchar(kHex[raw[i] & 0x0Fu]);
+        const uint8_t b = static_cast<uint8_t>(raw[i] ^ xorMask);
+        std::putchar(kHex[b >> 4]);
+        std::putchar(kHex[b & 0x0Fu]);
     }
     std::printf("\"}\n");
     std::fflush(stdout);
@@ -887,7 +928,7 @@ static int runInteractive(ui::AppController& app, reader::ReaderEngine& engine,
     fixture.update(config);
     app.setTelemetry(fixture.buildTelemetry());
     ui::RenderResult last = app.init(ui::PageId::kModeSelect);
-    emitJsonFrame(last, canvas);
+    emitJsonFrame(last, canvas, config.invertDisplay);
 
     char line[64];
     while (std::fgets(line, sizeof(line), stdin)) {
@@ -897,31 +938,31 @@ static int runInteractive(ui::AppController& app, reader::ReaderEngine& engine,
         if (std::strcmp(line, "QUIT") == 0) {
             break;
         } else if (std::strcmp(line, "STATE") == 0) {
-            emitJsonFrame(last, canvas);
+            emitJsonFrame(last, canvas, config.invertDisplay);
         } else if (std::strcmp(line, "RESET") == 0) {
             last = app.init(ui::PageId::kModeSelect);
-            emitJsonFrame(last, canvas);
+            emitJsonFrame(last, canvas, config.invertDisplay);
         } else if (std::strcmp(line, "FULL_CLEAN") == 0) {
             last = app.forceFullRedraw();
-            emitJsonFrame(last, canvas);
+            emitJsonFrame(last, canvas, config.invertDisplay);
         } else if (std::strcmp(line, "MID_SHORT") == 0) {
             last = app.handleEvent(input::InputEvent::kMidShort);
-            emitJsonFrame(last, canvas);
+            emitJsonFrame(last, canvas, config.invertDisplay);
         } else if (std::strcmp(line, "MID_LONG") == 0) {
             last = app.handleEvent(input::InputEvent::kMidLong);
-            emitJsonFrame(last, canvas);
+            emitJsonFrame(last, canvas, config.invertDisplay);
         } else if (std::strcmp(line, "MID_HOLD2S") == 0) {
             last = app.handleEvent(input::InputEvent::kMidHold2s);
-            emitJsonFrame(last, canvas);
+            emitJsonFrame(last, canvas, config.invertDisplay);
         } else if (std::strcmp(line, "RIGHT_SHORT") == 0) {
             last = app.handleEvent(input::InputEvent::kRightShort);
-            emitJsonFrame(last, canvas);
+            emitJsonFrame(last, canvas, config.invertDisplay);
         } else if (std::strcmp(line, "RIGHT_LONG") == 0) {
             last = app.handleEvent(input::InputEvent::kRightLong);
-            emitJsonFrame(last, canvas);
+            emitJsonFrame(last, canvas, config.invertDisplay);
         } else if (std::strcmp(line, "RIGHT_HOLD2S") == 0) {
             last = app.handleEvent(input::InputEvent::kRightHold2s);
-            emitJsonFrame(last, canvas);
+            emitJsonFrame(last, canvas, config.invertDisplay);
         }
         if (!engine.isIndexComplete()) {
             engine.backgroundIndexStep(8);

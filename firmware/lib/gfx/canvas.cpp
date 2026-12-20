@@ -290,6 +290,44 @@ void Canvas::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, bool black) {
     markDirty(x0, y0, static_cast<int16_t>(x1 - x0), static_cast<int16_t>(y1 - y0));
 }
 
+void Canvas::fillRectPattern(int16_t x, int16_t y, int16_t w, int16_t h, FillPattern pattern) {
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    if (pattern == FillPattern::kWhite || pattern == FillPattern::kBlack) {
+        fillRect(x, y, w, h, pattern == FillPattern::kBlack);
+        return;
+    }
+    const int16_t cw = static_cast<int16_t>(width());
+    const int16_t ch = static_cast<int16_t>(height());
+    const int16_t x0 = std::max<int16_t>(0, x);
+    const int16_t y0 = std::max<int16_t>(0, y);
+    const int16_t x1 = std::min<int16_t>(cw, static_cast<int16_t>(x + w));
+    const int16_t y1 = std::min<int16_t>(ch, static_cast<int16_t>(y + h));
+    if (x0 >= x1 || y0 >= y1) {
+        return;
+    }
+    // 4x4 Bayer threshold matrix (0..15): crisp, flicker-free e-ink halftone.
+    static constexpr uint8_t kBayer4[4][4] = {
+        { 0,  8,  2, 10},
+        {12,  4, 14,  6},
+        { 3, 11,  1,  9},
+        {15,  7, 13,  5},
+    };
+    const uint8_t thresh = (pattern == FillPattern::kLightGray) ? 4u
+                         : (pattern == FillPattern::kMediumGray) ? 8u : 12u;
+    const size_t rb = rowBytes();
+    uint8_t* row = buffer_ + static_cast<size_t>(y0) * rb;
+    for (int16_t cy = y0; cy < y1; ++cy, row += rb) {
+        const uint8_t* bayerRow = kBayer4[cy & 3];
+        for (int16_t cx = x0; cx < x1; ++cx) {
+            const bool black = bayerRow[cx & 3] < thresh;
+            applyMask(row[cx >> 3], static_cast<uint8_t>(0x80u >> (cx & 7)), black);
+        }
+    }
+    markDirty(x0, y0, static_cast<int16_t>(x1 - x0), static_cast<int16_t>(y1 - y0));
+}
+
 void Canvas::invertRect(int16_t x, int16_t y, int16_t w, int16_t h) {
     if (w <= 0 || h <= 0) {
         return;
@@ -309,6 +347,16 @@ void Canvas::invertRect(int16_t x, int16_t y, int16_t w, int16_t h) {
         invertSpan(row, x0, x1);
     }
     markDirty(x0, y0, static_cast<int16_t>(x1 - x0), static_cast<int16_t>(y1 - y0));
+}
+
+void Canvas::blitRaw1Bpp(const uint8_t* data, size_t len) {
+    if (!data || len == 0) return;
+    const size_t n = (len < kBufferSize) ? len : kBufferSize;
+    std::memcpy(buffer_, data, n);
+    if (n < kBufferSize) {
+        std::memset(buffer_ + n, 0xFF, kBufferSize - n);
+    }
+    dirty_ = {0, 0, static_cast<int16_t>(width()), static_cast<int16_t>(height())};
 }
 
 void Canvas::drawBitmap1Bpp(int16_t x, int16_t y, const uint8_t* bitmap,

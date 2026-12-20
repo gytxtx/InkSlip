@@ -5,7 +5,13 @@ import type { LocaleCode } from './i18n_generated';
 export type Lang = LocaleCode;
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type TabId = 'overview' | 'library' | 'files' | 'settings';
-export type DeviceActionName = 'full_refresh' | 'exit_transfer' | 'sleep' | 'reboot';
+export type DeviceActionName = 'full_refresh' | 'exit_transfer' | 'sleep' | 'storage_clear' | 'reboot';
+
+export interface SleepNoteData {
+  title: string;
+  body: string;
+  qr: string;
+}
 
 export interface ActiveBookSummary {
   name: string;
@@ -70,6 +76,8 @@ export interface DeviceStatus {
   timeText?: string;
   dateText?: string;
   lunarText?: string;
+  hasSleepNote?: boolean;
+  hasSleepWallpaper?: boolean;
   activeBook?: ActiveBookSummary | null;
   weatherData?: WeatherData;
 }
@@ -154,6 +162,7 @@ export interface ScreenSnapshot {
   width: number;
   height: number;
   portrait: boolean;
+  inverted?: boolean;
   bytes: Uint8Array;
 }
 

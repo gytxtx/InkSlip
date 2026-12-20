@@ -13,6 +13,7 @@ import type {
 import { fetchOpenMeteoWeather } from '../utils/openMeteo';
 import { maybeConvertTxtToUtf8 } from '../utils/textEncode';
 import { EinkScreenCanvas } from './EinkScreenCanvas';
+import { EinkSlipCard } from './EinkSlipCard';
 import { InkCheckbox } from './UiPrimitives';
 import {
   IconBookmark,
@@ -193,6 +194,13 @@ export function OverviewTab({
         title: t.cfmSleepTitle,
         message: t.cfmSleepMsg,
         confirmLabel: t.actSleep,
+      });
+      if (!ok) return;
+    } else if (action === 'storage_clear') {
+      const ok = await onConfirm({
+        title: t.cfmStorageClearTitle,
+        message: t.cfmStorageClearMsg,
+        confirmLabel: t.actStorageClear,
       });
       if (!ok) return;
     } else if (action === 'reboot') {
@@ -377,6 +385,15 @@ export function OverviewTab({
               >
                 <IconPower size={13} />
                 <span>{t.actSleep}</span>
+              </button>
+              <button
+                type="button"
+                class="btn-sm btn-outline"
+                disabled={actionBusy !== null}
+                onClick={() => void runAction('storage_clear')}
+              >
+                <IconMonitor size={13} />
+                <span>{t.actStorageClear}</span>
               </button>
               <button
                 type="button"
@@ -681,6 +698,14 @@ export function OverviewTab({
                   : t.uploadBtn}
             </button>
           </section>
+
+          <EinkSlipCard
+            t={t}
+            hasSleepNote={status?.hasSleepNote}
+            hasSleepWallpaper={status?.hasSleepWallpaper}
+            onNotify={onNotify}
+            onChanged={onRefresh}
+          />
         </div>
       </div>
 

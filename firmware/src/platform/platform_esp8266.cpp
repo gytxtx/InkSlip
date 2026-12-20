@@ -7,6 +7,7 @@
 #include <Updater.h>
 #include <Wire.h>
 #include <coredecls.h>
+#include <user_interface.h>
 #include <cstdio>
 #include <cstring>
 #include "board_config.h"
@@ -157,6 +158,13 @@ void enterDeepSleep(int8_t /*wakePin*/, bool /*wakeActiveLow*/) {
     for (;;) {
         delay(100);
     }
+}
+
+void setCpuLowPower(bool lowPower) {
+    static bool s_lowPower = false;
+    if (s_lowPower == lowPower) return;
+    s_lowPower = lowPower;
+    system_update_cpu_freq(lowPower ? 80 : 160);
 }
 
 void spiBegin(int8_t /*sck*/, int8_t /*miso*/, int8_t /*mosi*/, int8_t /*ss*/) {

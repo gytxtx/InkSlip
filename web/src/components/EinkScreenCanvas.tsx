@@ -19,7 +19,7 @@ export function EinkScreenCanvas({ snapshot, emptyText, onCanvasReady }: EinkScr
   useEffect(() => {
     const cvs = canvasRef.current;
     if (!cvs || !snapshot) return;
-    const { width, height, bytes } = snapshot;
+    const { width, height, bytes, inverted } = snapshot;
     if (cvs.width !== width) cvs.width = width;
     if (cvs.height !== height) cvs.height = height;
     const ctx = cvs.getContext('2d');
@@ -37,8 +37,9 @@ export function EinkScreenCanvas({ snapshot, emptyText, onCanvasReady }: EinkScr
       let p = y * width * 4;
       for (let x = 0; x < width; x++, p += 4) {
         const byteIdx = rowStart + (x >> 3);
-        const isPaper =
+        const rawPaper =
           (!fullRow && byteIdx >= bytesLen) || (bytes[byteIdx] & bitMasks[x & 7]) !== 0;
+        const isPaper = inverted ? !rawPaper : rawPaper;
         // Authentic e-ink paper off-white (#F2F1EC) vs deep ink (#121212)
         if (isPaper) {
           data[p] = 242;

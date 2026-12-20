@@ -4,6 +4,7 @@
 #include "canvas.h"
 #include "font_renderer.h"
 #include "qr_code.h"
+#include "sleep_note.h"
 
 namespace ui {
 
@@ -109,6 +110,12 @@ void drawBigClockTime(gfx::Canvas& canvas, int16_t boxX, int16_t boxY,
 // Redesigned divider-based desktop-bookmark sleep / low-battery screen.
 void drawSleepCard(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                    const SleepScreenContent& content);
+
+// Offline bistable InkSlip memo card (title + UTF-8 wrapped body + optional QR code).
+void drawSleepNoteScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
+                         const services::SleepNote& note, const char* dateText,
+                         uint8_t batteryPct, const char* defaultTitle,
+                         const char* emptyHint, bool invertQr = false);
 
 // Legacy signature wrapper for callers/tests.
 void drawSleepScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,

@@ -45,25 +45,6 @@ inline uint8_t reverseBits8(uint8_t v) {
     return static_cast<uint8_t>((kRev4[v & 0x0Fu] << 4) | kRev4[v >> 4]);
 }
 
-void writePortrait180(const uint8_t* fb) {
-    constexpr int16_t kStripRows = 32;
-    constexpr int16_t kRowBytes = 16;  // 128 / 8
-    constexpr int16_t kPhysH = static_cast<int16_t>(board::kPanelPhysicalHeight);
-    uint8_t stripBuf[kRowBytes * kStripRows];
-    for (int16_t yOff = 0; yOff < kPhysH; yOff += kStripRows) {
-        const int16_t curH = ((yOff + kStripRows) <= kPhysH) ? kStripRows : static_cast<int16_t>(kPhysH - yOff);
-        for (int16_t r = 0; r < curH; ++r) {
-            const int16_t ly = static_cast<int16_t>(kPhysH - 1 - (yOff + r));
-            const uint8_t* srcRow = fb + static_cast<size_t>(ly) * kRowBytes;
-            uint8_t* dstRow = stripBuf + static_cast<size_t>(r) * kRowBytes;
-            for (int16_t bx = 0; bx < kRowBytes; ++bx) {
-                dstRow[bx] = reverseBits8(srcRow[kRowBytes - 1 - bx]);
-            }
-        }
-        g_epd.writeImage(stripBuf, 0, yOff, board::kPanelPhysicalWidth, curH, false, false, false);
-    }
-}
-
 }  // namespace
 
 EpdDriver::EpdDriver(BusManager& bus) : bus_(bus) {}
@@ -76,6 +57,30 @@ void EpdDriver::init() {
     bus_.release();
 }
 
+void EpdDriver::writePortrait180Strip(const uint8_t* fb,
+                                      int16_t physX, int16_t physY, int16_t physW, int16_t physH) {
+    constexpr int16_t kStripRows = 32;
+    constexpr int16_t kFullRowBytes = 16;  // 128 / 8
+    constexpr int16_t kPhysH = static_cast<int16_t>(board::kPanelPhysicalHeight);
+    const int16_t stripRowBytes = static_cast<int16_t>((physW + 7) >> 3);
+    const int16_t physXByte = static_cast<int16_t>(physX >> 3);
+    const uint8_t xorMask = inverted_ ? 0xFFu : 0x00u;
+    uint8_t stripBuf[kFullRowBytes * kStripRows];
+    for (int16_t yOff = 0; yOff < physH; yOff += kStripRows) {
+        const int16_t curH = ((yOff + kStripRows) <= physH) ? kStripRows : static_cast<int16_t>(physH - yOff);
+        for (int16_t r = 0; r < curH; ++r) {
+            const int16_t ly = static_cast<int16_t>(kPhysH - 1 - (physY + yOff + r));
+            const uint8_t* srcRow = fb + static_cast<size_t>(ly) * kFullRowBytes;
+            uint8_t* dstRow = stripBuf + static_cast<size_t>(r) * stripRowBytes;
+            for (int16_t bx = 0; bx < stripRowBytes; ++bx) {
+                const int16_t srcBx = static_cast<int16_t>(kFullRowBytes - 1 - (physXByte + bx));
+                dstRow[bx] = static_cast<uint8_t>(reverseBits8(srcRow[srcBx]) ^ xorMask);
+            }
+        }
+        g_epd.writeImage(stripBuf, physX, static_cast<int16_t>(physY + yOff), physW, curH, false, false, false);
+    }
+}
+
 void EpdDriver::writeRotatedStrip(const uint8_t* fb, uint16_t fbW, uint16_t fbH,
                                   int16_t physX, int16_t physY, int16_t physW, int16_t physH) {
     // Physical panel: 128 x 296; Logical landscape (rotation 3: 270 deg CW, matches stock A7):
@@ -85,6 +90,7 @@ void EpdDriver::writeRotatedStrip(const uint8_t* fb, uint16_t fbW, uint16_t fbH,
     constexpr int16_t kStripRows = 32;
     uint8_t stripBuf[16 * kStripRows];
     const int16_t stripRowBytes = static_cast<int16_t>((physW + 7) >> 3);
+    const uint8_t xorMask = inverted_ ? 0xFFu : 0x00u;
 
     for (int16_t yOff = 0; yOff < physH; yOff += kStripRows) {
         const int16_t curH = ((yOff + kStripRows) <= physH) ? kStripRows : static_cast<int16_t>(physH - yOff);
@@ -103,7 +109,7 @@ void EpdDriver::writeRotatedStrip(const uint8_t* fb, uint16_t fbW, uint16_t fbH,
                         }
                     }
                 }
-                stripBuf[r * stripRowBytes + bx] = outByte;
+                stripBuf[r * stripRowBytes + bx] = static_cast<uint8_t>(outByte ^ xorMask);
             }
         }
         g_epd.writeImage(stripBuf, physX, static_cast<int16_t>(physY + yOff), physW, curH, false, false, false);
@@ -122,49 +128,44 @@ void EpdDriver::flush(const uint8_t* framebuffer, uint16_t width, uint16_t heigh
         initialized_ = true;
     }
 
-    // Portrait (128x296) rotated 180 deg to match upright physical orientation (USB bottom).
-    if (width == board::kPanelPhysicalWidth && height == board::kPanelPhysicalHeight) {
-        writePortrait180(framebuffer);
-        g_epd.refresh(mode == hal::RefreshMode::kPartialFull);
-        writePortrait180(framebuffer);
-        g_epd.powerOff();
-        bus_.release();
-        return;
-    }
+    const bool portrait = (width == board::kPanelPhysicalWidth && height == board::kPanelPhysicalHeight);
 
     if (mode == hal::RefreshMode::kPartialRect && !dirty.empty()) {
-        // Map logical dirty rect to rotation-3 physical coordinates (8-px aligned on physical X)
-        int16_t physX0 = static_cast<int16_t>(dirty.y & ~7);
-        int16_t physX1 = static_cast<int16_t>((dirty.bottom() + 7) & ~7);
-        if (physX0 < 0) physX0 = 0;
-        if (physX1 > static_cast<int16_t>(board::kPanelPhysicalWidth)) {
-            physX1 = static_cast<int16_t>(board::kPanelPhysicalWidth);
-        }
-        int16_t physY0 = static_cast<int16_t>(width - dirty.right());
-        int16_t physY1 = static_cast<int16_t>(width - dirty.x);
-        if (physY0 < 0) physY0 = 0;
-        if (physY1 > static_cast<int16_t>(board::kPanelPhysicalHeight)) {
-            physY1 = static_cast<int16_t>(board::kPanelPhysicalHeight);
-        }
-        const int16_t pw = static_cast<int16_t>(physX1 - physX0);
-        const int16_t ph = static_cast<int16_t>(physY1 - physY0);
-        if (pw > 0 && ph > 0) {
-            writeRotatedStrip(framebuffer, width, height, physX0, physY0, pw, ph);
-            g_epd.refresh(physX0, physY0, pw, ph);
+        const hal::Rect phys = hal::mapLogicalDirtyToPhysical(
+            width, height, dirty, board::kPanelPhysicalWidth, board::kPanelPhysicalHeight);
+        if (!phys.empty()) {
+            if (portrait) {
+                writePortrait180Strip(framebuffer, phys.x, phys.y, phys.w, phys.h);
+            } else {
+                writeRotatedStrip(framebuffer, width, height, phys.x, phys.y, phys.w, phys.h);
+            }
+            g_epd.refresh(phys.x, phys.y, phys.w, phys.h);
             // IL3820 ping-pong RAM sync: write the same strip again after refresh()
-            writeRotatedStrip(framebuffer, width, height, physX0, physY0, pw, ph);
+            if (portrait) {
+                writePortrait180Strip(framebuffer, phys.x, phys.y, phys.w, phys.h);
+            } else {
+                writeRotatedStrip(framebuffer, width, height, phys.x, phys.y, phys.w, phys.h);
+            }
             g_epd.powerOff();
             bus_.release();
             return;
         }
     }
 
-    writeRotatedStrip(framebuffer, width, height, 0, 0,
-                      board::kPanelPhysicalWidth, board::kPanelPhysicalHeight);
-    g_epd.refresh(mode == hal::RefreshMode::kPartialFull);
-    // Sync second controller RAM buffer for clean subsequent partial refreshes
-    writeRotatedStrip(framebuffer, width, height, 0, 0,
-                      board::kPanelPhysicalWidth, board::kPanelPhysicalHeight);
+    if (portrait) {
+        writePortrait180Strip(framebuffer, 0, 0,
+                              board::kPanelPhysicalWidth, board::kPanelPhysicalHeight);
+        g_epd.refresh(mode != hal::RefreshMode::kFullClean);
+        writePortrait180Strip(framebuffer, 0, 0,
+                              board::kPanelPhysicalWidth, board::kPanelPhysicalHeight);
+    } else {
+        writeRotatedStrip(framebuffer, width, height, 0, 0,
+                          board::kPanelPhysicalWidth, board::kPanelPhysicalHeight);
+        g_epd.refresh(mode != hal::RefreshMode::kFullClean);
+        // Sync second controller RAM buffer for clean subsequent partial refreshes
+        writeRotatedStrip(framebuffer, width, height, 0, 0,
+                          board::kPanelPhysicalWidth, board::kPanelPhysicalHeight);
+    }
     g_epd.powerOff();
     bus_.release();
 }
@@ -200,6 +201,9 @@ void EpdDriver::init() {
 
 void EpdDriver::writeRotatedStrip(const uint8_t* /*fb*/, uint16_t /*fbW*/, uint16_t /*fbH*/,
                                   int16_t /*physX*/, int16_t /*physY*/, int16_t /*physW*/, int16_t /*physH*/) {}
+
+void EpdDriver::writePortrait180Strip(const uint8_t* /*fb*/,
+                                      int16_t /*physX*/, int16_t /*physY*/, int16_t /*physW*/, int16_t /*physH*/) {}
 
 void EpdDriver::flush(const uint8_t* /*framebuffer*/, uint16_t /*width*/, uint16_t /*height*/,
                       hal::RefreshMode /*mode*/, const hal::Rect& /*dirty*/) {}

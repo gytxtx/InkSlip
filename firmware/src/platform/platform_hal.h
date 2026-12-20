@@ -60,6 +60,7 @@ uint32_t randomU32();
 
 [[noreturn]] void restart();
 [[noreturn]] void enterDeepSleep(int8_t wakePin, bool wakeActiveLow);
+void setCpuLowPower(bool lowPower);
 
 // --- Bus primitives (SPI / I2C / ADC) ---
 void spiBegin(int8_t sck, int8_t miso, int8_t mosi, int8_t ss);
