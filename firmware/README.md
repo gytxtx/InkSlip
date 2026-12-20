@@ -17,7 +17,7 @@
 | [src/main.cpp](src/main.cpp) | 嵌入式主入口（零芯片条件编译）与 PC `native_sim` 入口 |
 | `src/drivers/` | 零芯片 `#ifdef` 的硬件驱动：`bus_manager`（总线仲裁）、`epd_driver`（墨水屏）、`input_driver`（按键采样与开机快捷）、`fs_storage`（LittleFS / SD）、`sd_library`（书库扫描）、`sensor_driver`（RTC / SHT30 / ADC）、`web_service` 与 `web_ui_html.h`（按需 Wi-Fi Web SPA） |
 | `lib/hal_if/` | 零平台依赖纯虚接口（`IDisplay`、`IBookLibrary`、`IReadStream`、`IIndexStore`）、统一 Flash 只读表封装（[progmem.h](lib/hal_if/progmem.h)）、芯片/外设/OTA 校验类型（[platform_types.h](lib/hal_if/platform_types.h)）与版本常量（[app_info.h](lib/hal_if/app_info.h)） |
-| `lib/gfx/` | 4,736 B 单色 `Canvas`（含 8 px 对齐脏矩形）、UTF-8 解码器、多级回退渲染器（`FontRenderer`）、`.rfnt` 流式点阵字库（36 槽 LRU 缓存）、QR 码生成器（`qr_code`）、构建期自动生成的内置 12 px UI 中英文字库与 16 px 完整中英文字库（`PROGMEM`，约 9,048 字形）及 ASCII 字库 |
+| `lib/gfx/` | 4,736 B 单色 `Canvas`（含 8 px 对齐脏矩形）、UTF-8 解码器、多级回退渲染器（`FontRenderer`）、`.rfnt` 流式点阵字库（36 槽 LRU 缓存）、QR 码生成器（`qr_code`）、构建期生成的 Fusion Pixel 12 px 字库（`PROGMEM`，26,753 个字形），由界面和正文共用 |
 | `lib/input/` | 非阻塞三段式按键状态机（`InputStateMachine`）与右键无感自动识别器（`RightKeyAutoDetector`） |
 | `lib/reader/` | 流式 UTF-8 分页排版（变宽测量、标点避头尾、英文整词换行）、`.ridx` 二进制索引（含存储写满回退）、章节扫描、双副本书签与单书进度（`BookmarkStore v2`）及统一会话（`ReadingSession`） |
 | `lib/refresh/` | 局刷/全刷策略调度、连按翻页合并与全刷/局刷统计（`RefreshScheduler`） |
@@ -56,7 +56,7 @@
   - 自动休眠按页面分策略执行：阅读按配置时长，书库封顶 5 分钟，设置/菜单封顶 3 分钟，时钟/天气不因空闲休眠，传书模式由认证 HTTP 活动驱动 10 分钟空闲自动退出。
   - 时钟页面采用自绘 24x46 px 大号 7 段数字、离线农历/传统节日（2020-2099）及分区室内/室外信息；天气页展示同步缓存的室外实况、3 日预报及当日室内温湿度极值。
 - **17 项机内设置 + 8 项阅读排版**：
-  - 支持中英双语、横竖屏、字号（14-24 px）、4 套排版预设、全刷间隔、状态栏显隐、标点避头尾、英文整词换行、自动翻页、自动休眠、右键 2 秒动作、开机默认页、RTC 芯片、时区、右键检测、手动全刷、设备信息（显示 `InkSlip v0.1.0-alpha.1`、电量、SD 状态、堆内存与全/局刷统计）及二次确认恢复默认。
+  - 支持中英双语、横竖屏、字号（12-24 px）、4 套排版预设、全刷间隔、状态栏显隐、标点避头尾、英文整词换行、自动翻页、自动休眠、右键 2 秒动作、开机默认页、RTC 芯片、时区、右键检测、手动全刷、设备信息（显示 `InkSlip v0.1.0-alpha.1`、电量、SD 状态、堆内存与全/局刷统计）及二次确认恢复默认。
 - **按需 Wi-Fi Web 管理（PROGMEM 零外置依赖 SPA）**：
   - 仅在进入「传书」模式时唤醒 Wi-Fi（非阻塞连接已保存 STA 8 秒并自动 SNTP 校时，失败回退带随机密码的 WPA2 热点 `InkSlip`，屏幕提供二维码扫码入网与访问网页），路由仅注册一次避免堆泄漏，退出立即彻底关闭射频。
   - 每次开启传书生成独立 6 位数字 PIN 码，经 `POST /api/auth` 换取会话令牌 `X-Reader-Token`，配合 `X-Reader` 请求头与 `Cache-Control: no-store` 防护；文件上传先写 `.part` 临时文件并校验完整大小再原子改名，同名文件返回 `409` 绝不覆盖原书。
@@ -103,11 +103,13 @@ pio run -e native_sim
 python ../tools/check_sim.py .pio/build/native_sim/program
 ```
 
-当前编译资源占用（含内置 16 px 完整字库与 12 px UI 字库）：
+以下编译结果包含内置 Fusion Pixel 12 px 字库。
 
-- **ESP8266（`4M2M`，已完成硬件验证）**：Flash `874,699 / 1,044,464 B`（83.7%），静态 RAM `60,212 / 81,920 B`（73.5%）。
-- **ESP32（`esp32_generic`，仅编译验证）**：Flash `1,373,601 / 1,507,328 B`（91.1%），静态 RAM `65,440 / 327,680 B`（20.0%）。
-- **ESP32-C3（`esp32c3_generic`，仅编译验证）**：Flash `1,364,556 / 1,507,328 B`（90.5%），静态 RAM `59,380 / 327,680 B`（18.1%）。
-- **ESP32-S3（`esp32s3_generic`，仅编译验证）**：Flash `1,333,829 / 1,507,328 B`（88.5%），静态 RAM `65,304 / 327,680 B`（19.9%）。
+- **ESP8266（`4M2M`，已完成硬件验证）**：Flash `985,903 / 1,044,464 B`（94.4%），静态 RAM `59,408 / 81,920 B`（72.5%）。
+- **ESP32（`esp32_generic`，仅编译验证）**：Flash `1,484,653 / 1,507,328 B`（98.5%），静态 RAM `65,432 / 327,680 B`（20.0%）。
+- **ESP32-C3（`esp32c3_generic`，仅编译验证）**：Flash `1,475,634 / 1,507,328 B`（97.9%），静态 RAM `59,372 / 327,680 B`（18.1%）。
+- **ESP32-S3（`esp32s3_generic`，仅编译验证）**：Flash `1,444,849 / 1,507,328 B`（95.9%），静态 RAM `65,296 / 327,680 B`（19.9%）。
 
-UI 默认使用随仓库提供的 [Fusion Pixel 12 px 简体中文等宽版](../tools/fonts/fusion-pixel/)，正文沿用本机 16 px 字体（Windows 优先使用宋体 `simsun.ttc`）。可分别用 `INKSLIP_UI_FONT` 和 `INKSLIP_BODY_FONT` 指定字体，或用 `INKSLIP_FONT` 同时指定两者。设置 `INKSLIP_FULL_FONT=0` 可编出仅含 UI 字库的精简固件。新板型与墨水屏移植细节见 [PORTING.md](PORTING.md)。
+固件只内嵌 [Fusion Pixel 12 px 简体中文等宽版](../tools/fonts/fusion-pixel/)。书名、章节名和城市名固定使用这套字库。正文默认使用原生 12 px，升级时保留已保存的字号和字库选择。可在内置闪存或 SD 卡的 `/fonts/` 中添加 [外部 .rfnt 字库](../README.md#3-制作-rfnt-自定义点阵字库)，仅用于正文。外部字库缺字时尝试使用 Fusion Pixel。设置 `INKSLIP_FULL_FONT=0` 可将字库精简到界面文案和可打印 ASCII，这会限制书名、城市名和正文的显示。
+
+新板型与墨水屏移植细节见 [PORTING.md](PORTING.md)。

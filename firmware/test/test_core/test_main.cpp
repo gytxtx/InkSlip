@@ -8,9 +8,7 @@
 #include <unity.h>
 
 #include "app_controller.h"
-#include "builtin_ascii_font.h"
-#include "builtin_full_cjk_font.h"
-#include "builtin_ui_cjk_font.h"
+#include "builtin_fusion_font.h"
 #include "canvas.h"
 #include "config_store.h"
 #include "font_format.h"
@@ -98,16 +96,16 @@ void test_font_renderer_and_rfnt_binary_lookup() {
     gfx::MemoryRfntFont memFont;
     TEST_ASSERT_TRUE(memFont.open(rfntBuf, sizeof(rfntBuf)));
 
-    gfx::BuiltinAsciiFont ascii(16, 18);
-    gfx::FontRenderer renderer(&memFont, &ascii);
+    gfx::BuiltinFusionFont ui;
+    gfx::FontRenderer renderer(&memFont, &ui);
 
     gfx::Canvas canvas;
     canvas.clear(true);
-    // Draws '中' from primary .rfnt, 'A' from fallback ASCII, and '文' as missing-box '□'
-    const uint16_t adv = renderer.drawText(canvas, 0, 0, "\xE4\xB8\xAD" "A" "\xE6\x96\x87");
-    TEST_ASSERT_EQUAL_UINT16(16 + 7 + 16, adv);
+    // Draws '中' from primary .rfnt, 'A' from Fusion Pixel, and U+10FFFF as missing-box '□'
+    const uint16_t adv = renderer.drawText(canvas, 0, 0, "\xE4\xB8\xAD" "A" "\xF4\x8F\xBF\xBF");
+    TEST_ASSERT_EQUAL_UINT16(16 + 8 + 16, adv);
     TEST_ASSERT_TRUE(canvas.getPixel(0, 0));   // From '中' bitmap
-    TEST_ASSERT_TRUE(canvas.getPixel(24, 1));  // Missing-box '□' top-left border for '文'
+    TEST_ASSERT_TRUE(canvas.getPixel(25, 1));  // Missing-glyph box
 }
 
 void test_input_middle_three_tier_press() {
@@ -166,9 +164,8 @@ void test_refresh_scheduler_policy_and_coalescing() {
 
 void test_home_lucide_icons_and_focus_inversion() {
     gfx::Canvas canvas;
-    gfx::BuiltinAsciiFont ascii(12, 14);
-    gfx::BuiltinUiCjkFont cjk(12, 14);
-    gfx::FontRenderer font(&cjk, &ascii);
+    gfx::BuiltinFusionFont cjk;
+    gfx::FontRenderer font(&cjk);
     display_sched::RefreshScheduler sched;
     ui::AppController app(canvas, font, sched);
     const uint8_t* const icons[] = {
@@ -208,9 +205,8 @@ void test_home_lucide_icons_and_focus_inversion() {
 
 void test_reader_menu_lucide_icons_spacing_and_close() {
     gfx::Canvas canvas;
-    gfx::BuiltinAsciiFont ascii(12, 14);
-    gfx::BuiltinUiCjkFont cjk(12, 14);
-    gfx::FontRenderer font(&cjk, &ascii);
+    gfx::BuiltinFusionFont cjk;
+    gfx::FontRenderer font(&cjk);
     display_sched::RefreshScheduler sched;
     ui::AppController app(canvas, font, sched);
     const uint8_t* const icons[] = {
@@ -259,10 +255,10 @@ void test_reader_menu_lucide_icons_spacing_and_close() {
 void test_list_row_right_font_renders_cjk_tag_without_ext_font() {
     gfx::Canvas actual;
     gfx::Canvas expected;
-    gfx::BuiltinAsciiFont ascii(12, 14);
-    gfx::BuiltinUiCjkFont cjk(12, 14);
-    gfx::FontRenderer bodyFont(&ascii);          // No external .rfnt loaded
-    gfx::FontRenderer uiFont(&cjk, &ascii);
+    gfx::BuiltinFusionFont cjk;
+    gfx::FontRenderer bodyFont(&cjk);
+    bodyFont.setTargetPixelSize(20);
+    gfx::FontRenderer uiFont(&cjk);
     const char* dirTag = ui::tr(ui::Lang::kZhCn, ui::StrId::kFileDirTag);
 
     actual.clear(true);
@@ -274,7 +270,7 @@ void test_list_row_right_font_renders_cjk_tag_without_ext_font() {
     const int16_t ry = static_cast<int16_t>(24 + (22 - uiFont.pixelSize()) / 2);
     uiFont.drawText(expected, rx, ry, dirTag, true);
 
-    // Every pixel in the right-side "目录" tag must match uiFont (not ASCII tofu boxes).
+    // Every pixel in the right-side "目录" tag must match the UI font at its native size.
     for (int y = 24; y < 46; ++y) {
         for (int x = rx; x < rx + static_cast<int>(rw); ++x) {
             TEST_ASSERT_EQUAL(expected.getPixel(x, y), actual.getPixel(x, y));
@@ -284,8 +280,8 @@ void test_list_row_right_font_renders_cjk_tag_without_ext_font() {
 
 void test_app_controller_navigation_and_partial_dirty_rect() {
     gfx::Canvas canvas;
-    gfx::BuiltinAsciiFont ascii(12, 14);
-    gfx::FontRenderer font(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
     display_sched::RefreshScheduler sched({.fullCleanEveryPages = 2});
     ui::AppController app(canvas, font, sched);
 
@@ -495,8 +491,8 @@ void test_config_store_roundtrip_and_corruption_fallback() {
 
 void test_app_controller_settings_edit_and_reset() {
     gfx::Canvas canvas;
-    gfx::BuiltinAsciiFont ascii(12, 14);
-    gfx::FontRenderer font(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
     display_sched::RefreshScheduler sched({.fullCleanEveryPages = 10});
     services::ReaderConfig cfg{};
     TEST_ASSERT_EQUAL_STRING("", cfg.activeFontPath);
@@ -516,11 +512,11 @@ void test_app_controller_settings_edit_and_reset() {
     TEST_ASSERT_TRUE(cfg.readerPortrait());
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
 
-    // 1: Font Size (16 -> 18)
+    // 1: Font Size (12 -> 14)
     app.handleEvent(input::InputEvent::kRightShort);
     const auto rFont = app.handleEvent(input::InputEvent::kRightLong);
     TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kPartialRect), static_cast<int>(rFont.refreshMode));
-    TEST_ASSERT_EQUAL_UINT8(18, cfg.fontPixelSize);
+    TEST_ASSERT_EQUAL_UINT8(14, cfg.fontPixelSize);
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
 
     // 2: Active Font (external -> built-in "")
@@ -656,7 +652,7 @@ void test_app_controller_settings_edit_and_reset() {
     TEST_ASSERT_EQUAL_UINT16(10, cfg.fullCleanEveryPages);
     TEST_ASSERT_EQUAL_UINT16(10, cfg.autoSleepMinutes);
     TEST_ASSERT_FALSE(cfg.readerPortrait());
-    TEST_ASSERT_EQUAL_UINT8(16, cfg.fontPixelSize);
+    TEST_ASSERT_EQUAL_UINT8(12, cfg.fontPixelSize);
     TEST_ASSERT_EQUAL_UINT8(0, cfg.layoutPreset());
     TEST_ASSERT_EQUAL_UINT8(1, cfg.language());
     TEST_ASSERT_EQUAL_STRING("en", cfg.localeCode());
@@ -790,8 +786,8 @@ void test_library_open_persists_index_bookmarks_and_last_book() {
     MockMemLibrary lib(bookA, bookB);
 
     gfx::Canvas canvas;
-    gfx::BuiltinAsciiFont ascii(12, 14);
-    gfx::FontRenderer font(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
     display_sched::RefreshScheduler sched;
     reader::ReaderEngine engine(font);
     reader::ChapterScanner chapters;
@@ -855,7 +851,7 @@ void test_library_open_persists_index_bookmarks_and_last_book() {
 }
 
 void test_i18n_strings_and_embedded_ui_cjk_font() {
-    gfx::BuiltinUiCjkFont cjkFont(12, 14);
+    gfx::BuiltinFusionFont cjkFont;
     uint8_t scratch[gfx::FontRenderer::kScratchSize]{};
 
     auto assertUiGlyphsCovered = [&](const char* str) {
@@ -866,7 +862,7 @@ void test_i18n_strings_and_embedded_ui_cjk_font() {
         while (pos < len) {
             const auto dec = gfx::decodeUtf8(str + pos, len - pos);
             TEST_ASSERT_TRUE(dec.valid);
-            if (dec.codepoint >= 0x80u && gfx::BuiltinUiCjkFont::isAvailable()) {
+            if (dec.codepoint >= 0x20u) {
                 gfx::GlyphMetrics m{};
                 TEST_ASSERT_TRUE(cjkFont.loadGlyph(dec.codepoint, m, scratch, sizeof(scratch)));
             }
@@ -874,14 +870,14 @@ void test_i18n_strings_and_embedded_ui_cjk_font() {
         }
     };
 
-    if (gfx::BuiltinUiCjkFont::isAvailable()) {
-        // Native 12px ASCII must be embedded directly in BuiltinUiCjkFont so UI text never
+    {
+        // Native 12px ASCII must be embedded directly in BuiltinFusionFont so UI text never
         // falls back to 16->12 nearest-neighbor downscaling.
         for (uint32_t cp = 0x20u; cp <= 0x7Eu; ++cp) {
             uint8_t adv = 0;
             gfx::GlyphMetrics m{};
             TEST_ASSERT_TRUE(cjkFont.measureAdvance(cp, adv));
-            TEST_ASSERT_TRUE(adv > 0u && adv <= 16u);
+            TEST_ASSERT_EQUAL_UINT8(6u, adv);
             TEST_ASSERT_TRUE(cjkFont.loadGlyph(cp, m, scratch, sizeof(scratch)));
             TEST_ASSERT_EQUAL_UINT8(adv, m.advanceX);
         }
@@ -907,8 +903,7 @@ void test_i18n_strings_and_embedded_ui_cjk_font() {
         const char* zh = ui::tr(ui::Lang::kZhCn, id);
         const char* en = ui::tr(ui::Lang::kEn, id);
         assertUiGlyphsCovered(zh);
-        TEST_ASSERT_NOT_NULL(en);
-        TEST_ASSERT_TRUE(en[0] != '\0');
+        assertUiGlyphsCovered(en);
     }
 
     // Weekdays, weather conditions/day slots, lunar labels, duration, and sample book
@@ -942,7 +937,7 @@ void test_i18n_strings_and_embedded_ui_cjk_font() {
     TEST_ASSERT_EQUAL_INT(0, std::memcmp(head, "InkSlip - 2.9-in", 16));
 }
 
-void test_builtin_full_cjk_font_and_multilevel_fallback() {
+void test_fusion_font_and_external_size_selection() {
     // 1) Font candidate resolver: empty path -> 0 candidates (explicit built-in)
     char cands[4][64]{};
     uint8_t px = 0;
@@ -952,40 +947,36 @@ void test_builtin_full_cjk_font_and_multilevel_fallback() {
     TEST_ASSERT_EQUAL_STRING("/fonts/kai20.rfnt", cands[0]);
     TEST_ASSERT_EQUAL_STRING("/fonts/kai16.rfnt", cands[1]);
 
-    // 2) Built-in 16px full font lookup & 16->12 UI fallback scaling
-    gfx::BuiltinUiCjkFont uiFontSrc(12, 14);
-    gfx::BuiltinFullCjkFont fullFontSrc(16, 18);
-    gfx::BuiltinAsciiFont asciiSrc(12, 14);
-
-    if (gfx::BuiltinFullCjkFont::isAvailable()) {
-        TEST_ASSERT_TRUE(gfx::BuiltinFullCjkFont::glyphCount() >= 8000u);
-        TEST_ASSERT_TRUE(gfx::BuiltinFullCjkFont::dataHash() != 0u);
-        TEST_ASSERT_TRUE(gfx::BuiltinFullCjkFont::storageBytes() > 100000u);
-
-        uint8_t scratch[gfx::FontRenderer::kScratchSize]{};
-        gfx::GlyphMetrics gm{};
-        // Native 16px ASCII, GB2312 ('中'), and TGH-2013 extra Hanzi ('镕', '喆', '淼')
-        TEST_ASSERT_TRUE(fullFontSrc.loadGlyph('A', gm, scratch, sizeof(scratch)));
-        TEST_ASSERT_TRUE(gm.advanceX > 0 && gm.advanceX <= 16);
-        TEST_ASSERT_TRUE(fullFontSrc.loadGlyph(0x4E2Du, gm, scratch, sizeof(scratch)));  // 中
-        TEST_ASSERT_EQUAL_UINT8(16u, gm.advanceX);
-        TEST_ASSERT_TRUE(fullFontSrc.loadGlyph(0x9555u, gm, scratch, sizeof(scratch)));  // 镕 (TGH extra)
-        TEST_ASSERT_TRUE(fullFontSrc.loadGlyph(0x5586u, gm, scratch, sizeof(scratch)));  // 喆 (TGH extra)
-        TEST_ASSERT_TRUE(fullFontSrc.loadGlyph(0x6DFCu, gm, scratch, sizeof(scratch)));  // 淼 (TGH extra)
-
-        uint8_t adv = 0;
-        TEST_ASSERT_TRUE(fullFontSrc.measureAdvance(0x4E2Du, adv));
-        TEST_ASSERT_EQUAL_UINT8(16u, adv);
-
-        // Multi-level UI chain: 12px UI -> 16px Full (scaled to 12px) -> ASCII
-        gfx::FontRenderer uiRenderer(&uiFontSrc, &fullFontSrc, &asciiSrc);
-        TEST_ASSERT_EQUAL_UINT8(12u, uiRenderer.pixelSize());
-        // '沪' (U+6CAA, Shanghai) is not in 260-char UI font -> falls back to 16px full & scales to 12px
-        TEST_ASSERT_EQUAL_UINT16(12u, uiRenderer.measureText("\xE6\xB2\xAA"));
-        gfx::Canvas canvas;
-        canvas.clear(true);
-        const uint16_t drawn = uiRenderer.drawText(canvas, 4, 4, "\xE6\xB2\xAA" "A");
-        TEST_ASSERT_TRUE(drawn >= 12u + 6u);
+    gfx::BuiltinFusionFont source;
+    TEST_ASSERT_EQUAL_UINT8(12, source.pixelSize());
+    TEST_ASSERT_NOT_EQUAL(0u, source.dataHash());
+    TEST_ASSERT_TRUE(source.storageBytes() < 450000u);
+    uint8_t scratch[gfx::FontRenderer::kScratchSize]{};
+    gfx::GlyphMetrics gm{};
+    TEST_ASSERT_FALSE(source.loadGlyph(0x10FFFF, gm, scratch, sizeof(scratch)));
+    if (source.glyphCount() > 1000) {  // Extended set is omitted in UI-only builds.
+        TEST_ASSERT_TRUE(source.glyphCount() > 25000);
+        for (uint32_t cp : {0x6CAAu, 0x9555u, 0x5586u, 0x6DFCu, 0x20046u}) {
+            uint8_t adv = 0;
+            TEST_ASSERT_TRUE(source.measureAdvance(cp, adv));
+            TEST_ASSERT_EQUAL_UINT8(12, adv);
+            TEST_ASSERT_FALSE(source.loadGlyph(cp, gm, scratch, 1));
+            TEST_ASSERT_TRUE(source.loadGlyph(cp, gm, scratch, sizeof(scratch)));
+            TEST_ASSERT_EQUAL_UINT8(adv, gm.advanceX);
+            TEST_ASSERT_NOT_NULL(gm.bitmap);
+        }
+        // Check the original 12px bitmap of 沪, including the blank top row.
+        constexpr uint8_t hu[] = {
+            0x00, 0x00, 0x42, 0x00, 0x21, 0x00, 0x0F, 0xE0,
+            0x88, 0x20, 0x48, 0x20, 0x0F, 0xE0, 0x08, 0x00,
+            0x48, 0x00, 0x48, 0x00, 0x88, 0x00, 0x90, 0x00,
+        };
+        TEST_ASSERT_TRUE(source.loadGlyph(0x6CAAu, gm, scratch, sizeof(scratch)));
+        TEST_ASSERT_EQUAL_UINT8(12, gm.height);
+        TEST_ASSERT_EQUAL_UINT8_ARRAY(hu, gm.bitmap, sizeof(hu));
+        gfx::FontRenderer ui(&source);
+        TEST_ASSERT_EQUAL_UINT16(54, ui.measureText(u8"上海书城A"));
+        TEST_ASSERT_FALSE(source.measureAdvance(0xAC00u, px));
     }
 }
 
@@ -1044,8 +1035,8 @@ void test_upload_never_replaces_or_removes_existing_data() {
 
 void test_clock_refresh_does_not_spend_reader_clean_budget() {
     gfx::Canvas canvas;
-    gfx::BuiltinAsciiFont ascii(12,14);
-    gfx::FontRenderer font(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
     display_sched::RefreshScheduler sched({.fullCleanEveryPages=2});
     ui::AppController app(canvas,font,sched);
     app.init(ui::PageId::kClock);
@@ -1074,8 +1065,8 @@ void test_runtime_power_and_burst_policy() {
 
 void test_reader_jump_to_end_and_back() {
     gfx::Canvas canvas;
-    gfx::BuiltinAsciiFont ascii(12,14);
-    gfx::FontRenderer font(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
     display_sched::RefreshScheduler sched;
     ui::AppController app(canvas,font,sched);
     reader::ReaderEngine engine(font);
@@ -1120,8 +1111,8 @@ void test_library_delete_requires_explicit_opt_in() {
         int deleted = 0;
     } library;
     gfx::Canvas canvas;
-    gfx::BuiltinAsciiFont ascii(12,14);
-    gfx::FontRenderer font(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
     display_sched::RefreshScheduler sched;
     ui::AppController app(canvas,font,sched);
     app.bindLibrary(&library);
@@ -1161,8 +1152,8 @@ void test_transfer_lifecycle_cancel_timeout_and_activity() {
 
 void test_reset_reloads_font_and_router_overflow_safe() {
     gfx::Canvas canvas;
-    gfx::BuiltinAsciiFont ascii(12, 14);
-    gfx::FontRenderer font(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
     display_sched::RefreshScheduler sched;
     services::ReaderConfig cfg{};
     cfg.fontPixelSize = 20;
@@ -1180,7 +1171,7 @@ void test_reset_reloads_font_and_router_overflow_safe() {
     app.handleEvent(E::kRightLong);   // Confirm reset
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
     TEST_ASSERT_TRUE(app.consumeFontChanged());
-    TEST_ASSERT_EQUAL_UINT8(16, cfg.fontPixelSize);
+    TEST_ASSERT_EQUAL_UINT8(12, cfg.fontPixelSize);
     TEST_ASSERT_EQUAL_STRING("", cfg.activeFontPath);
 
     ui::NavigationRouter router(ui::PageId::kModeSelect);
@@ -1195,8 +1186,8 @@ void test_reset_reloads_font_and_router_overflow_safe() {
 
 void test_chapter_jump_auto_turn_and_enhanced_telemetry_pages() {
     gfx::Canvas canvas;
-    gfx::BuiltinAsciiFont ascii(12, 14);
-    gfx::FontRenderer font(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
     display_sched::RefreshScheduler sched;
     reader::ReaderEngine engine(font);
     reader::ChapterScanner chapters;
@@ -1320,9 +1311,8 @@ void test_qr_code_encoder_and_wifi_payload() {
 
 void test_transfer_page_qr_layout_and_toggle() {
     gfx::Canvas canvas;
-    gfx::BuiltinAsciiFont ascii(12, 14);
-    gfx::BuiltinUiCjkFont cjk(12, 14);
-    gfx::FontRenderer uiFont(&cjk, &ascii);
+    gfx::BuiltinFusionFont cjk;
+    gfx::FontRenderer uiFont(&cjk);
     display_sched::RefreshScheduler sched;
     ui::AppController app(canvas, uiFont, sched, &uiFont);
 
@@ -1380,9 +1370,10 @@ void test_transfer_page_qr_layout_and_toggle() {
     TEST_ASSERT_EQUAL_INT(static_cast<int>(hal::RefreshMode::kNone), static_cast<int>(staKey.refreshMode));
 }
 
-void test_font_renderer_tab_zero_width_and_list_clamping() {
-    gfx::BuiltinAsciiFont ascii(16, 18);
-    gfx::FontRenderer renderer(&ascii);
+void test_font_renderer_tab_zero_width_and_list_font_isolation() {
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer renderer(&source);
+    renderer.setTargetPixelSize(16);
     gfx::Canvas canvas;
 
     // 1) Tab advances 2 * pixelSize with zero ink; zero-width chars advance 0 with zero ink.
@@ -1400,7 +1391,7 @@ void test_font_renderer_tab_zero_width_and_list_clamping() {
     TEST_ASSERT_EQUAL_UINT16(renderer.measureText("AB"),
                              renderer.measureText("A\xE2\x80\x8B\xEF\xBB\xBF" "B"));
 
-    // 3) Library row clamps a 24px external font to <= 16px so glyphs never overflow 22px row height.
+    // 3) A 24px external reading font must never affect book names.
     constexpr size_t kBmpBytes = 3u * 24u;  // 24x24 solid glyph
     uint8_t rfntBuf[sizeof(gfx::RfntHeader) + sizeof(gfx::RfntGlyphEntry) + kBmpBytes]{};
     gfx::RfntHeader hdr{};
@@ -1441,9 +1432,9 @@ void test_font_renderer_tab_zero_width_and_list_clamping() {
         void closeActiveBook() override {}
     } lib;
 
-    gfx::BuiltinAsciiFont uiAscii(12, 14);
-    gfx::FontRenderer bodyFont(&bigFont, &uiAscii);
-    gfx::FontRenderer uiFont(&uiAscii);
+    gfx::BuiltinFusionFont uiSource;
+    gfx::FontRenderer bodyFont(&bigFont, &uiSource);
+    gfx::FontRenderer uiFont(&uiSource);
     bodyFont.setTargetPixelSize(24);
 
     gfx::Canvas listCanvas;
@@ -1452,26 +1443,20 @@ void test_font_renderer_tab_zero_width_and_list_clamping() {
     app.bindLibrary(&lib);
     app.init(ui::PageId::kLibrary);
 
-    // Row 1 (unselected, black ink on white) sits at y = 48..69 (height 22);
-    // clamping to 16px keeps ink inside y = 51..66, so y = 47, 48, 69, 70 stay white.
-    bool sawInkInsideRow = false;
-    for (int x = 10; x < 100; ++x) {
-        TEST_ASSERT_FALSE(listCanvas.getPixel(static_cast<int16_t>(x), 47));
-        TEST_ASSERT_FALSE(listCanvas.getPixel(static_cast<int16_t>(x), 48));
-        TEST_ASSERT_FALSE(listCanvas.getPixel(static_cast<int16_t>(x), 69));
-        TEST_ASSERT_FALSE(listCanvas.getPixel(static_cast<int16_t>(x), 70));
-        if (listCanvas.getPixel(static_cast<int16_t>(x), 55)) {
-            sawInkInsideRow = true;
-        }
-    }
-    TEST_ASSERT_TRUE(sawInkInsideRow);
-    // Caller targetPixelSize must be restored after rendering list rows.
+    gfx::Canvas expected;
+    gfx::FontRenderer builtinBody(&uiSource);
+    display_sched::RefreshScheduler referenceSched;
+    ui::AppController reference(expected, builtinBody, referenceSched, &uiFont);
+    reference.bindLibrary(&lib);
+    reference.init(ui::PageId::kLibrary);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(expected.data(), listCanvas.data(), expected.size());
     TEST_ASSERT_EQUAL_UINT8(24u, bodyFont.targetPixelSize());
 }
 
 void test_font_renderer_justified_cjk_english_and_excessive_slack() {
-    gfx::BuiltinAsciiFont ascii(16, 18);
-    gfx::FontRenderer renderer(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer renderer(&source);
+    renderer.setTargetPixelSize(16);
     gfx::Canvas canvas;
 
     // 1) CJK line ("一二三四" = 64px at 16px) justified to 70px (+2px across 3 gaps).
@@ -1483,26 +1468,32 @@ void test_font_renderer_justified_cjk_english_and_excessive_slack() {
     canvas.clear(true);
     const char indented[] = "\t\xE4\xB8\x80\xE4\xBA\x8C\xE4\xB8\x89\xE5\x9B\x9B";
     TEST_ASSERT_EQUAL_UINT16(102u, renderer.drawTextJustified(canvas, 0, 0, 102u, indented, std::strlen(indented), true));
-    // First visible glyph ('一' missing box border starts at x + 1) must still start at x = 33, not shifted.
-    TEST_ASSERT_FALSE(canvas.getPixel(32, 1));
-    TEST_ASSERT_TRUE(canvas.getPixel(33, 1));
+    // Leading indentation must not change the position or shape of the first glyph.
+    gfx::Canvas reference;
+    reference.clear(true);
+    renderer.drawText(reference, 32, 0, cjk4, 3, true);
+    for (int y = 0; y < 16; ++y) {
+        for (int x = 0; x < 48; ++x) {
+            TEST_ASSERT_EQUAL(reference.getPixel(x, y), canvas.getPixel(x, y));
+        }
+    }
 
     // 3) Pure ASCII line with trailing space ("ab cd ") trims trailing space and stretches only word space.
     canvas.clear(true);
     const char eng[] = "ab cd ";
-    const uint16_t naturalW = renderer.measureText("ab cd", 5);  // 7+7+5+7+7 = 33px
-    TEST_ASSERT_EQUAL_UINT16(33u, naturalW);
-    TEST_ASSERT_EQUAL_UINT16(39u, renderer.drawTextJustified(canvas, 0, 0, 39u, eng, std::strlen(eng), true));
+    const uint16_t naturalW = renderer.measureText("ab cd", 5);  // 5 half-width glyphs at 16px
+    TEST_ASSERT_EQUAL_UINT16(40u, naturalW);
+    TEST_ASSERT_EQUAL_UINT16(46u, renderer.drawTextJustified(canvas, 0, 0, 46u, eng, std::strlen(eng), true));
 
     // 4) Excessive slack (> maxPerGap * gaps) falls back cleanly to natural left-aligned width.
     canvas.clear(true);
-    TEST_ASSERT_EQUAL_UINT16(33u, renderer.drawTextJustified(canvas, 0, 0, 100u, eng, std::strlen(eng), true));
+    TEST_ASSERT_EQUAL_UINT16(40u, renderer.drawTextJustified(canvas, 0, 0, 100u, eng, std::strlen(eng), true));
 }
 
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_font_renderer_justified_cjk_english_and_excessive_slack);
-    RUN_TEST(test_font_renderer_tab_zero_width_and_list_clamping);
+    RUN_TEST(test_font_renderer_tab_zero_width_and_list_font_isolation);
     RUN_TEST(test_qr_code_encoder_and_wifi_payload);
     RUN_TEST(test_transfer_page_qr_layout_and_toggle);
     RUN_TEST(test_reset_reloads_font_and_router_overflow_safe);
@@ -1527,6 +1518,6 @@ int main() {
     RUN_TEST(test_right_key_auto_detector);
     RUN_TEST(test_library_open_persists_index_bookmarks_and_last_book);
     RUN_TEST(test_i18n_strings_and_embedded_ui_cjk_font);
-    RUN_TEST(test_builtin_full_cjk_font_and_multilevel_fallback);
+    RUN_TEST(test_fusion_font_and_external_size_selection);
     return UNITY_END();
 }

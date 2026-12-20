@@ -32,7 +32,7 @@ inline bool buildSizedFontPath(const char* basePath, uint8_t targetPx, char* out
 //       2) Configured activeFontPath as-is (scaled if needed)
 inline uint8_t resolveFontCandidates(const char* activeFontPath, uint8_t requestedPx,
                                      char (&out)[4][64], uint8_t& sanitizedPx) {
-    sanitizedPx = (requestedPx >= 12u && requestedPx <= 24u) ? requestedPx : 16u;
+    sanitizedPx = (requestedPx >= 12u && requestedPx <= 24u) ? requestedPx : 12u;
     if (!activeFontPath || activeFontPath[0] == '\0') {
         return 0u;
     }

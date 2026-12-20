@@ -7,8 +7,7 @@
 #include <ctime>
 #include <cstdlib>
 #include <strings.h>
-#include "builtin_full_cjk_font.h"
-#include "builtin_ui_cjk_font.h"
+#include "builtin_fusion_font.h"
 #include "font_format.h"
 #include "i18n.h"
 #include "web_ui_html.h"
@@ -493,10 +492,8 @@ void WebTransferService::registerRoutes() {
             escHumi,
             escWeather,
             escFont,
-            static_cast<unsigned>(gfx::BuiltinFullCjkFont::isAvailable() ? 16u : 12u),
-            static_cast<unsigned>(gfx::BuiltinFullCjkFont::isAvailable()
-                                      ? gfx::BuiltinFullCjkFont::glyphCount()
-                                      : gfx::BuiltinUiCjkFont::glyphCount()),
+            static_cast<unsigned>(gfx::BuiltinFusionFont::kPixelSize),
+            static_cast<unsigned>(gfx::BuiltinFusionFont::glyphCount()),
             static_cast<unsigned>(cfg_.fontPixelSize),
             static_cast<unsigned>(cfg_.readerPortrait() ? 1 : 0),
             static_cast<unsigned>(cfg_.fullCleanEveryPages),
@@ -753,17 +750,12 @@ void WebTransferService::registerRoutes() {
         char escPath[128];
         char itemBuf[288];
         {
-            const bool hasFull = gfx::BuiltinFullCjkFont::isAvailable();
-            const uint8_t bPx = hasFull ? 16u : 12u;
-            const uint32_t bGlyphs = hasFull ? gfx::BuiltinFullCjkFont::glyphCount()
-                                             : gfx::BuiltinUiCjkFont::glyphCount();
-            const uint32_t bSize = hasFull ? gfx::BuiltinFullCjkFont::storageBytes() : 0u;
             std::snprintf(itemBuf, sizeof(itemBuf),
                           "{\"name\":\"builtin\",\"path\":\"\",\"size\":%u,\"builtin\":true,"
                           "\"pixelSize\":%u,\"glyphCount\":%u}",
-                          static_cast<unsigned>(bSize),
-                          static_cast<unsigned>(bPx),
-                          static_cast<unsigned>(bGlyphs));
+                          static_cast<unsigned>(gfx::BuiltinFusionFont::storageBytes()),
+                          static_cast<unsigned>(gfx::BuiltinFusionFont::kPixelSize),
+                          static_cast<unsigned>(gfx::BuiltinFusionFont::glyphCount()));
             g_server.sendContent(itemBuf);
             first = false;
         }

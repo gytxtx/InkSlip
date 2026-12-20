@@ -19,12 +19,6 @@ constexpr int16_t kListRowH = 22;
 constexpr int16_t kListRowStep = 24;
 constexpr uint16_t kListPageRows = 4;
 constexpr uint16_t kListPageRowsPortrait = 10;
-constexpr uint8_t kListMaxFontPx = 16u;
-
-inline uint8_t listRowTargetFontPx(uint8_t nativePx) {
-    return (nativePx > kListMaxFontPx) ? kListMaxFontPx : 0u;
-}
-
 inline const char* baseFileName(const char* path) {
     if (!path || path[0] == '\0') return "builtin";
     const char* slash = std::strrchr(path, '/');
@@ -36,7 +30,7 @@ inline uint8_t sanitizeFontSize(uint8_t raw) {
     for (uint16_t p : kFontSizePresets) {
         if (raw == p) return raw;
     }
-    return 16u;
+    return 12u;
 }
 
 inline void formatZone(char* out, size_t size, int minutes) {

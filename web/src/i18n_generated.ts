@@ -167,10 +167,11 @@ export interface Messages {
   readonly fmDropOverlay: string;
   readonly fontMgr: string;
   readonly fontDesc: string;
+  readonly fontUploadTarget: string;
+  readonly fontNameTooLong: string;
   readonly fontUploadBtn: string;
   readonly fontUploadOk: string;
-  readonly fontBuiltinFull: string;
-  readonly fontBuiltinBasic: string;
+  readonly fontBuiltin: string;
   readonly fontBadgeBuiltin: string;
   readonly fontBuiltinDesc: string;
   readonly settingsTitle: string;
@@ -470,11 +471,12 @@ export const I18N: Record<LocaleCode, Messages> = {
     fmConfirm: "确定",
     fmDropOverlay: "松开即可上传到当前目录",
     fontMgr: "点阵字库（内置 / /fonts/*.rfnt）",
-    fontDesc: "固件内置 16px 完整中文字库开箱即用，也可上传或切换外部 .rfnt 1-bit 点阵字库。",
+    fontDesc: "界面和正文默认使用 Fusion Pixel 12px。上传 .rfnt 到所选存储的 /fonts 目录后，可将其设为正文字体。",
+    fontUploadTarget: "上传位置",
+    fontNameTooLong: "字库文件名（含扩展名）不能超过 40 个 UTF-8 字节",
     fontUploadBtn: "上传 .rfnt 字库",
     fontUploadOk: "字库已上传到 /fonts/",
-    fontBuiltinFull: "内置完整字库",
-    fontBuiltinBasic: "内置应急字库",
+    fontBuiltin: "Fusion Pixel",
     fontBadgeBuiltin: "内置",
     fontBuiltinDesc: "固件 PROGMEM 内置（无需 SD 卡）",
     settingsTitle: "设备设置",
@@ -772,11 +774,12 @@ export const I18N: Record<LocaleCode, Messages> = {
     fmConfirm: "Confirm",
     fmDropOverlay: "Drop files to upload to this folder",
     fontMgr: "Bitmap Fonts (Built-in / /fonts/*.rfnt)",
-    fontDesc: "Built-in 16px full CJK font works out of the box; upload or switch external .rfnt fonts anytime.",
+    fontDesc: "The UI and reader use Fusion Pixel 12px by default. Upload .rfnt files to /fonts on the selected storage, then select a reading font.",
+    fontUploadTarget: "Upload to",
+    fontNameTooLong: "Font filenames including the extension must fit in 40 UTF-8 bytes.",
     fontUploadBtn: "Upload .rfnt Font",
     fontUploadOk: "Font uploaded to /fonts/",
-    fontBuiltinFull: "Built-in Full Font",
-    fontBuiltinBasic: "Built-in Basic Font",
+    fontBuiltin: "Fusion Pixel",
     fontBadgeBuiltin: "Built-in",
     fontBuiltinDesc: "Embedded in firmware PROGMEM (no SD required)",
     settingsTitle: "Device Settings",

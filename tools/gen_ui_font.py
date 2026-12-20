@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Backwards-compatible wrapper around tools/gen_builtin_fonts.py.
-Regenerates both the 12px UI CJK font and (unless --no-full is set) the 16px full CJK font.
+Regenerates the shared Fusion Pixel 12px font. Use --no-full for UI strings only.
 """
 
 import pathlib

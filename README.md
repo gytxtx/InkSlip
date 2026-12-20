@@ -18,8 +18,8 @@ Modern C++17 multi-platform e-paper reader firmware (primary hardware-verified t
 
 ### 1. 流式阅读与排版引擎
 - **零整书加载**：采用 512 B 滑窗流式 UTF-8 分页，无需将整本 TXT 读入 80 KB RAM。
-- **精细中文排版**：支持变宽字符测量、中文标点避头尾、英文整词换行、横竖屏切换、14-24 px 字号选择与 4 套排版预设（标准 / 紧凑 / 舒适 / 大字）。
-- **内置完整字库与自定义点阵字库**：界面默认使用 [Fusion Pixel 12 px 简体中文等宽版](tools/fonts/fusion-pixel/)，构建时仅提取界面所需字形。正文使用 **16 px 完整中英文字库**（`PROGMEM`，GB2312 ∪ 《通用规范汉字表》8,105 字 + 常用符号 + 原生 16 px ASCII，约 9,048 字形）。无需 SD 卡即可阅读中文书籍，也支持 SD 卡与内置闪存中的外部 `.rfnt` 字库及多级回退。
+- **精细中文排版**：支持变宽字符测量、中文标点避头尾、英文整词换行、横竖屏切换、12-24 px 字号选择与 4 套排版预设（标准 / 紧凑 / 舒适 / 大字）。
+- **内置混合像素字体**。界面、书名、章节目录、城市名和默认正文共用 [Fusion Pixel 12 px 简体中文等宽版](tools/fonts/fusion-pixel/)。固件内嵌 26,753 个字形（约 418 KiB），覆盖原字体提供的全部汉字、英文和常用符号。无需 SD 卡即可阅读。正文可单独切换到外部 `.rfnt` 字库。
 - **索引、目录与书签**：每本书独立生成 `.ridx` 二进制页索引（含存储写满滑窗回退）与双副本校验 `.rbmk` 进度/书签文件（单书最多 16 个书签）；空闲期后台协同建索引与扫章节，支持目录跳转、5% 步进跳转、前后章节跳转与返回跳转前位置。
 - **文件管理与自动翻页**：支持 SD 卡与内置闪存多级目录浏览、`.txt` 阅读与 `.rfnt` 热切换、可恢复式软删除（`.txt.del`），内置可配自动翻页（15 / 30 / 45 / 60 秒，30 分钟连续保护上限）。
 
@@ -38,7 +38,7 @@ Modern C++17 multi-platform e-paper reader firmware (primary hardware-verified t
 
 ### 4. 按需 Wi-Fi Web 管理台（零外置依赖）
 - 仅在进入「传书」模式时开启 Wi-Fi，优先尝试连接已保存的 STA 网络并自动 SNTP 校时，失败则回退为带随机密码的 WPA2 热点 `InkSlip`（支持屏幕二维码直接扫码入网与打开网页），退出后彻底关闭射频。
-- 内嵌约 29 KB gzip 压缩的单文件 Preact SPA（`PROGMEM`），离线可用，采用随机 6 位 PIN 码认证与安全请求头，支持文件上传/浏览/重命名/恢复、字库切换、设备参数配置、时间/天气同步与网页 OTA 升级。
+- 内嵌约 45 KB gzip 压缩的单文件 Preact SPA（`PROGMEM`），离线可用，采用随机 6 位 PIN 码认证与安全请求头，支持文件上传/浏览/重命名/恢复、字库切换、设备参数配置、时间/天气同步与网页 OTA 升级。
 
 ### 5. 零平台依赖核心、多平台 HAL 与 PC 模拟器
 - 核心排版、输入状态机、刷新调度、服务层与 UI 全部与硬件驱动解耦，通过 `lib/hal_if/`、`src/platform/`（芯片 HAL）与 `src/boards/`（板型配置）将芯片平台与外设接线分离，可在 PC 端直接运行 **52 项 Unity 单元测试**（`native_test`）与浏览器交互模拟器（`native_sim` + `tools/sim_server.py`）。
@@ -87,7 +87,7 @@ Modern C++17 multi-platform e-paper reader firmware (primary hardware-verified t
 - Python 3.10-3.13 与 [PlatformIO](https://platformio.org/)（`pip install -U platformio`）
 - 本地 `g++`（用于 PC 端单元测试与模拟器，可选）
 - Node.js 20+（仅在修改 `web/` 前端或运行 `tools/check_web.mjs` 时需要）
-- Pillow（`pip install pillow`，用于构建期自动生成内置 12 px UI / 16 px 完整中文字库及使用 `tools/gen_rfnt.py` 制作外部字库）
+- Pillow（`pip install pillow`，用于构建期自动生成内置 Fusion Pixel 12 px 字库及使用 `tools/gen_rfnt.py` 制作外部字库）
 
 ### 1. 编译与烧录固件
 
@@ -95,8 +95,8 @@ Modern C++17 multi-platform e-paper reader firmware (primary hardware-verified t
 cd firmware
 
 # 编译主平台 ESP8266 固件（输出位于 .pio/build/esp8266/firmware.bin）
-# UI 默认用随附的 Fusion Pixel 12 px，正文自动探测本机字体（Windows 优先宋体 16 px）
-# INKSLIP_UI_FONT 和 INKSLIP_BODY_FONT 可分别指定字体，INKSLIP_FULL_FONT=0 仅编入 UI 字库
+# 默认使用仓库随附的 Fusion Pixel 12 px，无需安装系统字体
+# 可选 INKSLIP_FULL_FONT=0 仅保留界面文案和 ASCII，无法覆盖任意书名和正文
 pio run -e esp8266
 
 # 烧录到 ESP8266 设备（可通过 --upload-port 指定串口）
@@ -128,7 +128,9 @@ python tools/sim_server.py --port 8765
 
 ### 3. 制作 `.rfnt` 自定义点阵字库
 
-将系统 TTF / TTC 字体转换为 InkSlip 可直接流式读取的 `.rfnt` 文件，放入 SD 卡或通过无线传书上传即可使用：
+将 TTF / TTC 转换为 `.rfnt` 后，在无线传书网页的「书库与字库」中打开「点阵字库」，选择「内置闪存」或「SD 卡」，上传后点击「启用」。也可以直接将文件复制到 SD 卡的 `/fonts/` 目录。请为两种存储中的字库使用不同的文件名。
+
+外部字库只改变正文，缺字时由内置字库补齐。升级会保留已有字号，在「排版」中选 12 px 可按原始点阵显示 Fusion Pixel。使用其他字库时，建议选择与字库匹配的字号。
 
 ```bash
 # 1-bit 锐利点阵模式（适合宋体 / 黑体等含内嵌点阵的字体）
@@ -162,7 +164,7 @@ InkSlip/
 ├── .github/workflows/ci.yml   # GitHub Actions CI（单元测试、模拟器回归、Web 校验、ESP8266 + ESP32 系列构建）
 ├── firmware/                  # PlatformIO C++17 多平台固件工程
 │   ├── lib/hal_if/            # 零平台依赖接口、跨平台 PROGMEM 封装、系统/OTA 类型与品牌常量
-│   ├── lib/gfx/               # 4,736 B 单色画布、UTF-8 解码、.rfnt 渲染、QR 码与内置 UI/完整字库
+│   ├── lib/gfx/               # 4,736 B 单色画布、UTF-8 解码、.rfnt 渲染、QR 码与内置 Fusion Pixel 字库
 │   ├── lib/input/             # 三段式按键状态机与右键自动识别器
 │   ├── lib/reader/            # 流式分页排版、.ridx 页索引、章节扫描与双副本书签
 │   ├── lib/refresh/           # 局刷/全刷策略调度与连按翻页合并
@@ -184,9 +186,9 @@ InkSlip/
 
 | 指标 | 当前实测 | 说明 |
 |---|---|---|
-| Flash | `874,699 / 1,044,464 B`（83.7%） | 含完整阅读器、12 px UI 字库（含原生 ASCII）、16 px 完整中文字库（~306 KB）、离线农历与嵌入 Web SPA，仍留约 170 KB 余量且不影响独立 OTA 分区 |
-| 静态 RAM | `60,212 / 81,920 B`（73.5%） | 含 4,736 B 单色帧缓冲，内置字库与本地化表全部驻留 `PROGMEM`，保留约 21.7 KB 堆余量 |
-| 嵌入 Web SPA | `44,453 B`（gzip） | 存储于 `PROGMEM`，零外部 CDN 依赖 |
+| Flash | `985,903 / 1,044,464 B`（94.4%） | 含阅读器、Fusion Pixel 12 px 字库、离线农历与嵌入 Web SPA，程序区余量约 57 KiB |
+| 静态 RAM | `59,408 / 81,920 B`（72.5%） | 含 4,736 B 单色帧缓冲，内置字库与本地化表全部驻留 `PROGMEM`，剩余约 22.5 KB RAM |
+| 嵌入 Web SPA | `44,972 B`（gzip） | 存储于 `PROGMEM`，零外部 CDN 依赖 |
 
 ---
 

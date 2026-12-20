@@ -8,9 +8,9 @@ namespace reader {
 
 struct LayoutConfig {
     uint16_t maxWidthPx = 272;   // 296 - 12*2 (V1.4 Plan C)
-    uint8_t maxLines = 6;        // V1.4 Plan C: 6 lines
-    uint8_t lineStepPx = 18;     // V1.4 Plan C: 18px baseline step
-    uint8_t fontPixelSize = 16;  // Used in layout hash
+    uint8_t maxLines = 7;
+    uint8_t lineStepPx = 14;
+    uint8_t fontPixelSize = 12;  // Used in layout hash
     bool kinsokuEnabled = true;  // Chinese punctuation line-start/end rules
     bool keepAsciiWords = true;  // Avoid splitting English words/numbers mid-token
 

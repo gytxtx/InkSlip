@@ -28,8 +28,7 @@ def _has_pillow(python_exe: str) -> bool:
 
 def _run_generator() -> None:
     if not gen_script.is_file():
-        print(f"[FONT] WARNING: Generator script not found: {gen_script}", file=sys.stderr)
-        return
+        raise FileNotFoundError(f"Font generator missing: {gen_script}")
 
     # Prefer running in-process when Pillow is available in PlatformIO's Python.
     if importlib.util.find_spec("PIL") is not None:
@@ -47,17 +46,10 @@ def _run_generator() -> None:
         exe = shutil.which(cand)
         if exe and pathlib.Path(exe).resolve() != pathlib.Path(sys.executable).resolve():
             if _has_pillow(exe):
-                subprocess.run([exe, str(gen_script)], check=False)
+                subprocess.run([exe, str(gen_script)], check=True)
                 return
 
-    # Final fallback: emit stub data with WARNING banner using in-process generator.
-    sys.path.insert(0, str(gen_script.parent))
-    try:
-        import gen_builtin_fonts
-        gen_builtin_fonts.run_generation(repo_root=repo_root)
-    finally:
-        if str(gen_script.parent) in sys.path:
-            sys.path.remove(str(gen_script.parent))
+    raise RuntimeError("Pillow is required for the embedded Fusion Pixel UI font. Run python -m pip install pillow.")
 
 
 _run_generator()

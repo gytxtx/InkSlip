@@ -334,12 +334,7 @@ void AppController::renderLibraryFull() {
 void AppController::renderLibraryRowAt(uint16_t visibleRow, uint16_t itemIndex, bool selected) {
     const int16_t y = static_cast<int16_t>(kListTopY + visibleRow * kListRowStep);
     const bool hasScroll = libraryRowCount() > kListPageRows;
-    const uint8_t savedFontPx = font_.targetPixelSize();
-    // Clamp large external fonts (e.g. 20/24px) to 16px so rows fit cleanly inside 22px height.
-    font_.setTargetPixelSize(listRowTargetFontPx(font_.nativePixelSize()));
-
     ListRowOptions opts{};
-    opts.rightFont = &uiFont_;
     opts.hasScrollbar = hasScroll;
 
     if (library_) {
@@ -354,21 +349,21 @@ void AppController::renderLibraryRowAt(uint16_t visibleRow, uint16_t itemIndex, 
                 drawListRow(canvas_, uiFont_, y, kListRowH, label, text(StrId::kFileDirTag), selected, opts);
             } else if (entry.isDir) {
                 opts.leftIcon = icons::kFolder16;
-                drawListRow(canvas_, font_, y, kListRowH, entry.name, text(StrId::kFileDirTag), selected, opts);
+                drawListRow(canvas_, uiFont_, y, kListRowH, entry.name, text(StrId::kFileDirTag), selected, opts);
             } else if (endsWithIgnoreCase(entry.name, ".txt.del")) {
                 opts.leftIcon = icons::kRotateCcw16;
-                drawListRow(canvas_, font_, y, kListRowH, entry.name, text(StrId::kTagRestore), selected, opts);
+                drawListRow(canvas_, uiFont_, y, kListRowH, entry.name, text(StrId::kTagRestore), selected, opts);
             } else if (endsWithIgnoreCase(entry.name, ".rfnt")) {
                 opts.leftIcon = icons::kType16;
                 const bool activeFont = (config_->activeFontPath[0] != '\0' &&
                                          std::strcmp(config_->activeFontPath, entry.path) == 0);
                 if (activeFont) {
                     opts.badge = true;
-                    drawListRow(canvas_, font_, y, kListRowH, entry.name, text(StrId::kTagActive), selected, opts);
+                    drawListRow(canvas_, uiFont_, y, kListRowH, entry.name, text(StrId::kTagActive), selected, opts);
                 } else {
                     char meta[16];
                     formatSizeShort(entry.fileSize, meta, sizeof(meta));
-                    drawListRow(canvas_, font_, y, kListRowH, entry.name, meta, selected, opts);
+                    drawListRow(canvas_, uiFont_, y, kListRowH, entry.name, meta, selected, opts);
                 }
             } else {
                 const bool isReading = config_->matchesLastBook(entry.path, entry.fromSd);
@@ -383,15 +378,14 @@ void AppController::renderLibraryRowAt(uint16_t visibleRow, uint16_t itemIndex, 
                     } else {
                         std::snprintf(badgeBuf, sizeof(badgeBuf), "%s", text(StrId::kTagReading));
                     }
-                    drawListRow(canvas_, font_, y, kListRowH, entry.name, badgeBuf, selected, opts);
+                    drawListRow(canvas_, uiFont_, y, kListRowH, entry.name, badgeBuf, selected, opts);
                 } else {
                     char meta[16];
                     formatSizeShort(entry.fileSize, meta, sizeof(meta));
-                    drawListRow(canvas_, font_, y, kListRowH, entry.name, meta, selected, opts);
+                    drawListRow(canvas_, uiFont_, y, kListRowH, entry.name, meta, selected, opts);
                 }
             }
         }
-        font_.setTargetPixelSize(savedFontPx);
         return;
     }
 
@@ -399,9 +393,8 @@ void AppController::renderLibraryRowAt(uint16_t visibleRow, uint16_t itemIndex, 
         opts.leftIcon = (itemIndex == activeBookIndex_) ? icons::kBookOpen16 : icons::kFile16;
         opts.badge = (itemIndex == activeBookIndex_);
         const char* meta = kLibraryMeta[itemIndex] ? kLibraryMeta[itemIndex] : text(StrId::kLibraryMetaNew);
-        drawListRow(canvas_, font_, y, kListRowH, kLibraryTitles[itemIndex], meta, selected, opts);
+        drawListRow(canvas_, uiFont_, y, kListRowH, kLibraryTitles[itemIndex], meta, selected, opts);
     }
-    font_.setTargetPixelSize(savedFontPx);
 }
 
 void AppController::renderLibraryActionSheet() {

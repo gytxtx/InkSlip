@@ -47,7 +47,7 @@ function statusToForm(s: DeviceStatus | null): ConfigForm {
     locale,
     lang: getLocaleInfo(locale).legacyId,
     portrait: s?.portrait ?? 0,
-    fontSize: s?.fontSize ?? 16,
+    fontSize: s?.fontSize ?? 12,
     fullClean: s?.fullClean ?? 10,
     autoSleep: s?.autoSleep ?? 10,
     right2s: s?.right2s ?? 0,
@@ -333,7 +333,7 @@ export function SettingsTab({
               <InkSelect
                 id="cfgFontSize"
                 value={form.fontSize}
-                options={[14, 16, 18, 20, 24].map((sz) => ({ value: sz, label: `${sz} px` }))}
+                options={[12, 14, 16, 18, 20, 24].map((sz) => ({ value: sz, label: `${sz} px` }))}
                 onChange={(v) => setForm((prev) => ({ ...prev, fontSize: v }))}
               />
             </div>

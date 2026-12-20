@@ -51,7 +51,7 @@ def collect_text_chars(paths: list[str]) -> set[int]:
     for p in paths:
         text = pathlib.Path(p).read_text(encoding="utf-8", errors="ignore")
         for ch in text:
-            if 0x20 <= ord(ch) <= 0xFFFF:
+            if ord(ch) >= 0x20:
                 cps.add(ord(ch))
     return cps
 

@@ -12,23 +12,14 @@ namespace gfx {
 class FontRenderer {
 public:
     static constexpr size_t kScratchSize = 128;  // Supports up to 32x32 1-bit glyph
-    static constexpr uint8_t kMaxSources = 4;
+    static constexpr uint8_t kMaxSources = 2;
 
-    FontRenderer(const IFontSource* primary,
-                 const IFontSource* fallback1 = nullptr,
-                 const IFontSource* fallback2 = nullptr,
-                 const IFontSource* fallback3 = nullptr) {
-        setChain(primary, fallback1, fallback2, fallback3);
-    }
+    FontRenderer(const IFontSource* primary, const IFontSource* fallback = nullptr)
+        : sources_{primary, fallback} {}
 
-    void setChain(const IFontSource* s0,
-                  const IFontSource* s1 = nullptr,
-                  const IFontSource* s2 = nullptr,
-                  const IFontSource* s3 = nullptr) {
-        sources_[0] = s0;
-        sources_[1] = s1;
-        sources_[2] = s2;
-        sources_[3] = s3;
+    void setChain(const IFontSource* primary, const IFontSource* fallback = nullptr) {
+        sources_[0] = primary;
+        sources_[1] = fallback;
     }
 
     void setPrimary(const IFontSource* primary) { sources_[0] = primary; }

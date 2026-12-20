@@ -540,6 +540,7 @@ export function App() {
                 {tab === 'library' && (
                   <LibraryTab
                     t={t}
+                    sdAvailable={Boolean(status?.sd)}
                     fonts={fonts}
                     activeFont={status?.font || ''}
                     onSelectFont={handleSelectFont}

@@ -32,6 +32,7 @@ import {
 import { InkCheckbox, InkSearchInput, OverflowMenu, type MenuAction } from './UiPrimitives';
 
 interface LibraryTabProps {
+  sdAvailable: boolean;
   t: Messages;
   fonts: FontItem[];
   activeFont: string;
@@ -45,6 +46,7 @@ type LibSection = 'books' | 'fonts';
 type BookSubFilter = 'active' | 'trash';
 
 export function LibraryTab({
+  sdAvailable,
   t,
   fonts,
   activeFont,
@@ -58,6 +60,8 @@ export function LibraryTab({
   const [booksLoading, setBooksLoading] = useState(false);
   const [bookFilter, setBookFilter] = useState<BookSubFilter>('active');
   const [query, setQuery] = useState('');
+  const [preferSd, setPreferSd] = useState(true);
+  const fontToSd = sdAvailable && preferSd;
   const [autoUtf8, setAutoUtf8] = useState(true);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -146,10 +150,22 @@ export function LibraryTab({
       onNotify(t.pickFile);
       return;
     }
+    // The device stores the active path without a medium, and its path buffer includes the NUL.
+    const paths = new Set(fonts.map((font) => font.path.toLowerCase()));
+    for (const file of files) {
+      const path = '/fonts/' + file.name;
+      const duplicate = paths.has(path.toLowerCase());
+      if (duplicate || new TextEncoder().encode(path).length >= 48) {
+        onNotify(duplicate ? t.conflict : t.fontNameTooLong);
+        if (fontInputRef.current) fontInputRef.current.value = '';
+        return;
+      }
+      paths.add(path.toLowerCase());
+    }
     let okAll = true;
     for (const f of files) {
       setUploadPct(0);
-      const res = await uploadBookFile(f, (pct) => setUploadPct(pct));
+      const res = await uploadBookFile(f, (pct) => setUploadPct(pct), fontToSd);
       if (!res.ok) {
         okAll = false;
         onNotify(res.status === 409 ? t.conflict : t.uploadFail);
@@ -569,10 +585,35 @@ export function LibraryTab({
               <IconType size={15} />
               <h2>{t.fontMgr}</h2>
             </div>
+          </div>
+          <p class="desc">{t.fontDesc}</p>
+          <div class="fm-toolbar">
+            <span class="muted" style="align-self:center;">{t.fontUploadTarget}</span>
+            <div class="seg-row seg-2" role="group" aria-label={t.fontUploadTarget} style="margin-bottom:0;min-width:190px;">
+              <button
+                type="button"
+                class={fontToSd ? 'seg-btn active' : 'seg-btn'}
+                aria-pressed={fontToSd}
+                disabled={!sdAvailable || uploadPct !== null}
+                onClick={() => setPreferSd(true)}
+              >
+                {t.fmStorageSd}
+              </button>
+              <button
+                type="button"
+                class={fontToSd ? 'seg-btn' : 'seg-btn active'}
+                aria-pressed={!fontToSd}
+                disabled={uploadPct !== null}
+                onClick={() => setPreferSd(false)}
+              >
+                {t.fmStorageFlash}
+              </button>
+            </div>
             <button
               type="button"
               class="btn-primary btn-sm"
               disabled={uploadPct !== null}
+              style="margin-left:auto;"
               onClick={() => fontInputRef.current?.click()}
             >
               <IconUpload size={13} />
@@ -587,7 +628,6 @@ export function LibraryTab({
               onChange={(e) => void handleUploadFonts((e.currentTarget as HTMLInputElement).files)}
             />
           </div>
-          <p class="desc">{t.fontDesc}</p>
 
           {uploadPct !== null && (
             <div class="upload-bar">
@@ -610,11 +650,7 @@ export function LibraryTab({
                   font.pixelSize > 0 &&
                   typeof font.glyphCount === 'number' &&
                   font.glyphCount > 0;
-                const displayName = isBuiltin
-                  ? (font.pixelSize ?? 0) >= 16
-                    ? t.fontBuiltinFull
-                    : t.fontBuiltinBasic
-                  : font.name;
+                const displayName = isBuiltin ? t.fontBuiltin : font.name;
                 return (
                   <div class="row-item" key={isBuiltin ? 'builtin' : `${font.sd ? '1' : '0'}:${font.path}`}>
                     <div class="row-main">

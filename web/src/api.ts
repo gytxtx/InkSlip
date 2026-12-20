@@ -248,8 +248,10 @@ export async function triggerDeviceAction(action: DeviceActionName): Promise<boo
 export async function uploadBookFile(
   file: File,
   onProgress?: (pct: number) => void,
+  sd?: boolean,
 ): Promise<{ ok: boolean; status: number }> {
-  const res = await uploadMultipartXhr('/api/upload', file, onProgress);
+  const url = sd === undefined ? '/api/upload' : `/api/upload?sd=${sd ? 1 : 0}`;
+  const res = await uploadMultipartXhr(url, file, onProgress);
   return { ok: res.ok, status: res.status };
 }
 

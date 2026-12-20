@@ -50,6 +50,8 @@ const requiredTokens = [
   '/api/config/reset',
   '/api/time',
   '/api/upload',
+  '/api/upload?sd=',
+  'Fusion Pixel',
   '/api/fs/list',
   '/api/fs/upload',
   '/api/fs/download',

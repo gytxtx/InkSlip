@@ -557,9 +557,7 @@ export function OverviewTab({
                   {status
                     ? status.font
                       ? status.font.replace('/fonts/', '')
-                      : (status.builtinFontPx ?? 16) >= 16
-                        ? `${t.fontBuiltinFull} (16px)`
-                        : `${t.fontBuiltinBasic} (12px)`
+                      : `${t.fontBuiltin} (${status.builtinFontPx ?? 12}px)`
                     : '--'}
                 </b>
               </div>

@@ -1,5 +1,5 @@
-# InkSlip Built-in Full Font Extra Character Set
-# Lines starting with '#' and whitespace are ignored by tools/gen_builtin_fonts.py.
+# InkSlip external RFNT extra characters (--charset full)
+# Lines starting with '#' and whitespace are ignored by tools/gen_rfnt.py.
 # Base set is GB2312 (7,445 chars) + printable ASCII (U+0020..U+007E).
 # Append any additional characters you want included below.
 

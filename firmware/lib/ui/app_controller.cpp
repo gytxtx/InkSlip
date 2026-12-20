@@ -3,8 +3,7 @@
 #include <cstdio>
 #include <cstring>
 #include "app_info.h"
-#include "builtin_full_cjk_font.h"
-#include "builtin_ui_cjk_font.h"
+#include "builtin_fusion_font.h"
 #include "display_numerals.h"
 #include "icons.h"
 #include "qr_code.h"
@@ -65,16 +64,12 @@ reader::LayoutConfig buildLayoutConfig(const services::ReaderConfig& cfg) {
                                 : (cfg.hideStatusBar() ? 120u : 108u);
     lc.maxWidthPx = static_cast<uint16_t>(dispW - marginX * 2u);
     lc.fontPixelSize = fs;
-    if (cfg.activeFontPath[0] != '\0') {
-        lc.fontIdentity = hal::checksum32(cfg.activeFontPath, std::strlen(cfg.activeFontPath));
-    } else {
-        const uint32_t builtinSig[3] = {
-            0x4255494Cu,  // "BUIL"
-            gfx::BuiltinFullCjkFont::dataHash(),
-            static_cast<uint32_t>(gfx::BuiltinUiCjkFont::glyphCount()),
-        };
-        lc.fontIdentity = hal::checksum32(reinterpret_cast<const uint8_t*>(builtinSig), sizeof(builtinSig));
-    }
+    // A changed embedded font also affects pages with missing external glyphs.
+    const uint32_t fontKeys[] = {
+        gfx::BuiltinFusionFont::dataHash(),
+        hal::checksum32(cfg.activeFontPath, std::strlen(cfg.activeFontPath)),
+    };
+    lc.fontIdentity = hal::checksum32(reinterpret_cast<const uint8_t*>(fontKeys), sizeof(fontKeys));
     lc.lineStepPx = static_cast<uint8_t>(fs + extraGap);
     uint16_t lines = static_cast<uint16_t>((availH + extraGap) / lc.lineStepPx);
     if (lines < 1u) lines = 1u;

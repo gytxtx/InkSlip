@@ -21,13 +21,13 @@ struct ReaderConfig {
     uint8_t rightHold2sAction = 0;       // 0=QuickSleep, 1=WebSync, 2=FullClean
     uint8_t rtcChipType = 0;             // 0=BL8025T, 1=RX8025T
     uint8_t rightKeyPin = 0;             // 0=Auto-detect, 3=GPIO3 (V2.41+), 5=GPIO5 (V2.3x)
-    uint8_t fontPixelSize = 16;          // 14, 16, 18, 20, 24
+    uint8_t fontPixelSize = 12;          // 12, 14, 16, 18, 20, 24
     uint8_t flags = 0x03;                // bit0=kinsoku, bit1=keepAsciiWords, bit2=hideStatusBar,
                                          // bit3=bootToReader, bit4..5=layoutPreset(0=Std,1=Cmp,2=Cmf,3=Lrg),
                                          // bit6=legacyLanguage(0=zh-CN,1=en), bit7=readerPortrait
     uint32_t lastBookOffset = 0;
     char lastBookPath[96] = {0};
-    char activeFontPath[48] = {0};       // Empty = built-in full/UI font; non-empty = external .rfnt path
+    char activeFontPath[48] = {0};       // Empty = embedded Fusion Pixel; non-empty = external .rfnt path
     char wifiSsid[33] = {0};
     char wifiPass[33] = {0};
     uint8_t lastBookFromSd = 0;          // 0=LittleFS, 1=SD

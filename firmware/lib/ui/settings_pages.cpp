@@ -3,7 +3,6 @@
 #include <cstdio>
 #include <cstring>
 #include "app_info.h"
-#include "builtin_full_cjk_font.h"
 #include "display_numerals.h"
 #include "icons.h"
 #include "telemetry.h"
@@ -680,10 +679,8 @@ void AppController::renderDeviceInfoOverlay() {
     const char* fontName = nullptr;
     if (telemetry_.externalFontLoaded && telemetry_.loadedFontName && telemetry_.loadedFontName[0] != '\0') {
         fontName = telemetry_.loadedFontName;
-    } else if (gfx::BuiltinFullCjkFont::isAvailable()) {
-        fontName = text(StrId::kDevInfoFontBuiltinFull);
     } else {
-        fontName = text(StrId::kDevInfoFontEmergency);
+        fontName = text(StrId::kDevInfoFontBuiltin);
     }
 
     char batVal[16];

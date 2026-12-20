@@ -414,18 +414,13 @@ void AppController::renderTocRowAt(uint16_t visibleRow, uint16_t itemIndex, bool
     if (!chapters_ || itemIndex >= chapters_->count()) return;
     const uint16_t pageRows = canvas_.isPortrait() ? kListPageRowsPortrait : kListPageRows;
     const int16_t y = static_cast<int16_t>(kListTopY + visibleRow * kListRowStep);
-    const uint8_t savedFontPx = font_.targetPixelSize();
-    font_.setTargetPixelSize(listRowTargetFontPx(font_.nativePixelSize()));
-
     const int32_t activeChap = (readerEngine_ && readerEngine_->isOpen())
                                    ? findCurrentChapterIndex(chapters_, readerEngine_->currentByteOffset())
                                    : -1;
     ListRowOptions opts{};
-    opts.rightFont = &uiFont_;
     opts.hasScrollbar = chapters_->count() > pageRows;
     const char* marker = (static_cast<int32_t>(itemIndex) == activeChap) ? "*" : nullptr;
-    drawListRow(canvas_, font_, y, kListRowH, chapters_->entry(itemIndex).title, marker, selected, opts);
-    font_.setTargetPixelSize(savedFontPx);
+    drawListRow(canvas_, uiFont_, y, kListRowH, chapters_->entry(itemIndex).title, marker, selected, opts);
 }
 
 }  // namespace ui

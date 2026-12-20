@@ -125,9 +125,9 @@ function mockDeviceApi(): Plugin {
     indoorHumi: '48%',
     weather: '晴 18C',
     font: '',
-    builtinFontPx: 16,
-    builtinFontGlyphs: 9048,
-    fontSize: 16,
+    builtinFontPx: 12,
+    builtinFontGlyphs: 26753,
+    fontSize: 12,
     portrait: 0,
     fullClean: 10,
     autoSleep: 10,
@@ -408,7 +408,7 @@ function mockDeviceApi(): Plugin {
               {
                 name: 'builtin',
                 path: '',
-                size: 305895,
+                size: 427978,
                 builtin: true,
                 pixelSize: state.builtinFontPx,
                 glyphCount: state.builtinFontGlyphs,
@@ -467,6 +467,12 @@ function mockDeviceApi(): Plugin {
           const raw = await readBody(req);
           const match = raw.match(/filename="([^"]+)"/);
           const name = match ? match[1] : `book_${Date.now()}.txt`;
+          const sd = url.searchParams.has('sd') ? url.searchParams.get('sd') === '1' : state.sd;
+          if (sd && !state.sd) {
+            res.statusCode = 503;
+            res.end('storage unavailable');
+            return;
+          }
           if (name.toLowerCase().endsWith('.rfnt')) {
             const p = `/fonts/${name}`;
             if (fonts.some((f) => f.path === p)) {
@@ -474,12 +480,12 @@ function mockDeviceApi(): Plugin {
               res.end('already exists');
               return;
             }
-            fonts.push({ name, path: p, size: Math.max(4096, raw.length), sd: state.sd, pixelSize: 16, glyphCount: 6800 });
+            fonts.push({ name, path: p, size: Math.max(4096, raw.length), sd, pixelSize: 16, glyphCount: 6800 });
             res.end('ok');
             return;
           }
-          const p = state.sd ? `/books/${name}` : `/${name}`;
-          if (books.some((b) => b.path === p && b.sd === state.sd)) {
+          const p = sd ? `/books/${name}` : `/${name}`;
+          if (books.some((b) => b.path === p && b.sd === sd)) {
             res.statusCode = 409;
             res.end('already exists');
             return;
@@ -488,7 +494,7 @@ function mockDeviceApi(): Plugin {
             name,
             path: p,
             size: Math.max(1024, raw.length),
-            sd: state.sd,
+            sd,
             active: false,
             deleted: false,
             resumeOffset: 0,
@@ -816,7 +822,7 @@ function mockDeviceApi(): Plugin {
 
         if (url.pathname === '/api/config/reset' && method === 'POST') {
           Object.assign(state, {
-            fontSize: 16,
+            fontSize: 12,
             portrait: 0,
             fullClean: 10,
             autoSleep: 10,

@@ -130,8 +130,6 @@ enum class StrId : uint16_t {
     kDevInfoSdReady,
     kDevInfoSdNone,
     kDevInfoFontBuiltin,
-    kDevInfoFontBuiltinFull,
-    kDevInfoFontEmergency,
     kDevInfoCloseHint,
     kBookmark,
     kPreviousPosition,

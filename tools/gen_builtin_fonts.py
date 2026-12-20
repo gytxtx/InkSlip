@@ -1,39 +1,9 @@
 #!/usr/bin/env python3
-"""
-Generate InkSlip built-in PROGMEM font data files:
-  1) firmware/lib/gfx/builtin_ui_cjk_font_data.inc   (12px UI ASCII + CJK font)
-  2) firmware/lib/gfx/builtin_full_cjk_font_data.inc (16px Full CJK + ASCII font)
+"""Build the shared 12px Fusion Pixel bitmap font for the UI and reader.
 
-Generated .inc files are gitignored and invoked automatically by PlatformIO
-via firmware/scripts/gen_fonts_pre.py.
-
-Environment variables:
-  INKSLIP_FONT                 Shared TTF/TTC/OTF font path (or "none" to emit empty stubs)
-  INKSLIP_FONT_INDEX           Shared face index inside TTC (default: 0)
-  INKSLIP_FONT_MODE            Shared mode: "auto" (default), "mono", or "aa" (4x grid-aligned)
-  INKSLIP_FONT_THRESHOLD       Shared AA binarization threshold 0..255 (default: 90)
-  INKSLIP_FONT_GAMMA           Shared AA stroke gamma (>0, default: 1.0; <1 thickens thin strokes)
-  INKSLIP_UI_FONT              Optional 12px UI font override (falls back to INKSLIP_FONT)
-  INKSLIP_UI_FONT_INDEX        Optional UI face index override
-  INKSLIP_UI_FONT_MODE         Optional UI mode override ("auto" | "mono" | "aa")
-  INKSLIP_UI_FONT_THRESHOLD    Optional UI AA threshold override
-  INKSLIP_UI_FONT_GAMMA        Optional UI AA gamma override
-  INKSLIP_BODY_FONT            Optional 16px body font override (falls back to INKSLIP_FONT)
-  INKSLIP_BODY_FONT_INDEX      Optional body face index override
-  INKSLIP_BODY_FONT_MODE       Optional body mode override ("auto" | "mono" | "aa")
-  INKSLIP_BODY_FONT_THRESHOLD  Optional body AA threshold override
-  INKSLIP_BODY_FONT_GAMMA      Optional body AA gamma override
-  INKSLIP_FULL_FONT            "0" / "false" / "none" to skip 16px full font (keep 12px UI only)
-
-The default UI uses bundled Fusion Pixel 12px (monospaced, Simplified Chinese).
-The body uses the system CJK font (SimSun first on Windows). Matching drop-in fonts
-in tools/fonts/ take precedence over these defaults.
-
-Usage:
-  python tools/gen_builtin_fonts.py
-  python tools/gen_builtin_fonts.py --font C:/Windows/Fonts/simsun.ttc
-  python tools/gen_builtin_fonts.py --ui-font C:/Windows/Fonts/simhei.ttf --body-font C:/Windows/Fonts/simsun.ttc
-  python tools/gen_builtin_fonts.py --no-full
+The two generated .inc files hold variable-size glyphs and packed full-width
+glyphs of the same font. INKSLIP_FULL_FONT=0 limits coverage to UI strings.
+Use gen_rfnt.py for other typefaces and sizes on LittleFS or SD.
 """
 
 from __future__ import annotations
@@ -43,57 +13,13 @@ import hashlib
 import json
 import os
 import pathlib
-import sys
+import struct
 
-GENERATOR_VERSION = "v5"
 AA_OVERSAMPLE = 4
-
-LOCAL_UI_FONT_PATTERNS = (
-    "ui.*",
-    "*fusion-pixel*12*",
-    "*boutique*12*",
-    "*ark-pixel*12*",
-    "*zpix*",
-    "*wqy*zenhei*",
-    "*NotoSans*",
-)
-
-LOCAL_BODY_FONT_PATTERNS = (
-    "body.*",
-    "*bitmapsong*",
-    "*wenkai*",
-    "*NotoSerif*",
-    "*wqy*zenhei*",
-    "*simsun*",
-    "*song*",
-)
-
-FONT_FILE_SUFFIXES = {".ttf", ".otf", ".ttc"}
 
 UI_EXTRA_CHARS = (
     "°±晴阴多云雨雪雾霾风雷阵小中大暴转冻冰雹沙尘扬浮微轻度冷热温今明后天昨日时分"
 )
-
-CANDIDATE_FONTS = [
-    # Windows (embedded crisp 12px/16px bitmaps first)
-    "C:/Windows/Fonts/simsun.ttc",
-    "C:/Windows/Fonts/simhei.ttf",
-    "C:/Windows/Fonts/msyh.ttc",
-    "C:/Windows/Fonts/NotoSerifSC-VF.ttf",
-    "C:/Windows/Fonts/NotoSansSC-VF.ttf",
-    # Linux (WenQuanYi Zen Hei has embedded 12px/16px WenQuanYi bitmap song strokes)
-    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
-    "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
-    "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/truetype/arphic/uming.ttc",
-    # macOS
-    "/Library/Fonts/Songti.ttc",
-    "/System/Library/Fonts/Supplemental/Songti.ttc",
-    "/System/Library/Fonts/STHeiti Light.ttc",
-    "/System/Library/Fonts/PingFang.ttc",
-]
 
 MONO_PREFERRED_STEMS = (
     "simsun",
@@ -107,124 +33,6 @@ MONO_PREFERRED_STEMS = (
     "zpix",
     "ark-pixel",
 )
-
-
-def fnv1a_32(data: bytes) -> int:
-    h = 2166136261
-    for b in data:
-        h ^= b
-        h = (h * 16777619) & 0xFFFFFFFF
-    return h
-
-
-def resolve_font_path(
-    role_cli: str | None,
-    role_env: str,
-    shared_cli: str | None,
-    shared_env: str = "INKSLIP_FONT",
-    candidates: list[str] | None = None,
-) -> tuple[pathlib.Path | None, bool]:
-    """Return (resolved_path, explicitly_disabled) with precedence: role CLI > shared CLI > role env > shared env."""
-    raw = ""
-    if role_cli is not None and role_cli.strip():
-        raw = role_cli.strip()
-    elif shared_cli is not None and shared_cli.strip():
-        raw = shared_cli.strip()
-    elif os.environ.get(role_env, "").strip():
-        raw = os.environ.get(role_env, "").strip()
-    elif os.environ.get(shared_env, "").strip():
-        raw = os.environ.get(shared_env, "").strip()
-
-    if raw:
-        if raw.lower() in ("none", "off", "0", "false"):
-            return None, True
-        p = pathlib.Path(raw)
-        if p.is_file():
-            return p, False
-        print(f"[FONT] WARNING: Configured font not found: {raw}", file=sys.stderr)
-        return None, False
-
-    for cand in (candidates if candidates is not None else CANDIDATE_FONTS):
-        p = pathlib.Path(cand)
-        if p.is_file():
-            return p, False
-    return None, False
-
-
-def resolve_int_option(
-    role_cli: int | None,
-    role_env: str,
-    shared_cli: int | None,
-    shared_env: str,
-    default: int,
-) -> int:
-    if role_cli is not None:
-        return role_cli
-    if shared_cli is not None:
-        return shared_cli
-    val = os.environ.get(role_env, "").strip()
-    if val:
-        return int(val)
-    val = os.environ.get(shared_env, "").strip()
-    if val:
-        return int(val)
-    return default
-
-
-def discover_local_fonts(repo_root: pathlib.Path, role: str) -> list[str]:
-    """Return matching drop-in open-source font paths inside tools/fonts/."""
-    fonts_dir = repo_root / "tools" / "fonts"
-    if not fonts_dir.is_dir():
-        return []
-    patterns = LOCAL_UI_FONT_PATTERNS if role == "ui" else LOCAL_BODY_FONT_PATTERNS
-    found: list[str] = []
-    seen: set[pathlib.Path] = set()
-    for pat in patterns:
-        for p in sorted(fonts_dir.glob(pat)):
-            if p.is_file() and p.suffix.lower() in FONT_FILE_SUFFIXES and p not in seen:
-                seen.add(p)
-                found.append(str(p))
-    return found
-
-
-def resolve_float_option(
-    role_cli: float | None,
-    role_env: str,
-    shared_cli: float | None,
-    shared_env: str,
-    default: float,
-) -> float:
-    if role_cli is not None:
-        return role_cli
-    if shared_cli is not None:
-        return shared_cli
-    val = os.environ.get(role_env, "").strip()
-    if val:
-        return float(val)
-    val = os.environ.get(shared_env, "").strip()
-    if val:
-        return float(val)
-    return default
-
-
-def resolve_str_option(
-    role_cli: str | None,
-    role_env: str,
-    shared_cli: str | None,
-    shared_env: str,
-    default: str,
-) -> str:
-    if role_cli is not None and role_cli.strip():
-        return role_cli.strip()
-    if shared_cli is not None and shared_cli.strip():
-        return shared_cli.strip()
-    val = os.environ.get(role_env, "").strip()
-    if val:
-        return val
-    val = os.environ.get(shared_env, "").strip()
-    if val:
-        return val
-    return default
 
 
 def resolve_mode(raw_mode: str, font_path: pathlib.Path | None) -> str:
@@ -320,33 +128,6 @@ def collect_ui_chars(ui_sources: list[pathlib.Path], locale_files: list[pathlib.
     return sorted(cps)
 
 
-def compute_stamp(
-    role: str,
-    font_path: pathlib.Path | None,
-    explicitly_disabled: bool,
-    face_index: int,
-    mode: str,
-    threshold: int,
-    gamma: float,
-    enabled: bool,
-    input_files: list[pathlib.Path],
-) -> str:
-    h = hashlib.sha256()
-    h.update(f"ver={GENERATOR_VERSION};role={role}\n".encode())
-    h.update(f"disabled={explicitly_disabled};enabled={enabled}\n".encode())
-    h.update(f"index={face_index};mode={mode};thr={threshold};gamma={gamma:.4f}\n".encode())
-    if font_path is not None and font_path.is_file():
-        st = font_path.stat()
-        h.update(f"font={font_path.resolve()};sz={st.st_size};mt={st.st_mtime_ns}\n".encode())
-    else:
-        h.update(b"font=NONE\n")
-    for p in input_files:
-        if p.is_file():
-            h.update(p.name.encode("utf-8"))
-            h.update(p.read_bytes())
-    return h.hexdigest()[:32]
-
-
 def read_existing_stamp(path: pathlib.Path) -> str | None:
     if not path.is_file():
         return None
@@ -359,35 +140,6 @@ def read_existing_stamp(path: pathlib.Path) -> str | None:
     except OSError:
         return None
     return None
-
-
-def write_ui_stub(out_path: pathlib.Path, stamp: str, reason: str) -> None:
-    code = f"""// GENERATOR_STAMP: {stamp}
-// Auto-generated by tools/gen_builtin_fonts.py (stub: {reason})
-// Do not edit by hand; this file is gitignored.
-
-constexpr uint16_t kUiGlyphCount = 0u;
-static const UiGlyphEntry kUiGlyphs[1] UI_FONT_PROGMEM = {{{{0u, 0u, 0u, 0u, 0u, 0}}}};
-static const uint8_t kUiBitmaps[1] UI_FONT_PROGMEM = {{0x00}};
-"""
-    out_path.write_text(code, encoding="utf-8")
-
-
-def write_full_stub(out_path: pathlib.Path, stamp: str, reason: str) -> None:
-    code = f"""// GENERATOR_STAMP: {stamp}
-// Auto-generated by tools/gen_builtin_fonts.py (stub: {reason})
-// Do not edit by hand; this file is gitignored.
-
-constexpr uint16_t kFullPropCount = 0u;
-constexpr uint16_t kFullFixedCount = 0u;
-constexpr uint32_t kFullDataHash = 0u;
-constexpr uint32_t kFullStorageBytes = 0u;
-static const FullPropEntry kFullPropEntries[1] FULL_FONT_PROGMEM = {{{{0u, 0u, 0u, 0u, 0u, 0}}}};
-static const uint8_t kFullPropBitmaps[1] FULL_FONT_PROGMEM = {{0x00}};
-static const uint16_t kFullFixedCps[1] FULL_FONT_PROGMEM = {{0u}};
-static const uint8_t kFullFixedBitmaps[1][32] FULL_FONT_PROGMEM = {{{{0x00}}}};
-"""
-    out_path.write_text(code, encoding="utf-8")
 
 
 def pack_1bit_rows(img, threshold: int) -> bytes:
@@ -542,435 +294,138 @@ def bake_left_bearing(
     return new_gw, bytes(out)
 
 
-def blit_into_16x16(gw: int, gh: int, off_x: int, off_y: int, packed: bytes) -> bytes:
-    """Place a tight 1-bit glyph bitmap into a fixed 16x16 (32-byte) cell."""
-    out = bytearray(32)
-    row_bytes = (gw + 7) // 8
-    dx = max(0, min(16 - gw, off_x))
-    dy = max(0, min(16 - gh, off_y))
-    for sy in range(gh):
-        ty = dy + sy
-        if ty < 0 or ty >= 16:
+def fusion_codepoints(font_path: pathlib.Path) -> set[int]:
+    """Read the bundled TTF's Unicode format-12 cmap, including non-BMP Han."""
+    data = font_path.read_bytes()
+    table_count = struct.unpack_from(">H", data, 4)[0]
+    for i in range(table_count):
+        tag, _, base, length = struct.unpack_from(">4sIII", data, 12 + 16 * i)
+        if tag != b"cmap":
             continue
-        src_row = sy * row_bytes
-        dst_row = ty * 2
-        for sx in range(gw):
-            if packed[src_row + (sx >> 3)] & (0x80 >> (sx & 7)):
-                tx = dx + sx
-                if 0 <= tx < 16:
-                    out[dst_row + (tx >> 3)] |= (0x80 >> (tx & 7))
-    return bytes(out)
+        cmap = memoryview(data)[base:base + length]
+        count = struct.unpack_from(">H", cmap, 2)[0]
+        for j in range(count):
+            platform, encoding, offset = struct.unpack_from(">HHI", cmap, 4 + 8 * j)
+            if (platform, encoding) != (3, 10) or struct.unpack_from(">H", cmap, offset)[0] != 12:
+                continue
+            groups = struct.unpack_from(">I", cmap, offset + 12)[0]
+            result = set()
+            for k in range(groups):
+                first, last, glyph = struct.unpack_from(">III", cmap, offset + 16 + k * 12)
+                if first > last or last > 0x10FFFF:
+                    raise ValueError("Invalid Fusion Pixel cmap group")
+                result.update(range(first + (glyph == 0), last + 1))
+            return result
+    raise ValueError("Bundled Fusion Pixel font has no Unicode format-12 cmap")
 
 
-def generate_ui_data(
-    font_path: pathlib.Path,
-    face_index: int,
-    mode: str,
-    threshold: int,
-    gamma: float,
-    ui_cps: list[int],
-    out_path: pathlib.Path,
-    stamp: str,
-    Image,
-    ImageDraw,
-    ImageFont,
-) -> tuple[int, int]:
-    size = 12
-    font = ImageFont.truetype(str(font_path), size=size, index=face_index)
-    font_aa = ImageFont.truetype(str(font_path), size=size * AA_OVERSAMPLE, index=face_index) if mode == "aa" else None
-    gamma_lut = build_gamma_lut(gamma) if mode == "aa" else None
-    v_shift = compute_vertical_shift(font, size, mode)
-
-    notdef_sig = None
-    try:
-        nd = render_glyph(font, font_aa, "\uFFFE", mode, threshold, v_shift, Image, ImageDraw, gamma_lut)
-        if nd[0] > 0 and nd[1] > 0 and nd[5]:
-            notdef_sig = (nd[0], nd[1], nd[5])
-    except Exception:
-        notdef_sig = None
-
-    entries = []
-    bitmaps = bytearray()
-    for cp in ui_cps:
-        gw, gh, adv, off_x, off_y, packed = render_glyph(
-            font, font_aa, chr(cp), mode, threshold, v_shift, Image, ImageDraw, gamma_lut
-        )
-        if (
-            notdef_sig is not None
-            and cp >= 0x80
-            and cp not in (0x25A1, 0x3000)
-            and (gw, gh, packed) == notdef_sig
-        ):
-            continue
-        gw, packed = bake_left_bearing(gw, gh, off_x, adv, size, packed)
-        bmp_off = len(bitmaps)
-        if bmp_off > 0xFFFF:
-            raise ValueError(f"12px UI bitmap pool exceeded uint16_t offset limit ({bmp_off} > 65535)")
-        bitmaps.extend(packed)
-        entries.append((cp, bmp_off, gw, gh, adv, off_y))
-
-    lines = [
-        f"// GENERATOR_STAMP: {stamp}",
-        f"// Auto-generated by tools/gen_builtin_fonts.py from {font_path.name} (12px UI, mode={mode})",
-        "// Do not edit by hand; this file is gitignored.",
-        "",
-        f"constexpr uint16_t kUiGlyphCount = {len(entries)}u;",
-        "",
-        f"static const UiGlyphEntry kUiGlyphs[{max(1, len(entries))}] UI_FONT_PROGMEM = {{",
-    ]
-    if entries:
-        for cp, bmp_off, gw, gh, adv, off_y in entries:
-            lines.append(f"    {{0x{cp:04X}u, {bmp_off}u, {gw}u, {gh}u, {adv}u, {off_y}}},")
-    else:
-        lines.append("    {0u, 0u, 0u, 0u, 0u, 0},")
-    lines.append("};")
-    lines.append("")
-    lines.append(f"static const uint8_t kUiBitmaps[{max(1, len(bitmaps))}] UI_FONT_PROGMEM = {{")
-    if bitmaps:
-        for i in range(0, len(bitmaps), 16):
-            chunk = ", ".join(f"0x{b:02X}" for b in bitmaps[i:i + 16])
-            lines.append(f"    {chunk},")
-    else:
-        lines.append("    0x00,")
-    lines.append("};")
-    lines.append("")
-
-    out_path.write_text("\n".join(lines), encoding="utf-8")
-    total_bytes = len(entries) * 8 + len(bitmaps)
-    return len(entries), total_bytes
+def bitmap_lines(name: str, data: bytes) -> list[str]:
+    lines = [f"static const uint8_t {name}[] INKSLIP_PROGMEM = {{"]
+    for i in range(0, len(data), 16):
+        lines.append("    " + ", ".join(f"0x{v:02X}" for v in data[i:i+16]) + ",")
+    return lines + ["};", ""]
 
 
-def generate_full_data(
-    font_path: pathlib.Path,
-    face_index: int,
-    mode: str,
-    threshold: int,
-    gamma: float,
-    full_cps: list[int],
-    out_path: pathlib.Path,
-    stamp: str,
-    Image,
-    ImageDraw,
-    ImageFont,
-) -> tuple[int, int, int]:
-    size = 16
-    font = ImageFont.truetype(str(font_path), size=size, index=face_index)
-    font_aa = ImageFont.truetype(str(font_path), size=size * AA_OVERSAMPLE, index=face_index) if mode == "aa" else None
-    gamma_lut = build_gamma_lut(gamma) if mode == "aa" else None
-    v_shift = compute_vertical_shift(font, size, mode)
-
-    # Probe .notdef signature so missing glyphs in the source font are skipped rather than stored as tofu.
-    notdef_sig = None
-    try:
-        nd = render_glyph(font, font_aa, "\uFFFE", mode, threshold, v_shift, Image, ImageDraw, gamma_lut)
-        if nd[0] > 0 and nd[1] > 0 and nd[5]:
-            notdef_sig = (nd[0], nd[1], nd[5])
-    except Exception:
-        notdef_sig = None
-
-    prop_entries = []
-    prop_bitmaps = bytearray()
-    fixed_cps = []
-    fixed_bitmaps = []
-    skipped = 0
-
-    for cp in full_cps:
-        ch = chr(cp)
-        gw, gh, adv, off_x, off_y, packed = render_glyph(
-            font, font_aa, ch, mode, threshold, v_shift, Image, ImageDraw, gamma_lut
-        )
-        # Skip .notdef glyphs for non-ASCII, non-whitespace characters (preserve U+25A1 '□' and U+3000 ideographic space)
-        if (
-            notdef_sig is not None
-            and cp >= 0x80
-            and cp not in (0x25A1, 0x3000)
-            and (gw, gh, packed) == notdef_sig
-        ):
-            skipped += 1
-            continue
-
-        # Route full-width 16px glyphs (adv == 16, fits in 16x16 cell) to compact fixed-cell table (34 B/glyph).
-        if cp >= 0x80 and adv == 16 and gw <= 16 and gh <= 16 and off_y >= -2 and (off_y + gh) <= 18:
-            cell = blit_into_16x16(gw, gh, off_x, off_y, packed) if (gw > 0 and gh > 0) else bytes(32)
-            fixed_cps.append(cp)
-            fixed_bitmaps.append(cell)
-        else:
-            gw, packed = bake_left_bearing(gw, gh, off_x, adv, size, packed)
-            bmp_off = len(prop_bitmaps)
-            prop_bitmaps.extend(packed)
-            prop_entries.append((cp, bmp_off, gw, gh, adv, off_y))
-
-    hasher = bytearray()
-    hasher.extend(f"16:{len(prop_entries)}:{len(fixed_cps)}:{font_path.name}".encode("utf-8"))
-    for cp in fixed_cps[:64]:
-        hasher.extend(cp.to_bytes(2, "little"))
-    if fixed_bitmaps:
-        hasher.extend(fixed_bitmaps[0])
-        hasher.extend(fixed_bitmaps[-1])
-    data_hash = fnv1a_32(bytes(hasher)) or 1
-
-    storage_bytes = (
-        len(prop_entries) * 10
-        + len(prop_bitmaps)
-        + len(fixed_cps) * 2
-        + len(fixed_bitmaps) * 32
-    )
-
-    lines = [
-        f"// GENERATOR_STAMP: {stamp}",
-        f"// Auto-generated by tools/gen_builtin_fonts.py from {font_path.name} (16px Full, mode={mode}, skipped={skipped})",
-        "// Do not edit by hand; this file is gitignored.",
-        "",
-        f"constexpr uint16_t kFullPropCount = {len(prop_entries)}u;",
-        f"constexpr uint16_t kFullFixedCount = {len(fixed_cps)}u;",
-        f"constexpr uint32_t kFullDataHash = 0x{data_hash:08X}u;",
-        f"constexpr uint32_t kFullStorageBytes = {storage_bytes}u;",
-        "",
-        f"static const FullPropEntry kFullPropEntries[{max(1, len(prop_entries))}] FULL_FONT_PROGMEM = {{",
-    ]
-    if prop_entries:
-        for cp, bmp_off, gw, gh, adv, off_y in prop_entries:
-            lines.append(f"    {{0x{cp:04X}u, {bmp_off}u, {gw}u, {gh}u, {adv}u, {off_y}}},")
-    else:
-        lines.append("    {0u, 0u, 0u, 0u, 0u, 0},")
-    lines.append("};")
-    lines.append("")
-    lines.append(f"static const uint8_t kFullPropBitmaps[{max(1, len(prop_bitmaps))}] FULL_FONT_PROGMEM = {{")
-    if prop_bitmaps:
-        for i in range(0, len(prop_bitmaps), 16):
-            chunk = ", ".join(f"0x{b:02X}" for b in prop_bitmaps[i:i + 16])
-            lines.append(f"    {chunk},")
-    else:
-        lines.append("    0x00,")
-    lines.append("};")
-    lines.append("")
-    lines.append(f"static const uint16_t kFullFixedCps[{max(1, len(fixed_cps))}] FULL_FONT_PROGMEM = {{")
-    if fixed_cps:
-        for i in range(0, len(fixed_cps), 12):
-            chunk = ", ".join(f"0x{cp:04X}u" for cp in fixed_cps[i:i + 12])
-            lines.append(f"    {chunk},")
-    else:
-        lines.append("    0u,")
-    lines.append("};")
-    lines.append("")
-    lines.append(f"static const uint8_t kFullFixedBitmaps[{max(1, len(fixed_bitmaps))}][32] FULL_FONT_PROGMEM = {{")
-    if fixed_bitmaps:
-        for cell in fixed_bitmaps:
-            chunk = ",".join(f"0x{b:02X}" for b in cell)
-            lines.append(f"    {{{chunk}}},")
-    else:
-        lines.append("    {0x00},")
-    lines.append("};")
-    lines.append("")
-
-    out_path.write_text("\n".join(lines), encoding="utf-8")
-    return len(prop_entries) + len(fixed_cps), storage_bytes, skipped
-
-
-def run_generation(
-    repo_root: pathlib.Path,
-    cli_font: str | None = None,
-    cli_index: int | None = None,
-    cli_mode: str | None = None,
-    cli_threshold: int | None = None,
-    cli_gamma: float | None = None,
-    cli_ui_font: str | None = None,
-    cli_ui_index: int | None = None,
-    cli_ui_mode: str | None = None,
-    cli_ui_threshold: int | None = None,
-    cli_ui_gamma: float | None = None,
-    cli_body_font: str | None = None,
-    cli_body_index: int | None = None,
-    cli_body_mode: str | None = None,
-    cli_body_threshold: int | None = None,
-    cli_body_gamma: float | None = None,
-    cli_no_full: bool = False,
-    force: bool = False,
-) -> int:
-    locales_dir = repo_root / "locales"
-    locale_files = sorted(locales_dir.glob("*.json")) if locales_dir.is_dir() else []
-    ui_sources = [] if locale_files else [
-        repo_root / "firmware" / "lib" / "ui" / "i18n.cpp",
-        repo_root / "firmware" / "lib" / "services" / "lunar_calendar.cpp",
-    ]
-    extra_file = repo_root / "tools" / "full_font_extra.txt"
-    gfx_dir = repo_root / "firmware" / "lib" / "gfx"
-    ui_out = gfx_dir / "builtin_ui_cjk_font_data.inc"
-    full_out = gfx_dir / "builtin_full_cjk_font_data.inc"
-
-    bundled_ui = repo_root / "tools/fonts/fusion-pixel/fusion-pixel-12px-monospaced-zh_hans.ttf"
-    ui_candidates = [*discover_local_fonts(repo_root, "ui"), str(bundled_ui), *CANDIDATE_FONTS]
-    body_candidates = [*discover_local_fonts(repo_root, "body"), *CANDIDATE_FONTS]
-
-    ui_font_path, ui_disabled = resolve_font_path(
-        cli_ui_font, "INKSLIP_UI_FONT", cli_font, candidates=ui_candidates
-    )
-    ui_index = resolve_int_option(cli_ui_index, "INKSLIP_UI_FONT_INDEX", cli_index, "INKSLIP_FONT_INDEX", 0)
-    ui_raw_mode = resolve_str_option(cli_ui_mode, "INKSLIP_UI_FONT_MODE", cli_mode, "INKSLIP_FONT_MODE", "auto")
-    ui_mode = resolve_mode(ui_raw_mode, ui_font_path)
-    ui_threshold = resolve_int_option(
-        cli_ui_threshold, "INKSLIP_UI_FONT_THRESHOLD", cli_threshold, "INKSLIP_FONT_THRESHOLD", 90
-    )
-    ui_gamma = resolve_float_option(
-        cli_ui_gamma, "INKSLIP_UI_FONT_GAMMA", cli_gamma, "INKSLIP_FONT_GAMMA", 1.0
-    )
-
-    body_font_path, body_disabled = resolve_font_path(
-        cli_body_font, "INKSLIP_BODY_FONT", cli_font, candidates=body_candidates
-    )
-    body_index = resolve_int_option(cli_body_index, "INKSLIP_BODY_FONT_INDEX", cli_index, "INKSLIP_FONT_INDEX", 0)
-    body_raw_mode = resolve_str_option(cli_body_mode, "INKSLIP_BODY_FONT_MODE", cli_mode, "INKSLIP_FONT_MODE", "auto")
-    body_mode = resolve_mode(body_raw_mode, body_font_path)
-    body_threshold = resolve_int_option(
-        cli_body_threshold, "INKSLIP_BODY_FONT_THRESHOLD", cli_threshold, "INKSLIP_FONT_THRESHOLD", 90
-    )
-    body_gamma = resolve_float_option(
-        cli_body_gamma, "INKSLIP_BODY_FONT_GAMMA", cli_gamma, "INKSLIP_FONT_GAMMA", 1.0
-    )
-    enable_full = (not cli_no_full) and env_bool_enabled("INKSLIP_FULL_FONT", True)
-
-    ui_stamp = compute_stamp(
-        "ui", ui_font_path, ui_disabled, ui_index, ui_mode, ui_threshold, ui_gamma, True,
-        [*locale_files, *ui_sources],
-    )
-    full_stamp = compute_stamp(
-        "body", body_font_path, body_disabled, body_index, body_mode, body_threshold, body_gamma, enable_full,
-        [extra_file],
-    )
-
-    need_ui = force or read_existing_stamp(ui_out) != ui_stamp
-    need_full = force or read_existing_stamp(full_out) != full_stamp
-    if not need_ui and not need_full:
-        print(f"[FONT] Built-in font data up to date (ui={ui_stamp[:8]}, body={full_stamp[:8]})")
+def run_generation(repo_root: pathlib.Path, cli_no_full: bool = False, force: bool = False) -> int:
+    font_path = repo_root / "tools/fonts/fusion-pixel/fusion-pixel-12px-monospaced-zh_hans.ttf"
+    if not font_path.is_file():
+        raise FileNotFoundError(f"Required Fusion Pixel UI font missing: {font_path}")
+    locales = sorted((repo_root / "locales").glob("*.json"))
+    gfx = repo_root / "firmware/lib/gfx"
+    variable_out = gfx / "builtin_ui_cjk_font_data.inc"
+    fixed_out = gfx / "builtin_full_cjk_font_data.inc"
+    full = not cli_no_full and env_bool_enabled("INKSLIP_FULL_FONT")
+    digest = hashlib.sha256(bytes([full]))
+    for path in (pathlib.Path(__file__), font_path, *locales):
+        digest.update(path.read_bytes())
+    stamp = digest.hexdigest()[:32]
+    if not force and all(read_existing_stamp(p) == stamp for p in (variable_out, fixed_out)):
+        print("[FONT] Embedded Fusion Pixel 12px up to date")
         return 0
 
-    gfx_dir.mkdir(parents=True, exist_ok=True)
+    from PIL import Image, ImageDraw, ImageFont
+    font = ImageFont.truetype(str(font_path), size=12)
+    shift = compute_vertical_shift(font, 12, "mono")
+    required = set(collect_ui_chars([], locales))
+    cps = set(required)
+    if full:
+        # Omit the 11,172 precomposed Hangul syllables to fit the OTA partition.
+        cps.update(cp for cp in fusion_codepoints(font_path)
+                   if cp >= 0x20 and not 0xAC00 <= cp <= 0xD7A3 and not 0x7F <= cp <= 0x9F)
 
-    pil_modules = None
-    pil_missing = False
+    missing = render_glyph(font, None, "\uFFFE", "mono", 128, shift, Image, ImageDraw)
+    entries = []
+    variable = bytearray()
+    blocks = {}
+    fixed = bytearray()
+    fixed_count = 0
+    pending = bits = 0
+    glyph_hash = hashlib.sha256()
+    for cp in sorted(cps):
+        ch = chr(cp)
+        w, h, advance, x, y, bitmap = render_glyph(font, None, ch, "mono", 128, shift, Image, ImageDraw)
+        # Skip combining marks, oversized artwork and unmapped placeholders.
+        if (advance not in (6, 12) or w > 12 or h > 12 or
+                (not ch.isspace() and (not any(bitmap) or (w, h, bitmap) == (missing[0], missing[1], missing[5])))):
+            if cp in required:
+                raise ValueError(f"Fusion Pixel is missing required UI glyph U+{cp:04X}")
+            continue
+        w, bitmap = bake_left_bearing(w, h, x, advance, 12, bitmap)
+        glyph_hash.update(struct.pack("<IBBBb", cp, w, h, advance, y))
+        glyph_hash.update(bitmap)
 
-    def load_pil():
-        nonlocal pil_modules, pil_missing
-        if pil_modules is not None:
-            return pil_modules
-        if pil_missing:
-            return None
-        try:
-            from PIL import Image, ImageDraw, ImageFont
-            pil_modules = (Image, ImageDraw, ImageFont)
-            return pil_modules
-        except ImportError:
-            pil_missing = True
-            print(
-                "[FONT] WARNING: Python Pillow (PIL) is not installed; generating empty built-in CJK stubs.\n"
-                "       Run `pip install pillow` to enable built-in 12px UI and 16px full CJK fonts.",
-                file=sys.stderr,
-            )
-            return None
-
-    if need_ui:
-        if ui_disabled:
-            print("[FONT] WARNING: UI font disabled -> generating empty 12px UI stub.")
-            write_ui_stub(ui_out, ui_stamp, "disabled")
-        elif ui_font_path is None:
-            print(
-                "[FONT] WARNING: No system CJK font found for 12px UI; generating empty stub.\n"
-                "       Set INKSLIP_UI_FONT=/path/to/font.ttc (or INKSLIP_FONT) for Chinese UI.",
-                file=sys.stderr,
-            )
-            write_ui_stub(ui_out, ui_stamp, "no font found")
+        # Most 12px glyphs have a blank top row and right column. Store just
+        # the 11x11 ink area, MSB first, without padding between rows or glyphs.
+        if (advance == w == 12 and y >= 1 and y + h <= 12
+                and not any(v & 0x1F for v in bitmap[1::2])):
+            block = blocks.setdefault(cp >> 5, [fixed_count, 0])
+            block[1] |= 1 << (cp & 31)
+            fixed_count += 1
+            for row in range(1, 12):
+                value = struct.unpack_from(">H", bitmap, 2 * (row - y))[0] >> 5 if y <= row < y + h else 0
+                pending = (pending << 11) | value
+                bits += 11
+                while bits >= 8:
+                    bits -= 8
+                    fixed.append(pending >> bits)
+                    pending &= (1 << bits) - 1
         else:
-            pil = load_pil()
-            if pil is None:
-                write_ui_stub(ui_out, ui_stamp, "pillow missing")
-            else:
-                Image, ImageDraw, ImageFont = pil
-                ui_cps = collect_ui_chars(ui_sources, locale_files)
-                ui_count, ui_bytes = generate_ui_data(
-                    ui_font_path, ui_index, ui_mode, ui_threshold, ui_gamma, ui_cps, ui_out, ui_stamp,
-                    Image, ImageDraw, ImageFont,
-                )
-                print(
-                    f"[FONT] Generated 12px UI font: {ui_count} glyphs (ASCII+CJK), "
-                    f"{ui_bytes} B Flash ({ui_font_path.name}, mode={ui_mode})"
-                )
-
-    if need_full:
-        if not enable_full:
-            write_full_stub(full_out, full_stamp, "INKSLIP_FULL_FONT=0")
-            print("[FONT] Skipped 16px Full CJK font (INKSLIP_FULL_FONT=0); 12px UI font active.")
-        elif body_disabled:
-            print("[FONT] WARNING: Body font disabled -> generating empty 16px full stub.")
-            write_full_stub(full_out, full_stamp, "disabled")
-        elif body_font_path is None:
-            print(
-                "[FONT] WARNING: No system CJK font found for 16px body; generating empty stub.\n"
-                "       Set INKSLIP_BODY_FONT=/path/to/font.ttc (or INKSLIP_FONT) for built-in reading font.",
-                file=sys.stderr,
-            )
-            write_full_stub(full_out, full_stamp, "no font found")
-        else:
-            pil = load_pil()
-            if pil is None:
-                write_full_stub(full_out, full_stamp, "pillow missing")
-            else:
-                Image, ImageDraw, ImageFont = pil
-                full_cps = sorted(set(range(0x20, 0x7F)) | collect_gb2312_chars() | collect_extra_chars(extra_file))
-                full_count, full_bytes, skipped = generate_full_data(
-                    body_font_path, body_index, body_mode, body_threshold, body_gamma, full_cps, full_out, full_stamp,
-                    Image, ImageDraw, ImageFont,
-                )
-                print(
-                    f"[FONT] Generated 16px Full CJK font: {full_count} glyphs ({skipped} missing skipped), "
-                    f"{full_bytes} B Flash ({body_font_path.name}, mode={body_mode})"
-                )
-
+            entries.append((cp, len(variable), w, h, advance, y))
+            variable.extend(bitmap)
+    if bits:
+        fixed.append(pending << (8 - bits))
+    fixed.extend(b"\0\0")  # safe read-ahead for the last packed row
+    count = fixed_count + len(entries)
+    if count > 65535 or len(variable) > 65535:
+        raise ValueError("Fusion Pixel exceeds 16-bit index capacity")
+    header = [f"// GENERATOR_STAMP: {stamp}", "// Generated by tools/gen_builtin_fonts.py. Do not edit."]
+    var_lines = header + ["static const GlyphEntry kVariable[] INKSLIP_PROGMEM = {"]
+    for cp, off, w, h, advance, y in entries:
+        var_lines.append(f"    {{0x{cp:X}, {off}, {w}, {h}, {advance}, {y}}},")
+    var_lines += ["};"] + bitmap_lines("kVariableBits", variable)
+    fixed_lines = header + [
+        f"constexpr uint16_t kGlyphCount = {count};",
+        f"constexpr uint32_t kFontHash = 0x{glyph_hash.hexdigest()[:8]}u;",
+        "static const GlyphBlock kBlocks[] INKSLIP_PROGMEM = {",
+    ]
+    for block, (index, mask) in blocks.items():
+        fixed_lines.append(f"    {{{block}, {index}, 0x{mask:08X}u}},")
+    fixed_lines += ["};"] + bitmap_lines("kPackedBits", fixed)
+    gfx.mkdir(parents=True, exist_ok=True)
+    variable_out.write_text("\n".join(var_lines), encoding="utf-8")
+    fixed_out.write_text("\n".join(fixed_lines), encoding="utf-8")
+    size = len(fixed) + len(variable) + 8 * len(blocks) + 12 * len(entries)
+    print(f"[FONT] Fusion Pixel 12px: {count} glyphs ({fixed_count} packed), {size} B Flash")
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate InkSlip built-in PROGMEM CJK font data.")
-    parser.add_argument("--font", default=None, help="Shared TTF/TTC/OTF font path (or 'none' for empty stubs)")
-    parser.add_argument("--index", type=int, default=None, help="Shared face index inside TTC")
-    parser.add_argument("--mode", choices=["auto", "mono", "aa"], default=None)
-    parser.add_argument("--threshold", type=int, default=None, help="Shared AA binarization threshold (0..255)")
-    parser.add_argument("--gamma", type=float, default=None, help="Shared AA stroke gamma (>0, default 1.0)")
-    parser.add_argument("--ui-font", default=None, help="Override 12px UI font path (or 'none')")
-    parser.add_argument("--ui-index", type=int, default=None, help="Override 12px UI face index inside TTC")
-    parser.add_argument("--ui-mode", choices=["auto", "mono", "aa"], default=None)
-    parser.add_argument("--ui-threshold", type=int, default=None, help="Override 12px UI AA threshold (0..255)")
-    parser.add_argument("--ui-gamma", type=float, default=None, help="Override 12px UI AA stroke gamma")
-    parser.add_argument("--body-font", default=None, help="Override 16px body font path (or 'none')")
-    parser.add_argument("--body-index", type=int, default=None, help="Override 16px body face index inside TTC")
-    parser.add_argument("--body-mode", choices=["auto", "mono", "aa"], default=None)
-    parser.add_argument("--body-threshold", type=int, default=None, help="Override 16px body AA threshold (0..255)")
-    parser.add_argument("--body-gamma", type=float, default=None, help="Override 16px body AA stroke gamma")
-    parser.add_argument("--no-full", action="store_true", help="Skip 16px full font (generate 12px UI only)")
-    parser.add_argument("--force", action="store_true", help="Force regeneration ignoring cache stamp")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-full", action="store_true", help="Limit the embedded font to UI strings")
+    parser.add_argument("--force", action="store_true", help="Regenerate even when the cache is current")
     args = parser.parse_args()
-
-    repo_root = pathlib.Path(__file__).resolve().parent.parent
-    return run_generation(
-        repo_root=repo_root,
-        cli_font=args.font,
-        cli_index=args.index,
-        cli_mode=args.mode,
-        cli_threshold=args.threshold,
-        cli_gamma=args.gamma,
-        cli_ui_font=args.ui_font,
-        cli_ui_index=args.ui_index,
-        cli_ui_mode=args.ui_mode,
-        cli_ui_threshold=args.ui_threshold,
-        cli_ui_gamma=args.ui_gamma,
-        cli_body_font=args.body_font,
-        cli_body_index=args.body_index,
-        cli_body_mode=args.body_mode,
-        cli_body_threshold=args.body_threshold,
-        cli_body_gamma=args.body_gamma,
-        cli_no_full=args.no_full,
-        force=args.force,
-    )
+    return run_generation(pathlib.Path(__file__).resolve().parent.parent, args.no_full, args.force)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

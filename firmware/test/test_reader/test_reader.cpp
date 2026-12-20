@@ -4,7 +4,7 @@
 #include <unity.h>
 
 #include "bookmark_store.h"
-#include "builtin_ascii_font.h"
+#include "builtin_fusion_font.h"
 #include "chapter_scanner.h"
 #include "font_format.h"
 #include "font_renderer.h"
@@ -59,8 +59,8 @@ std::string collectVisibleBytes(const hal::IReadStream& stream, const reader::Pa
 }  // namespace
 
 void test_paginator_bom_crlf_empty_lines_and_no_trailing_newline() {
-    gfx::BuiltinAsciiFont ascii(12, 14);
-    gfx::FontRenderer font(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
     reader::TextPaginator paginator(font, {.maxWidthPx = 200, .maxLines = 6});
 
     // UTF-8 BOM + CRLF + empty line + final line with no newline
@@ -78,9 +78,9 @@ void test_paginator_bom_crlf_empty_lines_and_no_trailing_newline() {
 }
 
 void test_paginator_chinese_kinsoku_prevents_line_start_punctuation() {
-    // Each CJK char falls back to 16px width when using 16px BuiltinAsciiFont
-    gfx::BuiltinAsciiFont ascii(16, 18);
-    gfx::FontRenderer font(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
+    font.setTargetPixelSize(16);
     // Max width 64px = exactly 4 CJK chars (16*4)
     reader::TextPaginator paginator(font, {.maxWidthPx = 64, .maxLines = 4, .fontPixelSize = 16, .kinsokuEnabled = true});
 
@@ -97,8 +97,8 @@ void test_paginator_chinese_kinsoku_prevents_line_start_punctuation() {
 }
 
 void test_paginator_malformed_utf8_and_long_stream_no_loss_no_dup() {
-    gfx::BuiltinAsciiFont ascii(12, 14);
-    gfx::FontRenderer font(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
     reader::TextPaginator paginator(font, {.maxWidthPx = 140, .maxLines = 4});
 
     // Build > 1.2 KB stream crossing multiple 512B windows, including invalid UTF-8 bytes
@@ -129,8 +129,8 @@ void test_paginator_malformed_utf8_and_long_stream_no_loss_no_dup() {
 }
 
 void test_page_index_resumable_and_reader_forward_backward_consistency() {
-    gfx::BuiltinAsciiFont ascii(12, 14);
-    gfx::FontRenderer font(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
 
     std::string book;
     for (int i = 0; i < 30; ++i) {
@@ -374,8 +374,8 @@ void test_page_index_transient_read_error_does_not_mark_complete() {
         hal::MemoryReadStream inner_;
     };
 
-    gfx::BuiltinAsciiFont ascii(12, 14);
-    gfx::FontRenderer font(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
     std::string book;
     for (int i = 0; i < 20; ++i) {
         book += "Line " + std::to_string(i) + " verifying transient SD read failure recovery.\n";
@@ -426,8 +426,8 @@ public:
 };
 
 void test_index_write_failure_keeps_first_unwritten_page() {
-    gfx::BuiltinAsciiFont ascii(12, 14);
-    gfx::FontRenderer font(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
     reader::TextPaginator paginator(font, {.maxLines = 1});
     hal::MemoryReadStream text("a\nb\nc\nd");
     reader::PageIndex index;
@@ -443,8 +443,8 @@ void test_index_write_failure_keeps_first_unwritten_page() {
 }
 
 void test_no_flash_reader_rewinds_and_moves_beyond_window() {
-    gfx::BuiltinAsciiFont ascii(12, 14);
-    gfx::FontRenderer font(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
     reader::ReaderEngine engine(font, {.maxLines = 1});
     std::string text(200, '\n');
     hal::MemoryReadStream stream(text.c_str());
@@ -471,8 +471,8 @@ void test_bookmark_record_rejects_damaged_offsets() {
 }
 
 void test_reader_remains_usable_when_index_storage_is_full() {
-    gfx::BuiltinAsciiFont ascii(12,14);
-    gfx::FontRenderer font(&ascii);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
     reader::ReaderEngine engine(font, {.maxLines=1});
     std::string book(180, '\n');
     hal::MemoryReadStream stream(book.c_str());
@@ -484,12 +484,11 @@ void test_reader_remains_usable_when_index_storage_is_full() {
 }
 
 void test_paginator_tab_indent_and_zero_width_chars() {
-    gfx::BuiltinAsciiFont ascii(16, 18);
-    gfx::FontRenderer font(&ascii);
-    // 16px font: '\t' = 32px, ASCII 'A'/'B'/'C' = 7px, ' ' = 5px, zero-width chars = 0px.
-    // Width = 46px fits "\t" (32) + "A" (7) + zero-width (0) + "B" (7) = 46px on line 1,
-    // and wraps " C" (5 + 7 = 12px) onto line 2.
-    reader::TextPaginator paginator(font, {.maxWidthPx = 46, .maxLines = 4, .fontPixelSize = 16});
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
+    font.setTargetPixelSize(16);
+    // A 32px tab and two 8px letters fit exactly. The following space and C wrap.
+    reader::TextPaginator paginator(font, {.maxWidthPx = 48, .maxLines = 4, .fontPixelSize = 16});
 
     const char text[] = "\tA\xE2\x80\x8B\xEF\xBB\xBF" "B C";
     hal::MemoryReadStream stream(text, sizeof(text) - 1);
@@ -497,8 +496,8 @@ void test_paginator_tab_indent_and_zero_width_chars() {
     const auto page = paginator.layoutPage(stream, 0);
     TEST_ASSERT_TRUE(page.reachedEof);
     TEST_ASSERT_EQUAL_UINT8(2, page.lineCount);
-    TEST_ASSERT_EQUAL_UINT16(46, page.lines[0].pixelWidth);
-    TEST_ASSERT_EQUAL_UINT16(12, page.lines[1].pixelWidth);
+    TEST_ASSERT_EQUAL_UINT16(48, page.lines[0].pixelWidth);
+    TEST_ASSERT_EQUAL_UINT16(16, page.lines[1].pixelWidth);
     TEST_ASSERT_EQUAL_STRING(text, collectVisibleBytes(stream, page).c_str());
 }
 
