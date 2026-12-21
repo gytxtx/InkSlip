@@ -18,7 +18,12 @@ struct SystemBarState {
 // Non-virtual value type with all-zero defaults so owning Compositor stays in .bss (ADR-0011).
 class SystemBar final {
 public:
-    static constexpr int16_t kHeight = 16;
+    static constexpr int16_t kHeight = 18;
+    static constexpr int16_t kLargeHeight = 22;
+
+    static int16_t heightFor(core::Rect viewport) {
+        return viewport.h >= 200 ? kLargeHeight : kHeight;
+    }
 
     void setEnabled(bool enabled) { disabled_ = !enabled; }
     bool visible() const { return !disabled_; }
@@ -28,7 +33,7 @@ public:
     const SystemBarState& state() const { return state_; }
 
     core::Rect bounds(core::Rect viewport) const {
-        return {0, 0, viewport.w, kHeight};
+        return {0, 0, viewport.w, heightFor(viewport)};
     }
 
     void render(gfx::Canvas& canvas, const gfx::FontRenderer& font,

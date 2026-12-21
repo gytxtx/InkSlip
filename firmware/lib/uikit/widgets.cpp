@@ -1,4 +1,5 @@
 #include "widgets.h"
+#include "icons.h"
 #include "qr_code.h"
 #include "utf8.h"
 
@@ -77,7 +78,7 @@ void ListView::drawRow(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
 
-    int16_t x = static_cast<int16_t>(rr.x + 4);
+    int16_t x = static_cast<int16_t>(rr.x + 6);
     const int16_t textY = static_cast<int16_t>(rr.y + (rr.h - 12) / 2);
 
     if (item.icon16Pgm) {
@@ -86,13 +87,33 @@ void ListView::drawRow(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
         x = static_cast<int16_t>(x + 20);
     }
 
-    int16_t rightLimit = static_cast<int16_t>(rr.right() - 4);
+    int16_t rightLimit = static_cast<int16_t>(rr.right() - 6);
+    if (item.chevron) {
+        const int16_t cy = static_cast<int16_t>(rr.y + (rr.h - 16) / 2);
+        canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rightLimit - 12), cy,
+                                     gfx::icons::kChevronRight16, 16, 16, ink);
+        rightLimit = static_cast<int16_t>(rightLimit - 14);
+    }
+
     if (item.secondary && item.secondary[0]) {
         const uint16_t sw = font.measureText(item.secondary);
-        const int16_t sx = static_cast<int16_t>(rightLimit - static_cast<int16_t>(sw));
-        if (sx > x + 16) {
-            font.drawText(canvas, sx, textY, item.secondary, ink);
-            rightLimit = static_cast<int16_t>(sx - 6);
+        if (item.badge) {
+            const int16_t bw = static_cast<int16_t>(sw + 8);
+            const int16_t bh = 14;
+            const int16_t bx = static_cast<int16_t>(rightLimit - bw);
+            const int16_t by = static_cast<int16_t>(rr.y + (rr.h - bh) / 2);
+            if (bx > x + 16) {
+                canvas.fillRect(bx, by, bw, bh, !focused);
+                font.drawText(canvas, static_cast<int16_t>(bx + 4),
+                              static_cast<int16_t>(by + (bh - 12) / 2), item.secondary, focused);
+                rightLimit = static_cast<int16_t>(bx - 5);
+            }
+        } else {
+            const int16_t sx = static_cast<int16_t>(rightLimit - static_cast<int16_t>(sw));
+            if (sx > x + 16) {
+                font.drawText(canvas, sx, textY, item.secondary, ink);
+                rightLimit = static_cast<int16_t>(sx - 6);
+            }
         }
     }
 
@@ -100,23 +121,23 @@ void ListView::drawRow(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
         font.drawTextEllipsis(canvas, x, textY, static_cast<uint16_t>(rightLimit - x),
                               item.primary, ink);
     }
-    if (!focused) {
-        canvas.drawHLine(rr.x, static_cast<int16_t>(rr.bottom() - 1), rr.w, false);
-    }
     font.setTargetPixelSize(prevPx);
 }
 
 void ListView::drawScrollbar(gfx::Canvas& canvas, core::Rect track) const {
-    if (track.empty() || count_ <= visibleRows_) return;
-    canvas.fillHalftone(track, 4);
+    if (track.empty() || count_ <= visibleRows_ || track.h < 12) return;
+    canvas.fillRect(track, false);
+    const int16_t lineX = static_cast<int16_t>(track.x + track.w / 2);
+    canvas.drawDottedVLine(lineX, track.y, track.h, 2, true);
+
     const int16_t thumbH = static_cast<int16_t>(
         (static_cast<uint32_t>(track.h) * visibleRows_) / count_);
-    const int16_t clampedH = thumbH < 8 ? 8 : thumbH;
+    const int16_t clampedH = thumbH < 10 ? 10 : (thumbH > track.h ? track.h : thumbH);
     const uint16_t maxScroll = static_cast<uint16_t>(count_ - visibleRows_);
     const int16_t travel = static_cast<int16_t>(track.h - clampedH);
     const int16_t thumbY = static_cast<int16_t>(
         track.y + (maxScroll > 0u ? (static_cast<uint32_t>(travel) * scrollTop_) / maxScroll : 0u));
-    canvas.fillRect(track.x, thumbY, track.w, clampedH, true);
+    canvas.fillRect(static_cast<int16_t>(lineX - 1), thumbY, 3, clampedH, true);
 }
 
 void TileGrid::configure(core::Rect area, uint16_t itemCount, int16_t minTileW, int16_t minTileH) {
@@ -191,62 +212,82 @@ FocusDelta TileGrid::moveFocus(int16_t delta) {
     return res;
 }
 
-void TileGrid::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
-                      const TileItem* items, uint16_t count, core::Rect damage) const {
-    if (!items || count == 0u || !area_.intersects(damage)) return;
+void drawModeTile(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect r,
+                  const uint8_t* iconPgm, uint8_t iconSize, const char* label, bool selected) {
+    if (r.empty()) return;
+    canvas.fillRect(r, selected);
+    if (!selected) {
+        canvas.drawRect(r, true);
+    }
+    const bool ink = !selected;
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
 
-    const uint16_t limit = count < count_ ? count : count_;
-    for (uint16_t i = 0; i < limit; ++i) {
-        const core::Rect r = tileRect(i);
-        if (!r.intersects(damage)) continue;
-        const bool focused = (i == selected_);
-        if (focused) {
-            canvas.fillRoundRect(r.x, r.y, r.w, r.h, 2, true);
-        } else {
-            canvas.fillRect(r, false);
-            canvas.drawRoundRect(r.x, r.y, r.w, r.h, 2, true);
-        }
-        const bool ink = !focused;
-        if (items[i].icon24Pgm && r.h >= 38) {
-            const int16_t ix = static_cast<int16_t>(r.x + (r.w - 24) / 2);
-            const int16_t iy = static_cast<int16_t>(r.y + (r.h - 38) / 2);
-            canvas.drawBitmap1BppProgmem(ix, iy, items[i].icon24Pgm, 24, 24, ink);
-            if (items[i].label) {
-                font.drawTextCentered(canvas, static_cast<int16_t>(r.x + 2),
-                                      static_cast<int16_t>(iy + 26),
-                                      static_cast<uint16_t>(r.w > 4 ? r.w - 4 : r.w),
-                                      items[i].label, ink);
-            }
-        } else if (items[i].label) {
+    if (iconPgm && r.h >= static_cast<int16_t>(iconSize + 14)) {
+        const int16_t gap = (r.h >= static_cast<int16_t>(iconSize + 24)) ? 6 : 3;
+        const int16_t blockH = static_cast<int16_t>(iconSize + gap + 12);
+        const int16_t ix = static_cast<int16_t>(r.x + (r.w - static_cast<int16_t>(iconSize)) / 2);
+        const int16_t iy = static_cast<int16_t>(r.y + (r.h - blockH) / 2);
+        canvas.drawBitmap1BppProgmem(ix, iy, iconPgm, iconSize, iconSize, ink);
+        if (label && label[0]) {
             font.drawTextCentered(canvas, static_cast<int16_t>(r.x + 2),
-                                  static_cast<int16_t>(r.y + (r.h - 12) / 2),
+                                  static_cast<int16_t>(iy + static_cast<int16_t>(iconSize) + gap),
                                   static_cast<uint16_t>(r.w > 4 ? r.w - 4 : r.w),
-                                  items[i].label, ink);
+                                  label, ink);
         }
+    } else if (label && label[0]) {
+        font.drawTextCentered(canvas, static_cast<int16_t>(r.x + 2),
+                              static_cast<int16_t>(r.y + (r.h - 12) / 2),
+                              static_cast<uint16_t>(r.w > 4 ? r.w - 4 : r.w),
+                              label, ink);
     }
     font.setTargetPixelSize(prevPx);
 }
 
-void drawProgressBar(gfx::Canvas& canvas, core::Rect rect, uint32_t current, uint32_t total) {
+void drawBatteryIcon(gfx::Canvas& canvas, int16_t x, int16_t y, uint8_t percent, bool black) {
+    if (percent > 100u) percent = 100u;
+    canvas.drawRect(x, y, 16, 9, black);
+    canvas.fillRect(static_cast<int16_t>(x + 16), static_cast<int16_t>(y + 3), 2, 3, black);
+    const int16_t fillW = static_cast<int16_t>((static_cast<uint16_t>(percent) * 12u + 50u) / 100u);
+    if (fillW > 0) {
+        canvas.fillRect(static_cast<int16_t>(x + 2), static_cast<int16_t>(y + 2), fillW, 5, black);
+    }
+}
+
+void TileGrid::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
+                      const TileItem* items, uint16_t count, core::Rect damage) const {
+    if (!items || count == 0u || !area_.intersects(damage)) return;
+    const uint16_t limit = count < count_ ? count : count_;
+    for (uint16_t i = 0; i < limit; ++i) {
+        const core::Rect r = tileRect(i);
+        if (!r.intersects(damage)) continue;
+        drawModeTile(canvas, font, r, items[i].icon24Pgm, 24u, items[i].label, i == selected_);
+    }
+}
+
+void drawProgressBar(gfx::Canvas& canvas, core::Rect rect, uint32_t current, uint32_t total,
+                     bool black) {
     if (rect.w < 4 || rect.h < 4) return;
-    canvas.fillRect(rect, false);
-    canvas.drawRect(rect, true);
+    canvas.fillRect(rect, !black);
+    canvas.drawRect(rect, black);
     const core::Rect inner = rect.inset(1);
     if (inner.empty()) return;
-    canvas.fillHalftone(inner, 4);
+    if (black) {
+        canvas.fillHalftone(inner, 4);
+    } else {
+        canvas.fillRect(inner, true);
+    }
     if (total > 0u && current > 0u) {
         const uint32_t clamped = current > total ? total : current;
         const int16_t fillW = static_cast<int16_t>((static_cast<uint64_t>(inner.w) * clamped) / total);
         if (fillW > 0) {
-            canvas.fillRect(inner.x, inner.y, fillW, inner.h, true);
+            canvas.fillRect(inner.x, inner.y, fillW, inner.h, black);
         }
     }
 }
 
 void drawQrCard(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect area,
-                const char* payload, const char* caption) {
+                const char* payload, const char* caption, bool invertForDarkMode) {
     if (area.empty() || !payload || !payload[0]) return;
     gfx::QrCode qr;
     if (!qr.encode(payload) || !qr.valid()) return;
@@ -275,6 +316,9 @@ void drawQrCard(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect a
                                 static_cast<int16_t>(qy + my * scale), scale, scale, true);
             }
         }
+    }
+    if (invertForDarkMode) {
+        canvas.invertRect(bx, by, boxPx, boxPx);
     }
     (void)qrPx;
 

@@ -10,7 +10,7 @@ class ConfirmDialog final : public compositor::IOverlay {
 public:
     ConfirmDialog(uint16_t requestId, const char* title, const char* message,
                   const char* cancelLabel = "Cancel", const char* okLabel = "OK",
-                  bool defaultConfirm = false);
+                  bool defaultConfirm = false, const uint8_t* titleIcon16Pgm = nullptr);
 
     core::Rect bounds(core::Rect viewport) const override;
     void render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
@@ -20,19 +20,23 @@ public:
 private:
     uint16_t requestId_ = 0;
     bool focusConfirm_ = false;
+    const uint8_t* titleIcon_ = nullptr;
     char title_[32]{};
     char message_[96]{};
     char cancelLabel_[16]{};
     char okLabel_[16]{};
 };
 
-// 2. ActionSheet: compact vertical menu of up to 6 contextual actions.
+// 2. ActionSheet: compact vertical menu of up to 6 contextual actions with optional icons and hints.
 class ActionSheet final : public compositor::IOverlay {
 public:
     static constexpr uint8_t kMaxItems = 6;
 
     ActionSheet(uint16_t requestId, const char* title,
-                const char* const* items, uint8_t count, uint8_t initialIndex = 0);
+                const char* const* items, uint8_t count, uint8_t initialIndex = 0,
+                const uint8_t* titleIcon16Pgm = nullptr,
+                const uint8_t* const* itemIcons16Pgm = nullptr,
+                const char* const* itemHints = nullptr);
 
     core::Rect bounds(core::Rect viewport) const override;
     void render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
@@ -43,8 +47,11 @@ private:
     uint16_t requestId_ = 0;
     uint8_t count_ = 0;
     uint8_t selected_ = 0;
+    const uint8_t* titleIcon_ = nullptr;
+    const uint8_t* itemIcons_[kMaxItems]{};
     char title_[32]{};
     char items_[kMaxItems][24]{};
+    char hints_[kMaxItems][16]{};
 };
 
 // 3. OptionPicker: radio-style selection list of up to 8 options with active checkmark.
@@ -96,7 +103,7 @@ private:
 class MessageBox final : public compositor::IOverlay {
 public:
     MessageBox(uint16_t requestId, const char* title, const char* body,
-               const char* okLabel = "OK");
+               const char* okLabel = "OK", const uint8_t* titleIcon16Pgm = nullptr);
 
     core::Rect bounds(core::Rect viewport) const override;
     void render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
@@ -105,6 +112,7 @@ public:
 
 private:
     uint16_t requestId_ = 0;
+    const uint8_t* titleIcon_ = nullptr;
     char title_[32]{};
     char body_[120]{};
     char okLabel_[16]{};

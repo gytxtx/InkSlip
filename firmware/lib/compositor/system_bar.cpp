@@ -23,44 +23,73 @@ void SystemBar::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     if (disabled_) return;
     const core::Rect bar = bounds(viewport);
     canvas.fillRect(bar, false);
-    canvas.drawHLine(bar.x, static_cast<int16_t>(bar.bottom() - 1), bar.w, true);
 
-    // Right status cluster: [WIFI] [SD] [85%] [HH:MM] separated by double spaces (ASCII-only).
-    char rightBuf[48] = {};
-    size_t pos = 0;
-    auto appendToken = [&](const char* tok) {
-        if (!tok || !tok[0]) return;
-        const int n = std::snprintf(rightBuf + pos, sizeof(rightBuf) - pos,
-                                    pos > 0 ? "  %s" : "%s", tok);
-        if (n > 0 && pos + static_cast<size_t>(n) < sizeof(rightBuf)) {
-            pos += static_cast<size_t>(n);
-        }
-    };
-    if (state_.transferActive) appendToken("AP");
-    if (state_.sdMounted) appendToken("SD");
-    if (state_.batteryValid) {
-        char bat[8];
-        std::snprintf(bat, sizeof(bat), "%u%%", static_cast<unsigned>(state_.batteryPct));
-        appendToken(bat);
-    }
-    if (state_.clockText[0]) appendToken(state_.clockText);
+    const int16_t marginX = 6;
+    const int16_t contentH = static_cast<int16_t>(bar.h - 1);
+    const int16_t textY = static_cast<int16_t>((contentH - 12) / 2);
 
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
-    const uint16_t rightW = rightBuf[0] ? font.measureText(rightBuf) : 0u;
-    const int16_t textY = 2;
 
-    if (rightW > 0u) {
-        const int16_t rx = static_cast<int16_t>(bar.right() - static_cast<int16_t>(rightW) - 4);
-        font.drawText(canvas, rx, textY, rightBuf, true);
+    int16_t rightEdge = static_cast<int16_t>(bar.right() - marginX);
+
+    // Right-to-left crisp status cluster: [AP] [SD] [icon 85%] [HH:MM]
+    if (state_.clockText[0]) {
+        const uint16_t cw = font.measureText(state_.clockText);
+        const int16_t cx = static_cast<int16_t>(rightEdge - static_cast<int16_t>(cw));
+        if (cx > marginX + 24) {
+            font.drawText(canvas, cx, textY, state_.clockText, true);
+            rightEdge = static_cast<int16_t>(cx - 6);
+        }
     }
 
+    if (state_.batteryValid) {
+        const uint8_t pct = state_.batteryPct > 100u ? 100u : state_.batteryPct;
+        char bat[8];
+        std::snprintf(bat, sizeof(bat), "%u%%", static_cast<unsigned>(pct));
+        const uint16_t pw = font.measureText(bat);
+        const int16_t px = static_cast<int16_t>(rightEdge - static_cast<int16_t>(pw));
+        const int16_t batX = static_cast<int16_t>(px - 3 - 18);
+        if (batX > marginX + 24) {
+            font.drawText(canvas, px, textY, bat, true);
+            const int16_t batY = static_cast<int16_t>((contentH - 9) / 2);
+            // 18x9 square-corner battery icon (ADR-0022).
+            canvas.drawRect(batX, batY, 16, 9, true);
+            canvas.fillRect(static_cast<int16_t>(batX + 16), static_cast<int16_t>(batY + 3), 2, 3, true);
+            const int16_t fillW = static_cast<int16_t>((static_cast<uint16_t>(pct) * 12u + 50u) / 100u);
+            if (fillW > 0) {
+                canvas.fillRect(static_cast<int16_t>(batX + 2), static_cast<int16_t>(batY + 2), fillW, 5, true);
+            }
+            rightEdge = static_cast<int16_t>(batX - 6);
+        }
+    }
+
+    auto drawTag = [&](const char* tok) {
+        if (!tok || !tok[0]) return;
+        const uint16_t tw = font.measureText(tok);
+        const int16_t tx = static_cast<int16_t>(rightEdge - static_cast<int16_t>(tw));
+        if (tx > marginX + 24) {
+            font.drawText(canvas, tx, textY, tok, true);
+            rightEdge = static_cast<int16_t>(tx - 6);
+        }
+    };
+    if (state_.sdMounted) drawTag("SD");
+    if (state_.transferActive) drawTag("AP");
+
     if (state_.title[0]) {
-        const int16_t maxTitleW = static_cast<int16_t>(bar.w - static_cast<int16_t>(rightW) - 12);
+        const int16_t maxTitleW = static_cast<int16_t>(rightEdge - marginX);
         if (maxTitleW > 12) {
-            font.drawTextEllipsis(canvas, 4, textY, static_cast<uint16_t>(maxTitleW),
+            font.drawTextEllipsis(canvas, marginX, textY, static_cast<uint16_t>(maxTitleW),
                                   state_.title, true);
         }
+    }
+
+    // Inset 1px divider line matching 0px editorial hierarchy (ADR-0022).
+    if (bar.w > marginX * 2) {
+        canvas.drawHLine(marginX, static_cast<int16_t>(bar.bottom() - 1),
+                         static_cast<int16_t>(bar.w - marginX * 2), true);
+    } else {
+        canvas.drawHLine(bar.x, static_cast<int16_t>(bar.bottom() - 1), bar.w, true);
     }
     font.setTargetPixelSize(prevPx);
 }

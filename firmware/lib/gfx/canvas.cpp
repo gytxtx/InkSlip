@@ -105,6 +105,28 @@ void Canvas::drawVLine(int16_t x, int16_t y, int16_t len, bool black) {
     }
 }
 
+void Canvas::drawDottedHLine(int16_t x, int16_t y, int16_t len, int16_t step, bool black) {
+    if (len <= 0 || y < clip_.y || y >= clip_.bottom()) return;
+    if (step < 1) step = 1;
+    for (int16_t offset = 0; offset < len; offset = static_cast<int16_t>(offset + step)) {
+        const int16_t cx = static_cast<int16_t>(x + offset);
+        if (cx >= clip_.x && cx < clip_.right()) {
+            setPixel(cx, y, black);
+        }
+    }
+}
+
+void Canvas::drawDottedVLine(int16_t x, int16_t y, int16_t len, int16_t step, bool black) {
+    if (len <= 0 || x < clip_.x || x >= clip_.right()) return;
+    if (step < 1) step = 1;
+    for (int16_t offset = 0; offset < len; offset = static_cast<int16_t>(offset + step)) {
+        const int16_t cy = static_cast<int16_t>(y + offset);
+        if (cy >= clip_.y && cy < clip_.bottom()) {
+            setPixel(x, cy, black);
+        }
+    }
+}
+
 void Canvas::drawRect(int16_t x, int16_t y, int16_t w, int16_t h, bool black) {
     if (w <= 0 || h <= 0) return;
     drawHLine(x, y, w, black);

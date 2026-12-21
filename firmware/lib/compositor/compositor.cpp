@@ -81,11 +81,12 @@ void Compositor::invalidateFull(bool forceFullClean) {
 }
 
 core::Rect Compositor::contentRect() const {
-    if (!systemBar_.visible() || viewport_.h <= SystemBar::kHeight) {
+    const int16_t barH = SystemBar::heightFor(viewport_);
+    if (!systemBar_.visible() || viewport_.h <= barH) {
         return viewport_;
     }
-    return {viewport_.x, static_cast<int16_t>(viewport_.y + SystemBar::kHeight),
-            viewport_.w, static_cast<int16_t>(viewport_.h - SystemBar::kHeight)};
+    return {viewport_.x, static_cast<int16_t>(viewport_.y + barH),
+            viewport_.w, static_cast<int16_t>(viewport_.h - barH)};
 }
 
 core::RefreshMode Compositor::commit(gfx::Canvas& canvas, const gfx::FontRenderer& font,

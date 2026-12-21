@@ -19,6 +19,8 @@ struct ListItemView {
     const char* primary = nullptr;
     const char* secondary = nullptr;
     const uint8_t* icon16Pgm = nullptr;  // Optional 16x16 PROGMEM Lucide icon
+    bool badge = false;                  // Draw secondary inside 0px inverted badge
+    bool chevron = false;                // Draw 16x16 right chevron indicator
 };
 
 // Scrollable viewport-agnostic list widget with focus-row local dirty rects and auto scrollbar.
@@ -101,12 +103,22 @@ private:
     int16_t gap_ = 4;
 };
 
-// 4x4 Bayer halftone progress bar.
-void drawProgressBar(gfx::Canvas& canvas, core::Rect rect, uint32_t current, uint32_t total);
+// 0px square-corner tile with centered 1-bit PROGMEM icon (24px or 20px) and label.
+void drawModeTile(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect rect,
+                  const uint8_t* iconPgm, uint8_t iconSize, const char* label, bool selected);
+
+// 0px square-corner battery icon (18x9 px) with proportional fill 0..100.
+void drawBatteryIcon(gfx::Canvas& canvas, int16_t x, int16_t y, uint8_t percent,
+                     bool black = true);
+
+// 0px square-corner 4x4 Bayer halftone progress bar.
+void drawProgressBar(gfx::Canvas& canvas, core::Rect rect, uint32_t current, uint32_t total,
+                     bool black = true);
 
 // Crisp QR card with auto-scaled integer modules and optional caption inside any Rect.
 void drawQrCard(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect area,
-                const char* payload, const char* caption = nullptr);
+                const char* payload, const char* caption = nullptr,
+                bool invertForDarkMode = false);
 
 // Bottom key-hint bar using ASCII spacing.
 void drawKeyHintBar(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect bar,

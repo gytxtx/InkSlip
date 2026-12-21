@@ -9,7 +9,8 @@ namespace compositor {
 // Non-virtual value type with all-zero defaults so owning Compositor stays in .bss (ADR-0011).
 class Toast final {
 public:
-    static constexpr int16_t kHeight = 20;
+    static constexpr int16_t kMoat = 2;
+    static constexpr int16_t kHeight = 22;  // 18px inverted bar + 2px top/bottom white moat
     static constexpr int16_t kBottomMargin = 6;
 
     void show(const char* message, uint32_t nowMs, uint16_t durationMs = 2000u);
