@@ -26,6 +26,7 @@ public:
     void scanAll(const core::IReadStream& stream, TextEncoding encoding = TextEncoding::kUtf8);
 
     uint16_t count() const { return count_; }
+    uint32_t cursor() const { return cursor_; }
     bool isComplete() const { return complete_; }
     const ChapterEntry& entry(uint16_t idx) const { return entries_[idx]; }
 

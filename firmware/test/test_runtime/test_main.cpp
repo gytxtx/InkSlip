@@ -630,6 +630,105 @@ void test_storage_failure_during_reader_to_transfer_aborts_cleanly_and_allows_re
     TEST_ASSERT_EQUAL_UINT32(advancedOffset, rdr->currentOffset());
 }
 
+void test_cooperative_tasks_budget_cancel_error_and_panel_busy_deferral() {
+    class CountingTask final : public core::ICooperativeTask {
+    public:
+        uint32_t done = 0;
+        uint32_t total = 10;
+        bool failOnStep = false;
+        bool cancelled = false;
+
+        const char* name() const override { return "counting"; }
+        core::Status step(const core::TaskBudget& budget, core::TaskProgress& outProgress) override {
+            if (failOnStep) return core::Status::Fail(core::ErrorCode::kIoError);
+            const uint32_t inc = budget.maxUnits > 0u ? (budget.maxUnits < 3u ? budget.maxUnits : 3u) : 1u;
+            done = (done + inc < total) ? (done + inc) : total;
+            outProgress = {done, total};
+            return core::Status::Ok();
+        }
+        bool isDone() const override { return cancelled || done >= total; }
+        void cancel() override { cancelled = true; }
+    };
+
+    class BusyPanel final : public core::IPanel {
+    public:
+        bool busy = true;
+        uint32_t flushes = 0;
+        bool init() override { return true; }
+        bool flush(const uint8_t*, uint16_t, uint16_t, bool, core::RefreshMode, core::Rect) override {
+            ++flushes;
+            return true;
+        }
+        bool isBusy() const override { return busy; }
+        bool pollComplete() override { return !busy; }
+        void setInverted(bool) override {}
+        void powerOff() override {}
+        void hibernate() override {}
+    };
+
+    vfs::MountTable vfs;
+    runtime::AppRuntime rt;
+    rt.init(&vfs, core::kCapNone);
+    SpyScreen launcher(core::AppId::kLauncher, core::SleepPolicy::kMenu, "Home");
+    SpyScreen files(core::AppId::kFiles, core::SleepPolicy::kFiles, "Files");
+    rt.registerApp({core::AppId::kLauncher, "Home", nullptr, core::kCapNone, false, &launcher});
+    rt.registerApp({core::AppId::kFiles, "Files", nullptr, core::kCapNone, true, &files});
+    rt.start({0, 0, 296, 128}, 1000u);
+
+    // 1. Panel busy defers commit without losing pending damage or corrupting framebuffer
+    static gfx::StaticFramebuffer<296, 128> fb;
+    gfx::Canvas canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    BusyPanel busyPanel;
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kNone),
+                            static_cast<uint8_t>(rt.render(canvas, font, busyPanel)));
+    TEST_ASSERT_EQUAL_UINT32(0u, busyPanel.flushes);
+    TEST_ASSERT_TRUE(rt.compositor().hasDamage());
+
+    busyPanel.busy = false;
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kFullClean),
+                            static_cast<uint8_t>(rt.render(canvas, font, busyPanel)));
+    TEST_ASSERT_EQUAL_UINT32(1u, busyPanel.flushes);
+
+    // 2. Cooperative task runs incrementally across ticks and keeps CPU out of low-power while active
+    CountingTask task;
+    TEST_ASSERT_TRUE(rt.tasks().schedule(&task, rt.activeScreenGeneration()));
+    TEST_ASSERT_TRUE(rt.tasks().hasPendingWork());
+    const auto planBusy = rt.computePowerPlan(5000u, false);
+    TEST_ASSERT_FALSE(planBusy.cpuLowPower);
+
+    rt.tick(1100u);
+    TEST_ASSERT_EQUAL_UINT32(3u, task.done);
+    TEST_ASSERT_TRUE(rt.tasks().hasPendingWork());
+    rt.tick(1200u);
+    rt.tick(1300u);
+    rt.tick(1400u);
+    TEST_ASSERT_EQUAL_UINT32(10u, task.done);
+    TEST_ASSERT_FALSE(rt.tasks().hasPendingWork());
+    const auto planIdle = rt.computePowerPlan(5000u, false);
+    TEST_ASSERT_TRUE(planIdle.cpuLowPower);
+
+    // 3. Task bound to a screen generation is cancelled automatically when screen transitions
+    CountingTask cancelTask;
+    cancelTask.total = 100;
+    TEST_ASSERT_TRUE(rt.tasks().schedule(&cancelTask, rt.activeScreenGeneration()));
+    rt.commands().push(core::Command::pushApp(core::AppId::kFiles));
+    rt.processCommands();
+    TEST_ASSERT_TRUE(cancelTask.cancelled);
+    TEST_ASSERT_FALSE(rt.tasks().hasPendingWork());
+
+    // 4. Failing cooperative task propagates error to AppRuntime and cleans up its slot
+    CountingTask errTask;
+    errTask.failOnStep = true;
+    TEST_ASSERT_TRUE(rt.tasks().schedule(&errTask, rt.activeScreenGeneration()));
+    rt.tick(1600u);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::ErrorCode::kIoError),
+                            static_cast<uint8_t>(rt.lastError().code));
+    TEST_ASSERT_TRUE(errTask.cancelled);
+    TEST_ASSERT_FALSE(rt.tasks().hasPendingWork());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_runtime_screen_stack_work_arena_and_idle_sleep);
@@ -638,5 +737,6 @@ int main() {
     RUN_TEST(test_lifecycle_roundtrips_overlay_preservation_and_module_hooks);
     RUN_TEST(test_work_arena_generation_handles_stale_events_and_stack_limits);
     RUN_TEST(test_storage_failure_during_reader_to_transfer_aborts_cleanly_and_allows_retry);
+    RUN_TEST(test_cooperative_tasks_budget_cancel_error_and_panel_busy_deferral);
     return UNITY_END();
 }

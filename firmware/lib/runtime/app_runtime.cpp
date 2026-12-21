@@ -26,6 +26,7 @@ void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeH
     lastErrorMs_ = 0u;
     commands_.clear();
     commands_.resetOverflowStats();
+    tasks_.cancelAll();
     dismissActiveOverlay();
     arena_.release();
     sleepRequested_ = false;
@@ -42,7 +43,7 @@ void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeH
 
 ScreenContext AppRuntime::makeContext() {
     return {state_, config_, commands_, compositor_, overlaySlot_,
-            *vfs_, arena_, registry_, activeScreenGen_};
+            *vfs_, arena_, registry_, tasks_, activeScreenGen_};
 }
 
 void AppRuntime::dismissActiveOverlay() {
@@ -112,6 +113,7 @@ bool AppRuntime::pushScreen(IScreen* screen, bool allowReenter) {
     // Prevent duplicate singleton Screen pointers in the stack by unwinding to any existing instance.
     for (size_t i = 0; i < stackDepth_; ++i) {
         if (stack_[i] == screen) {
+            tasks_.cancelForScreenGen(activeScreenGen_);
             dismissActiveOverlay();
             ++activeScreenGen_;
             if (activeScreenGen_ == 0u) ++activeScreenGen_;
@@ -142,6 +144,7 @@ bool AppRuntime::pushScreen(IScreen* screen, bool allowReenter) {
         return false;
     }
 
+    tasks_.cancelForScreenGen(activeScreenGen_);
     dismissActiveOverlay();
     ++activeScreenGen_;
     if (activeScreenGen_ == 0u) ++activeScreenGen_;
@@ -163,6 +166,7 @@ bool AppRuntime::popScreen() {
         ++transitionFailures_;
         return false;
     }
+    tasks_.cancelForScreenGen(activeScreenGen_);
     dismissActiveOverlay();
     ++activeScreenGen_;
     if (activeScreenGen_ == 0u) ++activeScreenGen_;
@@ -186,6 +190,7 @@ bool AppRuntime::replaceScreen(IScreen* screen) {
     if (stackDepth_ == 0u) {
         return pushScreen(screen, false);
     }
+    tasks_.cancelForScreenGen(activeScreenGen_);
     dismissActiveOverlay();
     ++activeScreenGen_;
     if (activeScreenGen_ == 0u) ++activeScreenGen_;
@@ -202,6 +207,7 @@ bool AppRuntime::replaceScreen(IScreen* screen) {
 
 void AppRuntime::goHome() {
     if (stackDepth_ <= 1u) return;
+    tasks_.cancelAll();
     dismissActiveOverlay();
     ++activeScreenGen_;
     if (activeScreenGen_ == 0u) ++activeScreenGen_;
@@ -431,6 +437,7 @@ void AppRuntime::processCommands() {
                         compositor_.showToast("Save failed - sleep aborted", state_.nowMs, 2500u);
                         break;
                     }
+                    tasks_.cancelAll();
                     top->onSuspend(ctx);
                     notifyModuleDeactivate(top->appId());
                 }
@@ -467,6 +474,12 @@ void AppRuntime::tick(uint32_t nowMs) {
         if (mod.onBackgroundTick) {
             mod.onBackgroundTick(mod.moduleUserData, nowMs);
         }
+    }
+
+    // Step one bounded cooperative task slice per tick without blocking input or WDT (ADR-0016).
+    const core::Status taskSt = tasks_.stepOnce({4096u, 8u});
+    if (!taskSt.ok()) {
+        recordError(taskSt);
     }
 
     if (IScreen* top = topScreen()) {
@@ -506,7 +519,7 @@ services::IdlePowerPlan AppRuntime::computePowerPlan(uint32_t nowMs, bool keyDow
     const core::SleepPolicy policy = top ? top->sleepPolicy() : core::SleepPolicy::kMenu;
     const uint32_t idleMs = nowMs >= lastInteractionMs_ ? (nowMs - lastInteractionMs_) : 0u;
     return services::computeIdlePowerPlan(policy, idleMs, config_.lowPowerIdle,
-                                          state_.transferActive, false, keyDown);
+                                          state_.transferActive, tasks_.hasPendingWork(), keyDown);
 }
 
 core::RuntimePhase AppRuntime::currentPhase() const {

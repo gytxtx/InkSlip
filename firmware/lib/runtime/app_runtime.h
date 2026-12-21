@@ -54,6 +54,8 @@ public:
     uikit::OverlaySlot& overlaySlot() { return overlaySlot_; }
     WorkArena& arena() { return arena_; }
     core::CommandQueue<8>& commands() { return commands_; }
+    core::TaskRunner& tasks() { return tasks_; }
+    const core::TaskRunner& tasks() const { return tasks_; }
     const AppRegistry& registry() const { return registry_; }
 
     // Resource accounting & platform-independent telemetry (ADR-0013).
@@ -102,6 +104,7 @@ private:
     compositor::Compositor compositor_{};
     uikit::OverlaySlot overlaySlot_{};
     core::CommandQueue<8> commands_{};
+    core::TaskRunner tasks_{};
     WorkArena arena_{};
 
     IScreen* stack_[kMaxStackDepth]{};

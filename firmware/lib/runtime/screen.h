@@ -4,6 +4,7 @@
 #include "command_queue.h"
 #include "compositor.h"
 #include "config_generated.h"
+#include "cooperative_task.h"
 #include "events.h"
 #include "layer.h"
 #include "mount_table.h"
@@ -46,6 +47,7 @@ struct ScreenContext {
     vfs::MountTable& vfs;
     WorkArena& arena;
     const AppRegistry& registry;
+    core::TaskRunner& tasks;
     uint32_t screenGeneration;
 };
 

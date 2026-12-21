@@ -41,8 +41,31 @@ private:
     void reflowCurrentPage(const gfx::FontRenderer& font, core::Rect viewport);
     bool persistProgress(runtime::ScreenContext& ctx);
 
+    class ChapterScanTask final : public core::ICooperativeTask {
+    public:
+        void bind(runtime::WorkArena* arena, runtime::ArenaHandle<runtime::ReaderWorkspace> handle) {
+            arena_ = arena;
+            handle_ = handle;
+            cancelled_ = false;
+        }
+        const char* name() const override { return "chapter_scan"; }
+        core::Status step(const core::TaskBudget& budget, core::TaskProgress& outProgress) override;
+        bool isDone() const override;
+        void cancel() override {
+            cancelled_ = true;
+            arena_ = nullptr;
+            handle_.reset();
+        }
+
+    private:
+        runtime::WorkArena* arena_ = nullptr;
+        runtime::ArenaHandle<runtime::ReaderWorkspace> handle_{};
+        bool cancelled_ = false;
+    };
+
     runtime::WorkArena* arenaRef_ = nullptr;
     runtime::ArenaHandle<runtime::ReaderWorkspace> wsHandle_{};
+    ChapterScanTask chapterTask_{};
     const services::Config* cfgRef_ = nullptr;
     char bookPath_[128]{};
     bool showSystemBar_ = true;

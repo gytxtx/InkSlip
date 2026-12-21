@@ -97,6 +97,11 @@ core::RefreshMode Compositor::commit(gfx::Canvas& canvas, const gfx::FontRendere
         return core::RefreshMode::kNone;
     }
 
+    // Respect framebuffer ownership while hardware panel is still busy transferring/refreshing.
+    if (panel.isBusy() && !panel.pollComplete()) {
+        return core::RefreshMode::kNone;
+    }
+
     const core::Rect prevDirty = dirty_;
     const bool prevForceFull = forceFullClean_;
     const uint16_t prevPartialCount = scheduler_.partialCount();

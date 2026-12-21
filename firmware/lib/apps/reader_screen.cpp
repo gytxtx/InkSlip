@@ -13,6 +13,31 @@ namespace {
 constexpr int16_t kFooterH = 14;
 }
 
+core::Status ReaderScreen::ChapterScanTask::step(const core::TaskBudget& budget,
+                                                 core::TaskProgress& outProgress) {
+    if (cancelled_ || !arena_) return core::Status::Fail(core::ErrorCode::kCancelled);
+    runtime::ReaderWorkspace* ws = arena_->resolve(handle_);
+    if (!ws || !ws->doc.isOpen() || !ws->doc.stream()) {
+        cancelled_ = true;
+        return core::Status::Fail(core::ErrorCode::kCancelled);
+    }
+    const uint32_t sliceBytes = budget.maxUnits > 0u ? budget.maxUnits : 4096u;
+    const uint32_t before = ws->chapters.cursor();
+    const bool done = ws->chapters.scanStep(*ws->doc.stream(), sliceBytes);
+    outProgress.done = ws->chapters.cursor();
+    outProgress.total = ws->doc.size();
+    if (!done && ws->chapters.cursor() == before && ws->chapters.cursor() < ws->doc.size()) {
+        return core::Status::Fail(core::ErrorCode::kIoError);
+    }
+    return core::Status::Ok();
+}
+
+bool ReaderScreen::ChapterScanTask::isDone() const {
+    if (cancelled_ || !arena_) return true;
+    const runtime::ReaderWorkspace* ws = arena_->resolve(handle_);
+    return !ws || !ws->doc.isOpen() || ws->chapters.isComplete();
+}
+
 runtime::ReaderWorkspace* ReaderScreen::workspace() const {
     return arenaRef_ ? arenaRef_->resolve(wsHandle_) : nullptr;
 }
@@ -69,11 +94,14 @@ void ReaderScreen::mountWorkspaceAndBook(runtime::ScreenContext& ctx, const char
             }
             if (currentOffset_ >= ws->doc.size()) currentOffset_ = ws->doc.bomBytes();
             ws->chapters.reset(ws->doc.encoding());
+            chapterTask_.bind(arenaRef_, wsHandle_);
+            (void)ctx.tasks.schedule(&chapterTask_, ctx.screenGeneration);
         }
     }
 }
 
 void ReaderScreen::releaseWorkspace(runtime::ScreenContext& ctx) {
+    ctx.tasks.cancelTask(&chapterTask_);
     (void)ctx.arena.release(wsHandle_);
     arenaRef_ = nullptr;
 }
@@ -206,10 +234,7 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
     if (!ws) return;
 
     if (ev.type == core::EventType::kTick) {
-        // Cooperative background chapter scanning while reading.
-        if (ws->doc.isOpen() && !ws->chapters.isComplete()) {
-            ws->chapters.scanStep(*ws->doc.stream(), 4096u);
-        }
+        // Chapter scanning runs cooperatively via AppRuntime's TaskRunner (ADR-0016).
         return;
     }
 
@@ -217,12 +242,25 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
         if (!ev.data.dialog.accepted) return;
         if (ev.data.dialog.requestId == kDlgMenu) {
             switch (ev.data.dialog.value) {
-                case 0: {  // Chapters
+                case 0: {  // Chapters (bounded cooperative burst, never blocks indefinitely)
                     if (ws->doc.isOpen() && !ws->chapters.isComplete()) {
-                        ws->chapters.scanAll(*ws->doc.stream(), ws->doc.encoding());
+                        core::TaskProgress prog{};
+                        (void)chapterTask_.step({16384u, 15u}, prog);
                     }
                     if (ws->chapters.count() == 0u) {
-                        ctx.commands.push(core::Command::toast("No chapters found"));
+                        if (ws->doc.isOpen() && !ws->chapters.isComplete()) {
+                            const uint32_t pct = ws->doc.size() > 0u
+                                                     ? static_cast<uint32_t>(
+                                                           (static_cast<uint64_t>(ws->chapters.cursor()) * 100u) /
+                                                           ws->doc.size())
+                                                     : 0u;
+                            char msg[40];
+                            std::snprintf(msg, sizeof(msg), "Scanning chapters %lu%%",
+                                          static_cast<unsigned long>(pct));
+                            ctx.commands.push(core::Command::toast(msg));
+                        } else {
+                            ctx.commands.push(core::Command::toast("No chapters found"));
+                        }
                     } else {
                         const char* titles[uikit::OptionPicker::kMaxOptions]{};
                         const uint8_t n = ws->chapters.count() > uikit::OptionPicker::kMaxOptions

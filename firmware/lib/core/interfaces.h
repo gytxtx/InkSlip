@@ -14,6 +14,10 @@ public:
     virtual bool init() = 0;
     virtual bool flush(const uint8_t* framebuffer, uint16_t width, uint16_t height,
                        bool portrait, RefreshMode mode, Rect dirty) = 0;
+    // Optional non-blocking completion seam separating refresh submission from hardware completion.
+    // Synchronous drivers keep the defaults (isBusy() == false, pollComplete() == true).
+    virtual bool isBusy() const { return false; }
+    virtual bool pollComplete() { return true; }
     virtual void setInverted(bool inverted) = 0;
     virtual void powerOff() = 0;
     virtual void hibernate() = 0;
