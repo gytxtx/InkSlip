@@ -144,12 +144,15 @@ InkSlip/
 | `/fonts/` | 内部闪存用户自定义 `.rfnt` 字库 | 用户可读可写；`FileBrowser` 与 `/api/fs` 可见 |
 | `/mnt/sd/` | 外部 MicroSD 挂载点（`/mnt/sd/books/`、`/mnt/sd/fonts/` 等） | 阅读期只读；`TransferMode` 允许 `/api/fs` 管理 |
 
+ESP8266 使用标准 4m2m 映射。正常挂载失败时保留文件系统，禁用自动格式化。SD 缺席时保留挂载路径，禁止回落到内部存储。当前提供串口安装与整片恢复，见[部署指南](deployment.md)。下列 Web 路径为 M3 设计。
+
 **资源交付与离线恢复（[ADR-0018](adr/0018-resource-delivery-and-offline-recovery.md)）**：支持（1）固件 + 独立 LittleFS 资源镜像完整安装包、（2）Web 管理台离线上传 `.rfnt` 恢复（`POST /api/fonts/system`，经 `ResourcePackageValidator` 预检空间、流式校验魔数/版本/边界/CRC 后原子激活）、（3）可选浏览器侧联网获取后上传（SPA 自身零外链、不内嵌完整中文字库）。空机状态下固件内嵌的 ~8.2 KB `Emergency Font` 保证开机菜单、错误提示、配对码与恢复流程完全可读。
 
 ### 4.6 文档与阅读管线（`reader/`）
 - `IDocument` 隔离具体格式（首期实现 `TxtDocument`，保留 256 B 滑窗 UTF-8 / UTF-16 LE/BE 流式解码与跨界代理对安全；未来 ESP32 Profile 可平滑扩展 `EpubDocument` / `MdDocument`）。
 - `Paginator` 按当前视口尺寸、字号、页边距、方向、标点避头尾与英文整词换行排版；章节扫描通过 `TaskRunner` 分片协作执行，不再阻塞主循环。
-- `BookRepository` 与 96 位内容指纹（[ADR-0017](adr/0017-book-identity-and-cache-invalidation.md)）：开书仅读取头/尾各 <= 256 B 计算 `BookIdentity{fileSize, headHash, tailHash}`，自动兼容移动/重命名并拦截同路径等长替换与哈希碰撞；恢复阅读偏移前强制对齐 UTF-8/UTF-16 字符与代理对边界；`PageIndex` 按 9 因子失效并作为可丢弃缓存与 `BookState` 故障隔离。
+- `BookRepository` 按长度和头、中、尾采样校验书籍身份，最多读取 768 B。采样外变化和散列碰撞仍可漏检。恢复前对齐 UTF-8/UTF-16 边界，`PageIndex` 校验布局和偏移内容，损坏时独立于 `BookState` 丢弃。见 [ADR-0021](adr/0021-book-middle-sample.md)。
+- 切换、返回、回首页和睡眠前先保存进度。失败时保留当前工作区和待保存内容，允许重试。章节扫描每步最多 512 B，恢复深处进度时按页补建索引。
 
 ---
 
@@ -183,7 +186,7 @@ InkSlip/
 | `kCompactEsp32` | ESP32-C3 2.9" (296×128) | <= 70%（1,055,130 / 1,507,328 B） | <= 35%（114,688 / 327,680 B） | 4,736 B | <= 8,704 B | <= 512 B | <= 1,280 B | <= 256 B |
 | `kLargeEsp32` | ESP32 / S3 4.2" (400×300) | <= 70%（1,055,130 / 1,507,328 B） | <= 35%（114,688 / 327,680 B） | 15,000 B | <= 8,704 B | <= 512 B | <= 1,280 B | <= 256 B |
 
-> 注：`WorkArena` 内部互斥共享 `ReaderWorkspace`（含 `StreamRfntFont` LRU、`PageIndex`、`ChapterScanner`、`TxtDocument`）、`FilesWorkspace` 与 `TransferWorkspace`，总静态 RAM 仅按三者最大值计入一次；运行期各阶段（`Boot` / `Idle` / `Reading` / `Files` / `Transfer` / `Ota`）真实堆与栈余量经 `core::IResourceTelemetry` 采集，当前状态为 `PENDING HARDWARE VALIDATION`（待实机标定阈值，见 [hardware-validation.md](./hardware-validation.md)）。
+> 注：`WorkArena` 内部互斥共享 `ReaderWorkspace`（含 `StreamRfntFont` LRU、`PageIndex`、`ChapterScanner`、`TxtDocument`）、`FilesWorkspace` 与 `TransferWorkspace`，总静态 RAM 仅按三者最大值计入一次；运行期各阶段（`Boot` / `Idle` / `Reading` / `Files` / `Transfer` / `Ota`）真实堆与栈余量经 `core::IResourceTelemetry` 采集，启动、空闲及阅读的实测水位见[硬件记录](hardware-validation.md)，传输和 OTA 仍待标定。
 
 ### 6.2 工程安全铁律
 
@@ -198,7 +201,7 @@ InkSlip/
 
 ## 7. 验证与四层 CI 门禁
 
-1. **`native_test`**：覆盖 `core`（`Status`/`Result`、队列溢出保护、协作任务）、`vfs`（挂载与系统目录隔离）、`compositor`（4 层裁剪、局部与全屏逐字节等价、刷屏失败脏区恢复）、`uikit`（`OverlaySlot` 与焦点行局刷）、`input`（`Keymap` 映射）、`reader`（96 位内容指纹、UTF-8/16 边界对齐、9 因子分页失效）、`services`（流式 `ConfigStore`、资源校验、功耗状态机）、`runtime`（完整生命周期往返、世代校验、深睡唤醒恢复）以及 11 类故障注入测试。
+1. **`native_test`**：覆盖 `core`（`Status`/`Result`、队列溢出保护、协作任务）、`vfs`（挂载与系统目录隔离）、`compositor`（4 层裁剪、局部与全屏逐字节等价、刷屏失败脏区恢复）、`uikit`（`OverlaySlot` 与焦点行局刷）、`input`（`Keymap` 映射）、`reader`（三段采样与偏移校验、UTF-8/16 边界对齐、9 因子分页失效）、`services`（流式 `ConfigStore`、资源校验、功耗状态机）、`runtime`（完整生命周期往返、世代校验、深睡唤醒恢复）以及 11 类故障注入测试。
 2. **双分辨率同构 `native_sim`**：运行真实 `AppRuntime`，同时校验 `296×128`（2.9"）与 `400×300`（4.2"）两套虚拟板型的交互回归、黄金帧与脏矩形正确性。
 3. **Schema & Web 门禁**：`gen_schema.py --check`、`npm run typecheck`、`npm test`、`npm run build:fw`、`node tools/check_web.mjs`（M3 激活 Web 检查）。
 4. **多芯片构建与预算门禁**：`pio run -e esp8266` / `esp32` / `esp32c3` / `esp32s3` 后统一执行 `tools/check_budget.py <env> --check` 校验 Flash、静态 RAM 与 `.bss` 放置回归。
@@ -212,8 +215,8 @@ InkSlip/
 | **M0 — 归档与地基** | `v0.1` 归档、目录骨架、单源 `schema/` 与 `gen_schema.py`、~8.2 KB 应急字库管线、基础 CI | 已完成 | N/A |
 | **M1 — 内核与图形基础** | `core/`、`vfs/`、`gfx/`、`compositor/`、`uikit/`、`input/`、`services/` | 已完成 | N/A |
 | **M2.0 — 架构加固基座** | 架构修订（ADR-0013–0019）、资源预算与 `.bss` 门禁、四阶段生命周期与 `WorkArena` 世代所有权、零堆错误处理与 11 类故障注入 | 已完成 | N/A |
-| **M2.1 — 最小可运行实机闭环** | 最小可运行 `AppRuntime`、自研 MIT `PanelIl3820` 驱动、RAII `BusGuard`、平台遥测与诊断 | 编译与单测完成 | `PENDING HARDWARE VALIDATION`（HW-01–HW-04） |
-| **M2.2 — 阅读、存储与休眠闭环** | `Launcher`、`Reader`、`VFS`、外置字库校验、96 位书籍身份与 9 因子索引、协作式分片任务、电源状态机与深睡恢复 | 单测与模拟完成 | `PENDING HARDWARE VALIDATION`（HW-05–HW-09） |
+| **M2.1 — 最小可运行实机闭环** | 最小可运行 `AppRuntime`、自研 MIT `PanelIl3820` 驱动、RAII `BusGuard`、平台遥测与诊断 | 编译与单测完成 | 单板部分验证，见 HW-01–HW-04 |
+| **M2.2 — 阅读、存储与休眠闭环** | `Launcher`、`Reader`、`VFS`、外置字库校验、三段采样书籍身份与 9 因子索引、协作式分片任务、电源状态机与深睡恢复 | 单测与模拟完成 | 内部阅读通过，SD 与深睡仍待验证，见 HW-05–HW-09 |
 | **M2.3 — 全应用模块与双分辨率回归** | `Files`、`Clock`、`Weather`、`Settings`、`Transfer` 入口、剩余 `uikit` 组件、296×128 & 400×300 同构模拟器回归 | 单测与双分辨率模拟完成 | 穿插验证 |
 | **M3 — 无线传书、Web 管理台与 OTA** | `src/net/` 拆分实现全部 REST API v2、`web/` 离线单文件 Preact SPA（< 60 KB gzip）、离线字库恢复、OTA、传书堆峰值验证、v2 i18n 文案接入 | 契约已定，待实现 | `PENDING HARDWARE VALIDATION`（HW-10–HW-12） |
 | **M4 — 完整实机回归与发版准备** | V2.3x / V2.41+ 完整实机回归、ESP32 / C3 / S3 多平台门禁、24h 稳定性测试与发版打包 | 待启动 | `PENDING HARDWARE VALIDATION`（HW-13） |
