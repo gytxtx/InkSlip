@@ -72,7 +72,7 @@ size_t WifiManager::scan(ScanNetwork* out, size_t maxNetworks) const {
         std::snprintf(out[count].ssid, sizeof(out[count].ssid), "%s", ssid.c_str());
         out[count].rssi = WiFi.RSSI(i);
         out[count].channel = static_cast<uint8_t>(WiFi.channel(i));
-        out[count].encrypted = WiFi.encryptionType(i) != ENC_TYPE_NONE;
+        out[count].encrypted = static_cast<int>(WiFi.encryptionType(i)) != 0;
         ++count;
     }
     WiFi.scanDelete();

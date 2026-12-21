@@ -3,6 +3,7 @@
 #if defined(FIRMWARE_TARGET_ESP8266)
 #include <Arduino.h>
 #include <ESP8266WiFi.h>
+#include <cstddef>
 #include <SPI.h>
 #include <Wire.h>
 #include <user_interface.h>
@@ -95,6 +96,12 @@ uint32_t maxFreeBlockBytes() {
 uint32_t freeStackBytes() {
     return ESP.getFreeContStack();
 }
+
+bool otaSupported() { return false; }
+bool otaBegin(size_t) { return false; }
+size_t otaWrite(const uint8_t*, size_t) { return 0u; }
+bool otaEnd() { return false; }
+void otaAbort() {}
 
 }  // namespace platform
 #endif

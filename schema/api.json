@@ -23,7 +23,8 @@
     { "id": "methodNotAllowed", "status": 405, "code": "method_not_allowed" },
     { "id": "crossMount", "status": 409, "code": "cross_mount" },
     { "id": "rateLimited", "status": 429, "code": "rate_limited" },
-    { "id": "internal", "status": 500, "code": "internal" }
+    { "id": "internal", "status": 500, "code": "internal" },
+    { "id": "unsupported", "status": 501, "code": "unsupported" }
   ],
   "models": {
     "errorBody": [

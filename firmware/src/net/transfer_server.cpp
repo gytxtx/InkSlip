@@ -106,6 +106,8 @@ public:
                    []() { self().handleWallpaperChunk(); });
         server_.on(api::kPathWallpaperDelete, HTTP_DELETE, []() { self().handleWallpaperDelete(); });
         server_.on(api::kPathWifiScan, HTTP_GET, []() { self().handleWifiScan(); });
+        server_.on(api::kPathOtaUpload, HTTP_POST, []() { self().handleOtaRequest(); },
+                   []() { self().handleOtaChunk(); });
         server_.on(api::kPathWeatherPut, HTTP_PUT, []() { self().handleWeatherPut(); });
         server_.on(api::kPathMemoGet, HTTP_GET, []() { self().handleMemoGet(); });
         server_.on(api::kPathMemoPut, HTTP_PUT, []() { self().handleMemoPut(); });
@@ -147,6 +149,11 @@ public:
         wallpaperWriter_ = nullptr;
         wallpaperBytes_ = 0u;
         wallpaperFailed_ = false;
+        otaAuthorized_ = false;
+        otaFailed_ = false;
+        otaFinished_ = false;
+        otaBytes_ = 0u;
+        platform::otaAbort();
         if (runtime::TransferWorkspace* ws = rt_.arena().transfer()) {
             ws->active = false;
             std::memset(ws->pairingPin, 0, sizeof(ws->pairingPin));
@@ -822,6 +829,45 @@ private:
         sendOk();
     }
 
+    void handleOtaChunk() {
+        HTTPUpload& upload = server_.upload();
+        if (upload.status == UPLOAD_FILE_START) {
+            otaAuthorized_ = authorize(services::AuthLevel::kToken, true);
+            otaFailed_ = !otaAuthorized_ || !platform::otaSupported() || upload.totalSize == 0u ||
+                         !platform::otaBegin(upload.totalSize);
+            otaBytes_ = 0u;
+            if (otaFailed_ && otaAuthorized_ && platform::otaSupported()) platform::otaAbort();
+            return;
+        }
+        if (!otaAuthorized_ || otaFailed_) return;
+        if (upload.status == UPLOAD_FILE_WRITE) {
+            const size_t written = platform::otaWrite(upload.buf, upload.currentSize);
+            otaBytes_ += static_cast<uint32_t>(written);
+            if (written != upload.currentSize) otaFailed_ = true;
+        } else if (upload.status == UPLOAD_FILE_END) {
+            if (!platform::otaEnd()) otaFailed_ = true;
+            otaFinished_ = !otaFailed_;
+        } else if (upload.status == UPLOAD_FILE_ABORTED) {
+            platform::otaAbort();
+            otaFailed_ = true;
+        }
+    }
+
+    void handleOtaRequest() {
+        if (!otaAuthorized_) return;
+        if (otaFailed_ || !otaFinished_) {
+            platform::otaAbort();
+            if (platform::otaSupported()) sendError(api::kErrInternal, api::kErrInternalStatus);
+            else sendError(api::kErrUnsupported, api::kErrUnsupportedStatus);
+            otaAuthorized_ = false;
+            return;
+        }
+        sendOk();
+        otaAuthorized_ = false;
+        otaFinished_ = false;
+        (void)rt_.commands().push(core::Command::simple(core::CommandType::kReboot));
+    }
+
     void handleWifiScan() {
         if (!authorize(services::AuthLevel::kToken, false)) return;
         WifiManager::ScanNetwork networks[WifiManager::kMaxScanNetworks]{};
@@ -1013,6 +1059,10 @@ private:
     core::IStreamWriter* wallpaperWriter_ = nullptr;
     uint32_t wallpaperBytes_ = 0u;
     bool wallpaperFailed_ = false;
+    bool otaAuthorized_ = false;
+    bool otaFailed_ = false;
+    bool otaFinished_ = false;
+    uint32_t otaBytes_ = 0u;
     bool publishPending_ = false;
     bool failureReported_ = false;
 };

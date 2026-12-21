@@ -194,6 +194,7 @@ export const API_ERRORS = {
   crossMount: { status: 409, code: "cross_mount" },
   rateLimited: { status: 429, code: "rate_limited" },
   internal: { status: 500, code: "internal" },
+  unsupported: { status: 501, code: "unsupported" },
 } as const;
 
 export type ApiErrorCode = (typeof API_ERRORS)[keyof typeof API_ERRORS]['code'];

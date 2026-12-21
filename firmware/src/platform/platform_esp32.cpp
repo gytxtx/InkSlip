@@ -2,6 +2,7 @@
 
 #if INKSLIP_TARGET_ESP32_FAMILY
 #include <Arduino.h>
+#include <Update.h>
 #include <SPI.h>
 #include <WiFi.h>
 #include <Wire.h>
@@ -82,6 +83,14 @@ uint32_t maxFreeBlockBytes() {
 uint32_t freeStackBytes() {
     return static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr)) * sizeof(StackType_t);
 }
+
+bool otaSupported() { return true; }
+bool otaBegin(size_t imageBytes) { return imageBytes != 0u && Update.begin(imageBytes); }
+size_t otaWrite(const uint8_t* data, size_t len) {
+    return data ? Update.write(const_cast<uint8_t*>(data), len) : 0u;
+}
+bool otaEnd() { return Update.end(true); }
+void otaAbort() { Update.abort(); }
 
 }  // namespace platform
 #endif

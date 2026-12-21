@@ -76,6 +76,8 @@ inline constexpr char kErrRateLimited[] INKSLIP_PROGMEM = "rate_limited";
 inline constexpr uint16_t kErrRateLimitedStatus = 429u;
 inline constexpr char kErrInternal[] INKSLIP_PROGMEM = "internal";
 inline constexpr uint16_t kErrInternalStatus = 500u;
+inline constexpr char kErrUnsupported[] INKSLIP_PROGMEM = "unsupported";
+inline constexpr uint16_t kErrUnsupportedStatus = 501u;
 
 // JSON model keys (api::kModel<Model><Key>)
 inline constexpr char kModelErrorBodyError[] INKSLIP_PROGMEM = "error";

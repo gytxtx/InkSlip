@@ -29,4 +29,10 @@ uint32_t freeHeapBytes();
 uint32_t maxFreeBlockBytes();
 uint32_t freeStackBytes();
 
+bool otaSupported();
+bool otaBegin(size_t imageBytes);
+size_t otaWrite(const uint8_t* data, size_t len);
+bool otaEnd();
+void otaAbort();
+
 }  // namespace platform
