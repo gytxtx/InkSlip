@@ -1,0 +1,59 @@
+#pragma once
+
+#include <cstdint>
+#include "mount_table.h"
+#include "text_paginator.h"
+
+namespace reader {
+
+// Rebuildable page start-offset cache stored under /var/cache/idx/<hash>.ridx (GLOSSARY: PageIndex).
+// Zero heap allocation; supports incremental background indexing and in-memory window fallback.
+class PageIndex {
+public:
+    static constexpr uint32_t kFlagComplete = 1u;
+    static constexpr uint32_t kCacheCap = 128u;  // 512 B in-memory page offset window
+
+#pragma pack(push, 1)
+    struct Header {
+        char magic[4];        // "RIDX"
+        uint16_t version;     // 2
+        uint16_t flags;       // kFlagComplete
+        uint32_t fileSize;
+        uint32_t layoutHash;
+        uint32_t indexedPages;
+        uint32_t nextOffset;
+        uint32_t headerCrc;
+    };
+#pragma pack(pop)
+
+    bool open(vfs::MountTable* vfs, const char* cachePath,
+              uint32_t fileSize, uint32_t layoutHash, uint32_t startOffset = 0u);
+    void close();
+
+    uint16_t stepIndex(const core::IReadStream& stream, const TextPaginator& paginator,
+                       uint16_t maxPages = 8u);
+    bool ensureIndexedThrough(const core::IReadStream& stream, const TextPaginator& paginator,
+                              uint32_t targetPageIndex);
+    uint32_t locatePageByOffset(const core::IReadStream& stream, const TextPaginator& paginator,
+                                uint32_t byteOffset);
+
+    bool getPageOffset(uint32_t pageIndex, uint32_t& outOffset) const;
+
+    uint32_t indexedPages() const { return header_.indexedPages; }
+    bool isComplete() const { return (header_.flags & kFlagComplete) != 0u; }
+    uint32_t fileSize() const { return header_.fileSize; }
+    bool persist();
+
+private:
+    static uint32_t computeHeaderCrc(const Header& h);
+    bool tryLoadFromVfs();
+
+    vfs::MountTable* vfs_ = nullptr;
+    char cachePath_[128]{};
+    Header header_{};
+    uint32_t offsets_[kCacheCap]{};
+    uint32_t basePage_ = 0u;
+    bool dirty_ = false;
+};
+
+}  // namespace reader

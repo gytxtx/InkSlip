@@ -25,6 +25,10 @@ public:
     virtual ~IReadStream() = default;
     virtual uint32_t size() const = 0;
     virtual size_t readAt(uint32_t offset, uint8_t* dst, size_t len) const = 0;
+
+    bool readExact(uint32_t offset, uint8_t* dst, size_t len) const {
+        return readAt(offset, dst, len) == len;
+    }
 };
 
 // Streaming sequential writer for stack-safe config and upload persistence.

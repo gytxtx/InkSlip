@@ -52,7 +52,7 @@ struct Command {
     static Command openBook(const char* vfsPath) {
         Command cmd{};
         cmd.type = CommandType::kOpenBook;
-        if (vfsPath) std::snprintf(cmd.text, sizeof(cmd.text), "%s", vfsPath);
+        if (vfsPath) std::snprintf(cmd.text, sizeof(cmd.text), "%.127s", vfsPath);
         return cmd;
     }
 
