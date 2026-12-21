@@ -302,36 +302,20 @@ private:
         }
     }
 
-    struct TimeRequest {
-        bool found = false;
-        uint32_t seconds = 0u;
-    };
-
-    static bool readTimeMember(void* ctx, const char* key, services::JsonKind kind, const char* value) {
-        auto& req = *static_cast<TimeRequest*>(ctx);
-        if (std::strcmp(key, "utcSeconds") != 0 || kind != services::JsonKind::kNumber) return true;
-        char* end = nullptr;
-        const unsigned long parsed = std::strtoul(value, &end, 10);
-        if (!end || *end != '\0' || parsed > UINT32_MAX) return false;
-        req.seconds = static_cast<uint32_t>(parsed);
-        req.found = true;
-        return true;
-    }
-
     void handleSystemTime() {
         if (!authorize(services::AuthLevel::kToken, true)) return;
         String body = server_.arg(String(F("plain")));
-        TimeRequest request;
-        char value[24];
-        if (body.length() == 0u || body.length() > 64u ||
-            !services::jsonForEachMember(body.c_str(), value, sizeof(value), readTimeMember, &request) ||
-            !request.found || !rt_.syncUtcSeconds(request.seconds)) {
+        uint32_t parsed;
+        if (body.length() > 64u || !services::parseSystemTimeJson(body.c_str(), parsed)) {
             sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
             return;
         }
-        const uint32_t parsed = request.seconds;
+        if (!rt_.syncUtcSeconds(parsed)) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
         rt_.mutableState().timeValid = true;
-        rt_.mutableState().utcSeconds = static_cast<uint32_t>(parsed);
+        rt_.mutableState().utcSeconds = parsed;
         sendOk();
     }
 
@@ -1033,7 +1017,7 @@ private:
         w.key(PGM_C(api::kModelSystemInfoTimeValid));
         w.boolean(st.timeValid);
         w.key(PGM_C(api::kModelSystemInfoUtcSeconds));
-        w.u32(st.timeValid ? st.utcSeconds : 0u);
+        w.u32(st.timeValid ? services::systemUnixSeconds(st.utcSeconds) : 0u);
         w.key(PGM_C(api::kModelSystemInfoBatteryValid));
         w.boolean(st.batteryValid);
         w.key(PGM_C(api::kModelSystemInfoBatteryPct));

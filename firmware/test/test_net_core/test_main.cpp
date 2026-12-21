@@ -496,8 +496,26 @@ void test_weather_json_parse_valid_and_invalid() {
         100u, snap));
 }
 
+void test_system_time_unix_epoch_and_calendar_limits() {
+    uint32_t seconds = 123;
+    TEST_ASSERT_TRUE(parseSystemTimeJson(R"({"utcSeconds":1577836800})", seconds));
+    TEST_ASSERT_EQUAL_UINT32(0, seconds);
+    TEST_ASSERT_TRUE(parseSystemTimeJson(R"({"utcSeconds":1709164800})", seconds));
+    const auto leapDay = telemetry::DateTime::fromSeconds(seconds);
+    TEST_ASSERT_EQUAL_UINT16(2024, leapDay.year);
+    TEST_ASSERT_EQUAL_UINT8(2, leapDay.month);
+    TEST_ASSERT_EQUAL_UINT8(29, leapDay.day);
+    TEST_ASSERT_EQUAL_UINT32(1709164800u, systemUnixSeconds(leapDay.seconds()));
+    TEST_ASSERT_TRUE(parseSystemTimeJson(R"({"utcSeconds":4102444799})", seconds));
+    TEST_ASSERT_FALSE(parseSystemTimeJson(R"({"utcSeconds":4102444800})", seconds));
+    TEST_ASSERT_FALSE(parseSystemTimeJson(R"({"utcSeconds":1577836799})", seconds));
+    TEST_ASSERT_FALSE(parseSystemTimeJson(R"({"utcSeconds":-1600000000})", seconds));
+    TEST_ASSERT_FALSE(parseSystemTimeJson(R"({"utcSeconds":4294967296})", seconds));
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_system_time_unix_epoch_and_calendar_limits);
     RUN_TEST(test_config_json_omits_write_only_and_internal);
     RUN_TEST(test_config_patch_validates_types_access_and_ranges);
     RUN_TEST(test_memo_slip_json_roundtrip_and_limits);

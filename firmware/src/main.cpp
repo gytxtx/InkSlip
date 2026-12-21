@@ -410,7 +410,8 @@ bool syncUtcSeconds(void*, uint32_t utcSeconds) {
     if (!utc.valid()) return false;
     const bool rtcOk = gSensors.writeRtcUtc(utc);
     gClock.sync(utc, rtcOk, platform::millisNow());
-    return true;
+    // Keep the software clock usable, but report failed RTC persistence to the caller.
+    return !board::kHasRtc || rtcOk;
 }
 
 bool screenSnapshot(void*, const uint8_t*& data, size_t& bytes, uint16_t& width, uint16_t& height) {

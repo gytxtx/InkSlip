@@ -6,7 +6,6 @@ namespace telemetry {
 namespace {
 constexpr uint32_t kDay = 86400;
 constexpr uint32_t kEnd = (80u * 365u + 20u) * kDay;
-constexpr uint8_t kUtcMarker = 0xD7;  // BL/RX-8025T general-purpose RAM, register 7
 
 uint8_t monthLength(uint16_t year, uint8_t month) {
     static constexpr uint8_t lengths[] = {31,28,31,30,31,30,31,31,30,31,30,31};

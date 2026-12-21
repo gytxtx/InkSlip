@@ -12,6 +12,7 @@
 #include "memo_slip.h"
 #include "progmem.h"
 #include "weather_cache.h"
+#include "telemetry.h"
 
 namespace services {
 
@@ -144,6 +145,25 @@ inline void writeKeyPgm(ChunkedJsonWriter<N>& w, const char* pgmKey) {
 }
 
 }  // namespace json_detail
+
+// System API uses Unix seconds. Runtime/RTC calendar arithmetic starts in 2020.
+inline constexpr uint32_t kUnix2020 = 1577836800u;
+inline uint32_t systemUnixSeconds(uint32_t seconds) { return kUnix2020 + seconds; }
+
+inline bool parseSystemTimeJson(const char* json, uint32_t& seconds) {
+    if (!json) return false;
+    json_detail::Cursor cur(json);
+    char key[24];
+    uint32_t unixTime;
+    if (!cur.consume('{') || !cur.readString(key, sizeof(key)) ||
+        INKSLIP_PGM_STRCMP(key, api::kModelSystemTimeRequestUtcSeconds) != 0 ||
+        !cur.consume(':') || !cur.readUint32(unixTime) || !cur.consume('}') || !cur.atEnd() ||
+        unixTime < kUnix2020 || !telemetry::DateTime::fromSeconds(unixTime - kUnix2020).valid()) {
+        return false;
+    }
+    seconds = unixTime - kUnix2020;
+    return true;
+}
 
 // Serializes all ConfigAccess::kPublic fields into a JSON object.
 template <size_t N>

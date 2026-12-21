@@ -30,6 +30,8 @@ struct ClockText {
 };
 
 enum class RtcStatus : uint8_t { Ok, Io, LostPower, Stopped, Invalid };
+inline constexpr uint8_t kUtcMarker = 0xD7;  // BL/RX-8025T RAM register 7
+
 struct RtcSample {
     DateTime time{};
     RtcStatus status = RtcStatus::Io;
