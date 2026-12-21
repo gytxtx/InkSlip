@@ -195,12 +195,11 @@ void PanelIl3820::writeRegion(const uint8_t* fb, uint16_t fbW, uint16_t fbH, boo
     SPI.endTransaction();
 }
 
-bool PanelIl3820::triggerUpdate(bool partial) {
+void PanelIl3820::startUpdate(bool partial) {
     sendCommand(0x22u);  // Display Update Control 2
     sendData(partial ? 0xC4u : 0xC7u);
     sendCommand(0x20u);  // Master Activation
     refreshHeap_ = platform::freeHeapBytes();
-    return waitBusy(4000u);
 }
 
 bool PanelIl3820::init() {
@@ -212,6 +211,7 @@ bool PanelIl3820::init() {
 bool PanelIl3820::flush(const uint8_t* framebuffer, uint16_t width, uint16_t height,
                         bool portrait, core::RefreshMode mode, core::Rect dirty) {
     if (!framebuffer || mode == core::RefreshMode::kNone) return true;
+    if (pending_ && !pollComplete()) return false;
     drivers::BusGuard guard(bus_, drivers::BusMode::kSpiEpd);
     if (!guard.acquired()) return false;
 
@@ -243,18 +243,93 @@ bool PanelIl3820::flush(const uint8_t* framebuffer, uint16_t width, uint16_t hei
     }
 
     writeRegion(framebuffer, width, height, portrait, px, py, pw, ph);
-    if (!triggerUpdate(partial)) {
-        // Bound BUSY wait: force re-init on next attempt and return timeout failure cleanly.
-        initialized_ = false;
-        return false;
-    }
-    // IL3820 ping-pong dual-RAM sync: mirror the written region into the second RAM bank.
-    writeRegion(framebuffer, width, height, portrait, px, py, pw, ph);
-    lastFlushMs_ = platform::millisNow() - start;
+    startUpdate(partial);
+    // Release BusGuard immediately so GPIO0 (Middle Key) returns to INPUT_PULLUP
+    // and loop() stays responsive during the 420-1720 ms e-ink BUSY waveform.
+    pendingFb_ = framebuffer;
+    pendingW_ = width;
+    pendingH_ = height;
+    pendingPortrait_ = portrait;
+    pendingPx_ = px;
+    pendingPy_ = py;
+    pendingPw_ = pw;
+    pendingPh_ = ph;
+    pendingStartMs_ = start;
+    pendingBusyStartMs_ = platform::millisNow();
+    completeError_ = false;
+    pending_ = true;
     return true;
 }
 
+bool PanelIl3820::pollComplete() {
+    if (!pending_) return true;
+    const uint32_t now = platform::millisNow();
+    if (digitalRead(board::kPinEpdBusy) == HIGH) {
+        if ((now - pendingBusyStartMs_) >= 4000u) {
+            busyMs_ = now - pendingBusyStartMs_;
+            ++timeouts_;
+            initialized_ = false;
+            pending_ = false;
+            pendingFb_ = nullptr;
+            completeError_ = true;
+            return true;
+        }
+        return false;
+    }
+
+    // BUSY went LOW: acquire SPI briefly to mirror the region into the second IL3820 RAM bank.
+    drivers::BusGuard guard(bus_, drivers::BusMode::kSpiEpd);
+    if (!guard.acquired()) {
+        // Middle key may be held right now; retry safely on the next loop tick.
+        if ((now - pendingBusyStartMs_) >= 6000u) {
+            busyMs_ = now - pendingBusyStartMs_;
+            ++timeouts_;
+            initialized_ = false;
+            pending_ = false;
+            pendingFb_ = nullptr;
+            completeError_ = true;
+            return true;
+        }
+        return false;
+    }
+    busyMs_ = now - pendingBusyStartMs_;
+    if (pendingFb_) {
+        writeRegion(pendingFb_, pendingW_, pendingH_, pendingPortrait_,
+                    pendingPx_, pendingPy_, pendingPw_, pendingPh_);
+    }
+    lastFlushMs_ = platform::millisNow() - pendingStartMs_;
+    pending_ = false;
+    pendingFb_ = nullptr;
+    return true;
+}
+
+bool PanelIl3820::consumeCompleteError() {
+    const bool err = completeError_;
+    completeError_ = false;
+    return err;
+}
+
+bool PanelIl3820::waitIdle(uint32_t timeoutMs) {
+    const uint32_t start = platform::millisNow();
+    while (pending_) {
+        if (pollComplete()) break;
+        if ((platform::millisNow() - start) >= timeoutMs) {
+            busyMs_ = platform::millisNow() - pendingBusyStartMs_;
+            ++timeouts_;
+            initialized_ = false;
+            pending_ = false;
+            pendingFb_ = nullptr;
+            completeError_ = true;
+            return false;
+        }
+        platform::delayMs(2u);
+        platform::yieldCpu();
+    }
+    return !consumeCompleteError();
+}
+
 void PanelIl3820::powerOff() {
+    (void)waitIdle(4500u);
     drivers::BusGuard guard(bus_, drivers::BusMode::kSpiEpd);
     if (!guard.acquired() || !initialized_) return;
     sendCommand(0x22u);
@@ -264,6 +339,7 @@ void PanelIl3820::powerOff() {
 }
 
 void PanelIl3820::hibernate() {
+    (void)waitIdle(4500u);
     drivers::BusGuard guard(bus_, drivers::BusMode::kSpiEpd);
     if (!guard.acquired() || !initialized_) return;
     sendCommand(0x10u);  // Enter Deep Sleep mode
@@ -281,6 +357,9 @@ bool PanelIl3820::init() { return false; }
 bool PanelIl3820::flush(const uint8_t*, uint16_t, uint16_t, bool, core::RefreshMode, core::Rect) {
     return true;
 }
+bool PanelIl3820::pollComplete() { return true; }
+bool PanelIl3820::consumeCompleteError() { return false; }
+bool PanelIl3820::waitIdle(uint32_t) { return true; }
 void PanelIl3820::powerOff() {}
 void PanelIl3820::hibernate() { initialized_ = false; }
 

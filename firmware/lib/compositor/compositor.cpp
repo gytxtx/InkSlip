@@ -93,12 +93,28 @@ core::RefreshMode Compositor::commit(gfx::Canvas& canvas, const gfx::FontRendere
     if (viewport_.empty()) {
         viewport_ = canvas.bounds();
     }
-    if (dirty_.empty() && !forceFullClean_) {
-        return core::RefreshMode::kNone;
-    }
 
     // Respect framebuffer ownership while hardware panel is still busy transferring/refreshing.
-    if (panel.isBusy() && !panel.pollComplete()) {
+    // Poll even when no new damage is pending so async dual-RAM sync completes promptly.
+    if (panel.isBusy()) {
+        if (!panel.pollComplete()) {
+            return core::RefreshMode::kNone;
+        }
+        if (panel.consumeCompleteError()) {
+            if (pendingAsync_) {
+                dirty_ = dirty_.unite(submittedDirty_);
+                forceFullClean_ = forceFullClean_ || submittedForceFull_;
+                scheduler_.setPartialCount(submittedPartialCount_);
+                pendingAsync_ = false;
+            }
+            ++flushFailureCount_;
+            lastFlushStatus_ = core::Status::Fail(core::ErrorCode::kTimeout);
+            return core::RefreshMode::kNone;
+        }
+        pendingAsync_ = false;
+    }
+
+    if (dirty_.empty() && !forceFullClean_) {
         return core::RefreshMode::kNone;
     }
 
@@ -145,9 +161,18 @@ core::RefreshMode Compositor::commit(gfx::Canvas& canvas, const gfx::FontRendere
         dirty_ = dirty_.unite(prevDirty);
         forceFullClean_ = forceFullClean_ || prevForceFull;
         scheduler_.setPartialCount(prevPartialCount);
+        pendingAsync_ = false;
         ++flushFailureCount_;
         lastFlushStatus_ = core::Status::Fail(core::ErrorCode::kTimeout);
         return core::RefreshMode::kNone;
+    }
+    if (panel.isBusy()) {
+        pendingAsync_ = true;
+        submittedDirty_ = prevDirty;
+        submittedForceFull_ = prevForceFull;
+        submittedPartialCount_ = prevPartialCount;
+    } else {
+        pendingAsync_ = false;
     }
     lastFlushStatus_ = core::Status::Ok();
     if (mode == core::RefreshMode::kFullClean) {

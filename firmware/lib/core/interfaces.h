@@ -18,6 +18,8 @@ public:
     // Synchronous drivers keep the defaults (isBusy() == false, pollComplete() == true).
     virtual bool isBusy() const { return false; }
     virtual bool pollComplete() { return true; }
+    // Returns true once if the last asynchronous refresh failed (e.g., BUSY timeout) and clears it.
+    virtual bool consumeCompleteError() { return false; }
     virtual void setInverted(bool inverted) = 0;
     virtual void powerOff() = 0;
     virtual void hibernate() = 0;

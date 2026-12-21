@@ -63,6 +63,10 @@ private:
 
     core::Rect dirty_{};
     bool forceFullClean_ = false;
+    bool pendingAsync_ = false;
+    core::Rect submittedDirty_{};
+    bool submittedForceFull_ = false;
+    uint16_t submittedPartialCount_ = 0u;
     RefreshScheduler scheduler_{};
     core::Status lastFlushStatus_{};
     uint32_t partialRefreshCount_ = 0u;

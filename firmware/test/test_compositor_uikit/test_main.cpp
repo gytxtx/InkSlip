@@ -278,6 +278,125 @@ void test_partial_redraw_matches_full_redraw_byte_for_byte_and_flush_recovery() 
     TEST_ASSERT_TRUE(compInc.lastFlushStatus().ok());
 }
 
+void test_async_panel_busy_completion_and_timeout_recovery() {
+    class AsyncPanel final : public core::IPanel {
+    public:
+        bool init() override { return true; }
+        bool flush(const uint8_t* /*fb*/, uint16_t /*w*/, uint16_t /*h*/, bool /*portrait*/,
+                   core::RefreshMode mode, core::Rect dirty) override {
+            ++flushCount;
+            lastMode = mode;
+            lastDirty = dirty;
+            busy = true;
+            return true;
+        }
+        bool isBusy() const override { return busy; }
+        bool pollComplete() override {
+            ++pollCount;
+            if (remainingPolls > 0u) {
+                --remainingPolls;
+                return false;
+            }
+            busy = false;
+            if (failOnComplete) {
+                failOnComplete = false;
+                completeError = true;
+            }
+            return true;
+        }
+        bool consumeCompleteError() override {
+            const bool e = completeError;
+            completeError = false;
+            return e;
+        }
+        void setInverted(bool) override {}
+        void powerOff() override {}
+        void hibernate() override {}
+
+        bool busy = false;
+        bool failOnComplete = false;
+        bool completeError = false;
+        uint32_t remainingPolls = 0;
+        uint32_t flushCount = 0;
+        uint32_t pollCount = 0;
+        core::RefreshMode lastMode = core::RefreshMode::kNone;
+        core::Rect lastDirty{};
+    };
+
+    static gfx::StaticFramebuffer<296, 128> fb;
+    static gfx::StaticFramebuffer<296, 128> snapshot;
+    gfx::Canvas canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    AsyncPanel panel;
+    PatternScreen screen;
+    compositor::Compositor comp;
+
+    comp.setViewport(canvas.bounds());
+    comp.setScreen(&screen, true);
+
+    // 1. Submit initial full refresh -> panel enters async busy state
+    panel.remainingPolls = 2u;
+    const core::RefreshMode m1 = comp.commit(canvas, font, panel);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kFullClean), static_cast<uint8_t>(m1));
+    TEST_ASSERT_TRUE(panel.isBusy());
+    TEST_ASSERT_EQUAL_UINT32(1u, panel.flushCount);
+    std::memcpy(snapshot.bytes, fb.bytes, sizeof(fb.bytes));
+
+    // 2. New damage arrives while panel is busy -> framebuffer MUST remain untouched
+    comp.showToast("Queued during BUSY", 100u, 1000u);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kNone),
+                            static_cast<uint8_t>(comp.commit(canvas, font, panel)));
+    TEST_ASSERT_EQUAL_MEMORY(snapshot.bytes, fb.bytes, sizeof(fb.bytes));
+    TEST_ASSERT_TRUE(panel.isBusy());
+    TEST_ASSERT_TRUE(comp.hasDamage());
+
+    // Second poll still busy
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kNone),
+                            static_cast<uint8_t>(comp.commit(canvas, font, panel)));
+    TEST_ASSERT_EQUAL_MEMORY(snapshot.bytes, fb.bytes, sizeof(fb.bytes));
+
+    // Third poll finishes previous refresh and immediately submits queued toast partial refresh!
+    const core::RefreshMode m2 = comp.commit(canvas, font, panel);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kPartialRect), static_cast<uint8_t>(m2));
+    TEST_ASSERT_EQUAL_UINT32(2u, panel.flushCount);
+    TEST_ASSERT_TRUE(panel.isBusy());
+
+    // 3. Even with NO new damage, commit() still polls panel completion so dual-RAM sync finishes
+    panel.remainingPolls = 0u;
+    TEST_ASSERT_FALSE(comp.hasDamage());
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kNone),
+                            static_cast<uint8_t>(comp.commit(canvas, font, panel)));
+    TEST_ASSERT_FALSE(panel.isBusy());
+
+    // 4. Async completion timeout -> restores submitted damage and records kTimeout cleanly
+    comp.invalidate({0, 0, 64, 16});
+    panel.remainingPolls = 1u;
+    panel.failOnComplete = true;
+    const core::RefreshMode m3 = comp.commit(canvas, font, panel);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kPartialRect), static_cast<uint8_t>(m3));
+    TEST_ASSERT_TRUE(panel.isBusy());
+
+    // Still busy on first poll
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kNone),
+                            static_cast<uint8_t>(comp.commit(canvas, font, panel)));
+    // Second poll times out -> restores damage & records kTimeout
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kNone),
+                            static_cast<uint8_t>(comp.commit(canvas, font, panel)));
+    TEST_ASSERT_FALSE(panel.isBusy());
+    TEST_ASSERT_TRUE(comp.hasDamage());
+    TEST_ASSERT_EQUAL_UINT32(1u, comp.flushFailureCount());
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::ErrorCode::kTimeout),
+                            static_cast<uint8_t>(comp.lastFlushStatus().code));
+
+    // Next commit retries restored damage and succeeds
+    panel.remainingPolls = 0u;
+    const core::RefreshMode m4 = comp.commit(canvas, font, panel);
+    TEST_ASSERT_NOT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kNone), static_cast<uint8_t>(m4));
+    TEST_ASSERT_FALSE(comp.hasDamage());
+    TEST_ASSERT_TRUE(comp.lastFlushStatus().ok());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_compositor_4layer_damage_and_overlay_recovery);
@@ -285,5 +404,6 @@ int main() {
     RUN_TEST(test_tilegrid_adapts_to_both_viewports);
     RUN_TEST(test_standard_dialogs_and_overlay_slot_budget);
     RUN_TEST(test_partial_redraw_matches_full_redraw_byte_for_byte_and_flush_recovery);
+    RUN_TEST(test_async_panel_busy_completion_and_timeout_recovery);
     return UNITY_END();
 }
