@@ -15,6 +15,7 @@ public:
     void end();
 
     uint32_t maxReadUs() const { return maxReadUs_; }
+    uint32_t mountHz() const { return mountHz_; }
     bool isMounted() const override { return mounted_; }
     bool isReadOnly() const override { return readOnly_; }
     void setReadOnly(bool ro) { readOnly_ = ro; }
@@ -30,9 +31,12 @@ public:
     core::StorageStats storageStats() const override;
 
 private:
+    void checkCardAliveLocked() const;
+
     BusManager& bus_;
     mutable uint32_t maxReadUs_ = 0;
-    bool mounted_ = false;
+    mutable uint32_t mountHz_ = 0;
+    mutable bool mounted_ = false;
     bool readOnly_ = true;
 };
 

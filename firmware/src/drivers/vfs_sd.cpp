@@ -2,6 +2,7 @@
 
 #include "boards/board_select.h"
 #include "fhs_paths.h"
+#include "platform/platform_hal.h"
 
 #if INKSLIP_TARGET_EMBEDDED
 #include <Arduino.h>
@@ -47,6 +48,33 @@ uint8_t probeSdCmd0(int8_t csPin) {
     return r1;
 }
 
+// Non-destructive SPI presence check (CMD13 SEND_STATUS) for an already-mounted card.
+// Does not reset the card to IDLE; returns false when MISO floats 0xFF (card removed).
+bool probeSdCmd13(int8_t csPin) {
+    if (csPin < 0) return false;
+    SPI.beginTransaction(SPISettings(400000u, MSBFIRST, SPI_MODE0));
+    digitalWrite(csPin, LOW);
+    SPI.transfer(0xFFu);
+    SPI.transfer(0x40u | 13u);  // CMD13: SEND_STATUS
+    SPI.transfer(0x00u);
+    SPI.transfer(0x00u);
+    SPI.transfer(0x00u);
+    SPI.transfer(0x00u);
+    SPI.transfer(0xFFu);
+    uint8_t r1 = 0xFFu;
+    for (uint8_t i = 0; i < 16u; ++i) {
+        r1 = SPI.transfer(0xFFu);
+        if ((r1 & 0x80u) == 0u) break;
+    }
+    if ((r1 & 0x80u) == 0u) {
+        (void)SPI.transfer(0xFFu);  // Second byte of R2 response
+    }
+    digitalWrite(csPin, HIGH);
+    SPI.transfer(0xFFu);
+    SPI.endTransaction();
+    return (r1 & 0x80u) == 0u;
+}
+
 void sendCmd16BlockLen512(uint8_t csPin) {
     SPI.beginTransaction(SPISettings(400000u, MSBFIRST, SPI_MODE0));
     digitalWrite(csPin, LOW);
@@ -67,8 +95,20 @@ void sendCmd16BlockLen512(uint8_t csPin) {
 #endif
 }  // namespace
 
+void VfsSd::checkCardAliveLocked() const {
+#if defined(FIRMWARE_TARGET_ESP8266)
+    if (!mounted_) return;
+    if (!probeSdCmd13(board::kPinSdCs)) {
+        SDFS.end();
+        mounted_ = false;
+        mountHz_ = 0u;
+    }
+#endif
+}
+
 bool VfsSd::begin() {
     mounted_ = false;
+    mountHz_ = 0u;
     if constexpr (!board::kHasSdSlot || board::kPinSdCs < 0) {
         return false;
     } else {
@@ -86,12 +126,14 @@ bool VfsSd::begin() {
             if (!SDFS.setConfig(cfg)) return false;
             if (SDFS.begin()) {
                 mounted_ = true;
+                mountHz_ = hz;
                 return true;
             }
             sendCmd16BlockLen512(static_cast<uint8_t>(board::kPinSdCs));
 #else
             if (SD.begin(board::kPinSdCs, SPI, hz)) {
                 mounted_ = true;
+                mountHz_ = hz;
                 return true;
             }
 #endif
@@ -110,6 +152,7 @@ void VfsSd::end() {
     SD.end();
 #endif
     mounted_ = false;
+    mountHz_ = 0u;
 }
 
 core::VfsStat VfsSd::stat(const char* relPath) const {
@@ -117,16 +160,23 @@ core::VfsStat VfsSd::stat(const char* relPath) const {
     BusGuard guard(bus_, BusMode::kSpiSd);
     if (!guard.acquired()) return {};
 #if defined(FIRMWARE_TARGET_ESP8266)
-    if (!SDFS.exists(relPath)) return {};
+    if (!SDFS.exists(relPath)) {
+        if (relPath[0] == '/' && relPath[1] == '\0') checkCardAliveLocked();
+        return {};
+    }
     File f = SDFS.open(relPath, "r");
 #else
     if (!SD.exists(relPath)) return {};
     File f = SD.open(relPath, "r");
 #endif
-    if (!f) return {};
+    if (!f) {
+        checkCardAliveLocked();
+        return {};
+    }
     const bool isDir = f.isDirectory();
     const uint32_t sz = isDir ? 0u : static_cast<uint32_t>(f.size());
     f.close();
+    platform::yieldCpu();
     return {sz, true, isDir, readOnly_};
 }
 
@@ -140,13 +190,23 @@ size_t VfsSd::readAt(const char* relPath, uint32_t offset, uint8_t* dst, size_t 
 #else
     File f = SD.open(relPath, "r");
 #endif
-    if (!f || f.isDirectory()) return 0u;
+    if (!f || f.isDirectory()) {
+        if (f) f.close();
+        checkCardAliveLocked();
+        return 0u;
+    }
+    const uint32_t fileSize = static_cast<uint32_t>(f.size());
     if (offset > 0u && !f.seek(offset, SeekSet)) {
         f.close();
+        checkCardAliveLocked();
         return 0u;
     }
     const size_t got = f.read(dst, len);
     f.close();
+    if (got == 0u && offset < fileSize) {
+        checkCardAliveLocked();
+    }
+    platform::yieldCpu();
     const uint32_t elapsed = micros() - start;
     if (elapsed > maxReadUs_) maxReadUs_ = elapsed;
     return got;
@@ -235,6 +295,10 @@ size_t VfsSd::listDir(const char* relPath, core::VfsDirEntry* out, size_t maxEnt
     }
     dir.close();
 #endif
+    if (count == 0u) {
+        checkCardAliveLocked();
+    }
+    platform::yieldCpu();
     return count;
 }
 
