@@ -94,6 +94,8 @@ public:
         server_.on(api::kPathWeatherPut, HTTP_PUT, []() { self().handleWeatherPut(); });
         server_.on(api::kPathMemoGet, HTTP_GET, []() { self().handleMemoGet(); });
         server_.on(api::kPathMemoPut, HTTP_PUT, []() { self().handleMemoPut(); });
+        server_.on(api::kPathSystemCacheClear, HTTP_POST, []() { self().handleCacheClear(); });
+        server_.on(api::kPathSystemAction, HTTP_POST, []() { self().handleSystemAction(); });
         server_.on("/", HTTP_GET, []() { self().handlePlaceholder(); });
         server_.onNotFound([]() { self().sendError(api::kErrNotFound, api::kErrNotFoundStatus); });
         server_.begin();
@@ -537,6 +539,44 @@ private:
         }
         vfs::VfsRecordStore store(*rt_.vfs(), vfs::kMemoSlipStatePath);
         if (!services::MemoSlipStore::save(store, slip)) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        sendOk();
+    }
+
+    void handleCacheClear() {
+        if (!authorize(services::AuthLevel::kToken, true)) return;
+        if (!rt_.commands().push(core::Command::simple(core::CommandType::kClearCache))) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        sendOk();
+    }
+
+    void handleSystemAction() {
+        if (!authorize(services::AuthLevel::kToken, true)) return;
+        String body = server_.arg(String(F("plain")));
+        char action[24];
+        if (body.length() == 0u || body.length() > 96u ||
+            !services::jsonFindString(body.c_str(), "action", action, sizeof(action))) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        core::Command command{};
+        if (std::strcmp(action, "sleep") == 0) {
+            command = core::Command::sleep(core::SleepReason::kManual);
+        } else if (std::strcmp(action, "reboot") == 0) {
+            command = core::Command::simple(core::CommandType::kReboot);
+        } else if (std::strcmp(action, "exitTransfer") == 0) {
+            command = core::Command::simple(core::CommandType::kExitTransfer);
+        } else if (std::strcmp(action, "storageClear") == 0) {
+            command = core::Command::simple(core::CommandType::kStorageClear);
+        } else {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        if (!rt_.commands().push(command)) {
             sendError(api::kErrInternal, api::kErrInternalStatus);
             return;
         }
