@@ -1,7 +1,7 @@
 # InkSlip
 
 [![Firmware CI](https://github.com/gytxtx/InkSlip/actions/workflows/ci.yml/badge.svg)](https://github.com/gytxtx/InkSlip/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-v0.1.0--alpha.2--dev-111111)
+![Version](https://img.shields.io/badge/version-v0.1.0--alpha.2-111111)
 ![Platform](https://img.shields.io/badge/platform-ESP8266%20%7C%20ESP32--Family-111111)
 ![License](https://img.shields.io/badge/license-MIT-111111)
 
@@ -10,7 +10,7 @@ InkSlip 是一套用 C++17 编写的模块化墨水屏阅读器固件：流式 U
 主要实机验证平台是 2.9 寸 ESP8266 阅读器（GDEM029A01，兼容 [「甘草酸不酸」2.9 寸开源硬件](https://oshwhub.com/jie326513988/SDka-mo-shui-ping-yue-du-qi)）。ESP32 / ESP32-C3 / ESP32-S3 目前只有编译基线，尚未实机验证。
 
 > [!NOTE]
-> 当前开发版本 `v0.1.0-alpha.2-dev`，[更新日志](CHANGELOG.md)。刷入前请先用 `esptool` 完整备份原机 4 MiB Flash。固件只在 LittleFS 的 `/config/` 与 `/idx/` 保存配置和索引，不触碰原厂 EEPROM 扇区。
+> 当前版本 `v0.1.0-alpha.2`，[更新日志](CHANGELOG.md)。刷入前请先用 `esptool` 完整备份原机 4 MiB Flash。固件只在 LittleFS 的 `/config/` 与 `/idx/` 保存配置和索引，不触碰原厂 EEPROM 扇区。
 
 ## 特性
 
