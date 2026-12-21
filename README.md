@@ -1,7 +1,7 @@
 # InkSlip
 
 [![Firmware CI](https://github.com/gytxtx/InkSlip/actions/workflows/ci.yml/badge.svg)](https://github.com/gytxtx/InkSlip/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-v0.1.0--alpha.1-111111)
+![Version](https://img.shields.io/badge/version-v0.1.0--alpha.2--dev-111111)
 ![Platform](https://img.shields.io/badge/platform-ESP8266%20%7C%20ESP32--Family-111111)
 ![License](https://img.shields.io/badge/license-MIT-111111)
 
@@ -10,7 +10,7 @@ InkSlip 是一套用 C++17 编写的模块化墨水屏阅读器固件：流式 U
 主要实机验证平台是 2.9 寸 ESP8266 阅读器（GDEM029A01，兼容 [「甘草酸不酸」2.9 寸开源硬件](https://oshwhub.com/jie326513988/SDka-mo-shui-ping-yue-du-qi)）。ESP32 / ESP32-C3 / ESP32-S3 目前只有编译基线，尚未实机验证。
 
 > [!NOTE]
-> 当前版本 `v0.1.0-alpha.1`，属于早期测试版。刷入前请先用 `esptool` 完整备份原机 4 MiB Flash。固件只在 LittleFS 的 `/config/` 与 `/idx/` 保存配置和索引，不触碰原厂 EEPROM 扇区。
+> 当前开发版本 `v0.1.0-alpha.2-dev`，[更新日志](CHANGELOG.md)。刷入前请先用 `esptool` 完整备份原机 4 MiB Flash。固件只在 LittleFS 的 `/config/` 与 `/idx/` 保存配置和索引，不触碰原厂 EEPROM 扇区。
 
 ## 特性
 
@@ -35,11 +35,11 @@ InkSlip 是一套用 C++17 编写的模块化墨水屏阅读器固件：流式 U
 **Web 管理台**
 - 仅在「传书」模式开启 Wi-Fi：优先连接已保存的 STA 网络并 SNTP 校时，失败则开启 WPA2 热点 `InkSlip`（屏幕显示二维码）。
 - 随机 6 位 PIN 认证；支持文件上传与管理、字库切换、设备设置、时间与天气同步、网页 OTA。
-- 单文件 Preact SPA，约 45 KB gzip，完全离线。
+- 单文件 Preact SPA，约 47 KiB gzip，完全离线。
 
 **可移植与可测试**
 - `firmware/lib/` 为不含 Arduino / 芯片头文件的纯 C++17，经 `hal_if`、`platform`、`boards` 三层隔离硬件差异。
-- 56 项 Unity 单元测试（`native_test`）与浏览器交互模拟器（`native_sim`）可直接在 PC 运行。
+- 61 项 Unity 单元测试（`native_test`）与浏览器交互模拟器（`native_sim`）可直接在 PC 运行。
 
 ## 平台支持
 
@@ -148,7 +148,7 @@ InkSlip/
 | 静态 RAM | 59,408 / 81,920 B（72.5%），含 4,736 B 单色帧缓冲 |
 | 内嵌 Web SPA | 44,972 B（gzip），存于 `PROGMEM` |
 
-数值为 `v0.1.0-alpha.1` 的编译结果，各平台完整数据见 [firmware/README.md](firmware/README.md#构建与资源占用)。
+上表保留 `v0.1.0-alpha.1` 开发期间的历史测量，归档提交的实测值见 [CHANGELOG](CHANGELOG.md)，各平台完整数据见 [firmware/README.md](firmware/README.md#构建与资源占用)。
 
 ## 文档
 

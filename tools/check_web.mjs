@@ -4,6 +4,15 @@ import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 
+const appInfo = readFileSync(new URL('../firmware/lib/hal_if/app_info.h', import.meta.url), 'utf8');
+const version = appInfo.match(/^#define INKSLIP_VERSION "([^"]+)"/m)?.[1];
+assert(version, 'Missing default INKSLIP_VERSION');
+const pkg = JSON.parse(readFileSync(new URL('../web/package.json', import.meta.url), 'utf8'));
+const lock = JSON.parse(readFileSync(new URL('../web/package-lock.json', import.meta.url), 'utf8'));
+assert.equal(pkg.version, version, 'Web mock and firmware versions differ');
+assert.equal(lock.version, version, 'Stale package-lock.json version');
+assert.equal(lock.packages[''].version, version, 'Stale package-lock.json root package');
+
 const headerPath = new URL('../firmware/src/drivers/web_ui_html.h', import.meta.url);
 const distPath = new URL('../web/dist/index.html', import.meta.url);
 const header = readFileSync(headerPath, 'utf8');

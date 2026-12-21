@@ -1,4 +1,5 @@
 import { defaultDeviceConfig, parseConfigParams } from './src/deviceConfig';
+import { version } from './package.json';
 import { defineConfig, type Plugin } from 'vite';
 import preact from '@preact/preset-vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
@@ -131,7 +132,7 @@ function mockDeviceApi(): Plugin {
     config: { ...defaultDeviceConfig, wifiSsid: 'HomeWiFi' },
     timeValid: true,
     rtcVerified: true,
-    version: '0.1.0-alpha.1',
+    version,
     chip: 'ESP8266',
     board: 'esp8266_gdem029a01',
     psramFree: 0,

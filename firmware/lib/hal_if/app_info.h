@@ -1,7 +1,7 @@
 #pragma once
 
 #ifndef INKSLIP_VERSION
-#define INKSLIP_VERSION "0.1.0-alpha.1"
+#define INKSLIP_VERSION "0.1.0-alpha.2-dev"
 #endif
 
 namespace app_info {

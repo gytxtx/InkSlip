@@ -2,7 +2,7 @@
 
 > [项目主页](../README.md) | [移植指南](PORTING.md) | [Web 管理台](../web/README.md)
 
-当前版本 `v0.1.0-alpha.1`。核心业务与 UI 不依赖任何平台头文件，可在 PC 上以 `native_sim` 运行模拟器、以 `native_test` 运行单元测试。主要实机平台为 ESP8266 + 2.9 寸 GDEM029A01，ESP32 / C3 / S3 仅有编译基线。
+当前开发版本 `v0.1.0-alpha.2-dev`。核心业务与 UI 不依赖任何平台头文件，可在 PC 上以 `native_sim` 运行模拟器、以 `native_test` 运行单元测试。主要实机平台为 ESP8266 + 2.9 寸 GDEM029A01，ESP32 / C3 / S3 仅有编译基线。
 
 ## 构建与资源占用
 
@@ -11,14 +11,14 @@ cd firmware
 
 pio run -e esp8266                       # 主平台（自动识别 GPIO3 / GPIO5 右键）
 pio run -e esp32 -e esp32c3 -e esp32s3   # 移植基线，引脚未分配
-pio test -e native_test                  # 56 项 PC 单元测试，需要本地 g++
+pio test -e native_test                  # 61 项 PC 单元测试，需要本地 g++
 pio run -e native_sim
 python ../tools/check_sim.py .pio/build/native_sim/program   # Windows 为 program.exe
 ```
 
-单元测试分布：`test_core` 27、`test_hal` 4、`test_reader` 16、`test_telemetry` 9。
+单元测试分布：`test_core` 30、`test_hal` 4、`test_reader` 17、`test_telemetry` 10。
 
-`v0.1.0-alpha.1` 的编译结果（含内嵌 Fusion Pixel 12 px 字库）：
+下表保留 `v0.1.0-alpha.1` 开发期间的历史测量（含内嵌 Fusion Pixel 12 px 字库）。归档提交的实测值见 [CHANGELOG](../CHANGELOG.md)。
 
 | 环境 | Flash | 静态 RAM | 状态 |
 |---|---|---|---|

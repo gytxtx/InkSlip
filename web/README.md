@@ -2,7 +2,7 @@
 
 > [项目主页](../README.md) | [固件说明](../firmware/README.md)
 
-InkSlip 的离线无线传书与设备管理控制台，使用 Preact + TypeScript + Vite 构建。产物打包成单个无外链的 HTML，经 gzip 压缩后导出为 `PROGMEM` 头文件 [firmware/src/drivers/web_ui_html.h](../firmware/src/drivers/web_ui_html.h)（约 45 KB gzip），由设备在 AP 或局域网 STA 模式下直接提供，全程无需联网。
+InkSlip 的离线无线传书与设备管理控制台，使用 Preact + TypeScript + Vite 构建。产物打包成单个无外链的 HTML，经 gzip 压缩后导出为 `PROGMEM` 头文件 [firmware/src/drivers/web_ui_html.h](../firmware/src/drivers/web_ui_html.h)（约 47 KiB gzip），由设备在 AP 或局域网 STA 模式下直接提供，全程无需联网。
 
 ## 功能
 
