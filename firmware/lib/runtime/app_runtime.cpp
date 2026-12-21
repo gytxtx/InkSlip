@@ -13,6 +13,9 @@ void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeH
     hooks_ = hooks;
     state_ = {};
     state_.boardCaps = caps;
+    state_.batteryPct = 100u;
+    state_.batteryVolts = 4.0f;
+    state_.weather = services::WeatherSnapshot::empty();
     stackDepth_ = 0;
     commands_.clear();
     overlaySlot_.dismiss();
@@ -310,6 +313,51 @@ services::IdlePowerPlan AppRuntime::computePowerPlan(uint32_t nowMs, bool keyDow
     const uint32_t idleMs = nowMs >= lastInteractionMs_ ? (nowMs - lastInteractionMs_) : 0u;
     return services::computeIdlePowerPlan(policy, idleMs, config_.lowPowerIdle,
                                           state_.transferActive, false, keyDown);
+}
+
+core::RuntimePhase AppRuntime::currentPhase() const {
+    if (state_.transferActive) return core::RuntimePhase::kTransfer;
+    const IScreen* top = topScreen();
+    if (!top) return core::RuntimePhase::kBoot;
+    switch (top->appId()) {
+        case core::AppId::kReader:
+            return core::RuntimePhase::kReading;
+        case core::AppId::kFiles:
+            return core::RuntimePhase::kFiles;
+        case core::AppId::kTransfer:
+            return core::RuntimePhase::kTransfer;
+        default:
+            return core::RuntimePhase::kIdle;
+    }
+}
+
+core::RuntimeMemoryTelemetry AppRuntime::sampleMemory(core::RuntimePhase phase) const {
+    if (telemetry_) {
+        return telemetry_->sample(phase);
+    }
+    core::RuntimeMemoryTelemetry empty{};
+    empty.phase = phase;
+    return empty;
+}
+
+core::StaticMemoryLayout AppRuntime::staticMemoryLayout(size_t framebufferBytes) {
+    core::StaticMemoryLayout m{};
+    m.framebufferBytes = framebufferBytes;
+    m.runtimeTotalBytes = sizeof(AppRuntime);
+    m.screenStackBytes = sizeof(IScreen*) * kMaxStackDepth;
+    m.overlaySlotBytes = sizeof(uikit::OverlaySlot);
+    m.commandQueueBytes = sizeof(core::CommandQueue<8>);
+    m.appStateBytes = sizeof(AppState);
+    m.configBytes = sizeof(services::Config);
+    m.compositorBytes = sizeof(compositor::Compositor);
+    m.workArenaBytes = sizeof(WorkArena);
+    m.readerWorkspaceBytes = sizeof(ReaderWorkspace);
+    m.filesWorkspaceBytes = sizeof(FilesWorkspace);
+    m.transferWorkspaceBytes = sizeof(TransferWorkspace);
+    m.fontCacheBytes = sizeof(gfx::StreamRfntFont);
+    m.pageIndexBytes = sizeof(reader::PageIndex);
+    m.chapterTableBytes = sizeof(reader::ChapterScanner);
+    return m;
 }
 
 }  // namespace runtime

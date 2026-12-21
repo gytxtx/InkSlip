@@ -45,7 +45,9 @@ jobs:
         run: pip install -U platformio pillow
       - name: Build ESP8266 firmware (primary hardware-verified target)
         working-directory: firmware
-        run: pio run -e esp8266
+        run: |
+          pio run -e esp8266
+          python ../tools/check_budget.py esp8266 --check --top 10
 
   esp32-family-build:
     runs-on: ubuntu-latest
@@ -62,4 +64,6 @@ jobs:
         run: pip install -U platformio pillow
       - name: Build ${{ matrix.env }} firmware
         working-directory: firmware
-        run: pio run -e ${{ matrix.env }}
+        run: |
+          pio run -e ${{ matrix.env }}
+          python ../tools/check_budget.py ${{ matrix.env }} --check --top 10

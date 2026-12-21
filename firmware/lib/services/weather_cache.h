@@ -44,22 +44,37 @@ struct WeatherSnapshot {
     static constexpr uint16_t kVersion = 2;
     static constexpr int16_t kTempUnset = -32768;
 
-    char magic[4] = {'R', 'W', 'T', 'H'};
-    uint16_t version = kVersion;
+    // Zero-initialized by default so static containers stay in .bss (ADR-0011).
+    // Call empty() for an initialized blank snapshot, or WeatherStore::save() to stamp magic/version.
+    char magic[4]{};
+    uint16_t version = 0;
     uint8_t forecastCount = 0;  // 0..3
     uint8_t humidityPct = 0;    // 0..100 (0xFF = unknown)
-    int16_t tempTenths = kTempUnset;
-    int16_t minTenths = kTempUnset;
-    int16_t maxTenths = kTempUnset;
+    int16_t tempTenths = 0;
+    int16_t minTenths = 0;
+    int16_t maxTenths = 0;
     uint32_t updatedUtcSec = 0;  // telemetry::DateTime::seconds()
-    char city[24] = {0};
-    char condition[20] = {0};
+    char city[24]{};
+    char condition[20]{};
     WeatherForecastDay days[3]{};
     // v2 structured codes (keep v1 prefix intact for seamless migration)
     uint8_t condCode = 0;             // WeatherCondCode (0 = custom text)
-    uint8_t dayCondCodes[3] = {0, 0, 0};
-    uint8_t dayLabelSlots[3] = {0, 0, 0};  // WeatherDaySlot (0 = custom label)
+    uint8_t dayCondCodes[3]{};
+    uint8_t dayLabelSlots[3]{};  // WeatherDaySlot (0 = custom label)
     uint32_t checksum = 0;
+
+    static WeatherSnapshot empty() {
+        WeatherSnapshot s{};
+        s.magic[0] = 'R';
+        s.magic[1] = 'W';
+        s.magic[2] = 'T';
+        s.magic[3] = 'H';
+        s.version = kVersion;
+        s.tempTenths = kTempUnset;
+        s.minTenths = kTempUnset;
+        s.maxTenths = kTempUnset;
+        return s;
+    }
 
     bool hasData() const {
         return tempTenths != kTempUnset && (condition[0] != '\0' || condCode != 0u);

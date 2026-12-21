@@ -16,14 +16,15 @@
 namespace runtime {
 
 // Read-only runtime snapshot exposed to Screens (ADR-0004).
+// All fields zero-initialized so static AppRuntime stays in .bss (ADR-0011).
 struct AppState {
     core::BoardCaps boardCaps = core::kCapNone;
     uint32_t nowMs = 0;
     uint32_t utcSeconds = 0;
     bool timeValid = false;
     bool rtcBacked = false;
-    uint8_t batteryPct = 100;
-    float batteryVolts = 4.0f;
+    uint8_t batteryPct = 0;
+    float batteryVolts = 0.0f;
     bool batteryValid = false;
     float indoorTempC = 0.0f;
     float indoorHumiPct = 0.0f;

@@ -10,6 +10,7 @@
 #include "mount_table.h"
 #include "overlay_slot.h"
 #include "power_policy.h"
+#include "resource_budget.h"
 #include "screen.h"
 #include "work_arena.h"
 
@@ -54,6 +55,12 @@ public:
     core::CommandQueue<8>& commands() { return commands_; }
     const AppRegistry& registry() const { return registry_; }
 
+    // Resource accounting & platform-independent telemetry (ADR-0013).
+    void setTelemetry(const core::IResourceTelemetry* telemetry) { telemetry_ = telemetry; }
+    core::RuntimePhase currentPhase() const;
+    core::RuntimeMemoryTelemetry sampleMemory(core::RuntimePhase phase) const;
+    static core::StaticMemoryLayout staticMemoryLayout(size_t framebufferBytes);
+
     IScreen* topScreen() const { return stackDepth_ > 0u ? stack_[stackDepth_ - 1u] : nullptr; }
     size_t stackDepth() const { return stackDepth_; }
     bool sleepRequested() const { return sleepRequested_; }
@@ -70,6 +77,7 @@ private:
     void handleQuickHold();
 
     vfs::MountTable* vfs_ = nullptr;
+    const core::IResourceTelemetry* telemetry_ = nullptr;
     RuntimeHooks hooks_{};
     AppRegistry registry_{};
     AppState state_{};
@@ -86,5 +94,17 @@ private:
     bool sleepRequested_ = false;
     core::SleepReason sleepReason_ = core::SleepReason::kManual;
 };
+
+// Compile-time capacity and alignment checks against baseline Capability Profile (ADR-0013).
+static_assert(WorkArena::kStorageBytes <= core::kBudgetBaseline8266.maxWorkArenaBytes,
+              "WorkArena exceeds ESP8266 baseline budget");
+static_assert(uikit::OverlaySlot::kStorageBytes <= core::kBudgetBaseline8266.maxOverlaySlotBytes,
+              "OverlaySlot exceeds ESP8266 baseline budget");
+static_assert(sizeof(core::CommandQueue<8>) <= core::kBudgetBaseline8266.maxCommandQueueBytes,
+              "CommandQueue<8> exceeds ESP8266 baseline budget");
+static_assert(alignof(WorkArena) >= alignof(ReaderWorkspace) &&
+                  alignof(WorkArena) >= alignof(FilesWorkspace) &&
+                  alignof(WorkArena) >= alignof(TransferWorkspace),
+              "WorkArena alignment must satisfy all workspace inhabitants");
 
 }  // namespace runtime

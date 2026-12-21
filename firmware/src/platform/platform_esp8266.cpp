@@ -68,5 +68,13 @@ uint32_t randomU32() {
     return ESP.random();
 }
 
+uint32_t maxFreeBlockBytes() {
+    return ESP.getMaxFreeBlockSize();
+}
+
+uint32_t freeStackBytes() {
+    return ESP.getFreeContStack();
+}
+
 }  // namespace platform
 #endif

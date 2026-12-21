@@ -353,6 +353,28 @@ int main(int argc, char** argv) {
 
 namespace {
 
+class PlatformTelemetry final : public core::IResourceTelemetry {
+public:
+    core::RuntimeMemoryTelemetry sample(core::RuntimePhase phase) const override {
+        const uint32_t freeHeap = platform::freeHeapBytes();
+        if (minFreeHeap_ == 0u || freeHeap < minFreeHeap_) {
+            minFreeHeap_ = freeHeap;
+        }
+        core::RuntimeMemoryTelemetry t{};
+        t.phase = phase;
+        t.heapValid = true;
+        t.stackValid = true;
+        t.freeHeapBytes = freeHeap;
+        t.largestFreeBlockBytes = platform::maxFreeBlockBytes();
+        t.minFreeHeapBytes = minFreeHeap_;
+        t.stackHeadroomBytes = platform::freeStackBytes();
+        return t;
+    }
+
+private:
+    mutable uint32_t minFreeHeap_ = 0u;
+};
+
 // All large buffers zero-initialized in .bss (ADR-0011).
 gfx::StaticFramebuffer<board::kDisplayWidth, board::kDisplayHeight> gFb;
 drivers::BusManager gBus;
@@ -363,6 +385,7 @@ drivers::InputDriver gInput(gBus);
 panels::PanelIl3820 gPanel(gBus);
 vfs::MountTable gVfs;
 runtime::AppRuntime gRuntime;
+PlatformTelemetry gTelemetry;
 gfx::EmergencyFont gEmergencyFont;
 telemetry::Clock gClock;
 telemetry::BatteryFilter gBatFilter;
@@ -414,6 +437,7 @@ void setup() {
     hooks.onReboot = handleReboot;
 
     gRuntime.init(&gVfs, board::kBoardCaps, hooks);
+    gRuntime.setTelemetry(&gTelemetry);
     apps::registerAllApps(gRuntime);
     gInput.setRightKeyMode(gRuntime.config().rightKeyPin);
 

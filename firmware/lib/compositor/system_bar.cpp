@@ -20,7 +20,7 @@ bool SystemBar::setState(const SystemBarState& next) {
 
 void SystemBar::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                        core::Rect viewport, core::Rect /*damage*/) {
-    if (!enabled_) return;
+    if (disabled_) return;
     const core::Rect bar = bounds(viewport);
     canvas.fillRect(bar, false);
     canvas.drawHLine(bar.x, static_cast<int16_t>(bar.bottom() - 1), bar.w, true);

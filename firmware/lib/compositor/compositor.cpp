@@ -117,13 +117,17 @@ core::RefreshMode Compositor::commit(gfx::Canvas& canvas, const gfx::FontRendere
     canvas.fillRect(damage, false);
 
     // Bottom-up Z-Order composition: L0 Screen -> L1 SystemBar -> L2 Overlay -> L3 Toast.
-    ILayer* const layers[4] = {screen_, &systemBar_, overlay_, &toast_};
-    for (ILayer* layer : layers) {
-        if (!layer || !layer->visible()) continue;
-        const core::Rect lb = layer->bounds(viewport_);
-        if (lb.intersects(damage)) {
-            layer->render(canvas, font, viewport_, damage);
-        }
+    if (screen_ && screen_->visible() && screen_->bounds(viewport_).intersects(damage)) {
+        screen_->render(canvas, font, viewport_, damage);
+    }
+    if (systemBar_.visible() && systemBar_.bounds(viewport_).intersects(damage)) {
+        systemBar_.render(canvas, font, viewport_, damage);
+    }
+    if (overlay_ && overlay_->visible() && overlay_->bounds(viewport_).intersects(damage)) {
+        overlay_->render(canvas, font, viewport_, damage);
+    }
+    if (toast_.visible() && toast_.bounds(viewport_).intersects(damage)) {
+        toast_.render(canvas, font, viewport_, damage);
     }
 
     canvas.resetClip();

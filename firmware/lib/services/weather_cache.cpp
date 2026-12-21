@@ -39,11 +39,11 @@ bool WeatherStore::validate(const WeatherSnapshot& snap) {
 }
 
 bool WeatherStore::load(const core::IRecordStore& store, WeatherSnapshot& out) {
-    WeatherSnapshot tmp{};
+    WeatherSnapshot tmp = WeatherSnapshot::empty();
     auto* bytes = reinterpret_cast<uint8_t*>(&tmp);
     auto decode = [&](size_t n) { return n == sizeof(tmp) && validate(tmp); };
     if (!vfs::loadWithBackup(store, bytes, sizeof(tmp), decode)) {
-        out = WeatherSnapshot{};
+        out = WeatherSnapshot::empty();
         return false;
     }
     out = tmp;

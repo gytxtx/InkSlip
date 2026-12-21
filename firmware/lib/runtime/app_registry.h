@@ -13,7 +13,7 @@ struct AppModuleDescriptor {
     const char* title = nullptr;
     const uint8_t* icon24Pgm = nullptr;
     core::BoardCaps requiredCaps = core::kCapNone;
-    bool showInLauncher = true;
+    bool showInLauncher = false;
     IScreen* screen = nullptr;
 };
 

@@ -6,7 +6,8 @@
 namespace compositor {
 
 // L3 non-blocking Toast strip anchored near bottom-center of the viewport (GLOSSARY: Toast).
-class Toast final : public ILayer {
+// Non-virtual value type with all-zero defaults so owning Compositor stays in .bss (ADR-0011).
+class Toast final {
 public:
     static constexpr int16_t kHeight = 20;
     static constexpr int16_t kBottomMargin = 6;
@@ -17,10 +18,10 @@ public:
     // Returns true if toast expired on this tick (caller should invalidate previous bounds).
     bool tick(uint32_t nowMs);
 
-    bool visible() const override { return active_; }
-    core::Rect bounds(core::Rect viewport) const override;
+    bool visible() const { return active_; }
+    core::Rect bounds(core::Rect viewport) const;
     void render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
-                core::Rect viewport, core::Rect damage) override;
+                core::Rect viewport, core::Rect damage);
 
 private:
     bool active_ = false;

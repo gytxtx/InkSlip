@@ -12,6 +12,7 @@ public:
         fullCleanEvery_ = everyNPartials > 0u ? everyNPartials : 1u;
     }
 
+    uint16_t fullCleanInterval() const { return fullCleanEvery_ > 0u ? fullCleanEvery_ : 10u; }
     uint16_t partialCount() const { return partialCount_; }
     void resetPartialCount() { partialCount_ = 0u; }
 
@@ -38,7 +39,7 @@ public:
             return core::RefreshMode::kNone;
         }
         ++partialCount_;
-        if (partialCount_ >= fullCleanEvery_) {
+        if (partialCount_ >= fullCleanInterval()) {
             partialCount_ = 0u;
             dirtyInOut = viewport;
             return core::RefreshMode::kFullClean;
@@ -53,7 +54,7 @@ public:
     }
 
 private:
-    uint16_t fullCleanEvery_ = 10u;
+    uint16_t fullCleanEvery_ = 0u;  // 0 == default 10 partials (keeps static instances in .bss)
     uint16_t partialCount_ = 0u;
 };
 

@@ -24,5 +24,7 @@ bool i2cBusReady();
 float readBatteryVolts();
 uint32_t randomU32();
 uint32_t freeHeapBytes();
+uint32_t maxFreeBlockBytes();
+uint32_t freeStackBytes();
 
 }  // namespace platform

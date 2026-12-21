@@ -56,5 +56,13 @@ uint32_t randomU32() {
     return esp_random();
 }
 
+uint32_t maxFreeBlockBytes() {
+    return ESP.getMaxAllocHeap();
+}
+
+uint32_t freeStackBytes() {
+    return static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr)) * sizeof(StackType_t);
+}
+
 }  // namespace platform
 #endif
