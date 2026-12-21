@@ -7,7 +7,7 @@
 
 namespace vfs {
 
-// Dual-copy atomic record store over MountTable (primary + .bak fallback via .tmp rename).
+// Dual-copy atomic record store over MountTable (primary + .bak, .old retained across interrupted publication).
 class VfsRecordStore final : public core::IRecordStore {
 public:
     VfsRecordStore() = default;
@@ -25,8 +25,6 @@ private:
 
     MountTable* vfs_ = nullptr;
     char primary_[128]{};
-    char backup_[136]{};
-    char temp_[136]{};
 };
 
 // Try loading and validating from primary copy, falling back to backup copy automatically.

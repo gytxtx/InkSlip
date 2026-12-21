@@ -20,11 +20,11 @@ inline void fnv1aUpdateStr(uint32_t& hash, const char* s) {
     fnv1aUpdate(hash, reinterpret_cast<const uint8_t*>(s), std::strlen(s));
 }
 
-bool loadSingleFile(const vfs::MountTable& vfs, const char* path, Config& out) {
+bool loadSingleFile(const vfs::MountTable& vfs, const char* path, Config* out, uint32_t* checksum = nullptr) {
     const core::VfsStat st = vfs.stat(path);
     if (!st.exists || st.isDir || st.size == 0u) return false;
 
-    configInitDefaults(out, false);
+    if (out) configInitDefaults(*out, false);
 
     // Stack-safe streaming parser: 64 B chunk buffer + 160 B line buffer (<= 224 B total).
     uint8_t chunk[64];
@@ -37,7 +37,7 @@ bool loadSingleFile(const vfs::MountTable& vfs, const char* path, Config& out) {
     uint32_t computedCrc = 2166136261u;
 
     auto processLine = [&]() -> bool {
-        if (lineOverflow) return false;
+        if (lineOverflow || sawCrc) return false;
         while (lineLen > 0u && (line[lineLen - 1u] == '\r' || line[lineLen - 1u] == '\n')) {
             --lineLen;
         }
@@ -45,8 +45,9 @@ bool loadSingleFile(const vfs::MountTable& vfs, const char* path, Config& out) {
         if (lineLen == 0u) return true;
 
         if (std::strncmp(line, "# version=", 10) == 0) {
-            const unsigned long ver = std::strtoul(line + 10, nullptr, 10);
-            if (ver != kConfigSchemaVersion) return false;
+            char* end = nullptr;
+            const unsigned long ver = std::strtoul(line + 10, &end, 10);
+            if (sawVersion || *end || ver != kConfigSchemaVersion) return false;
             sawVersion = true;
             fnv1aUpdateStr(computedCrc, line);
             const uint8_t nl = '\n';
@@ -56,7 +57,7 @@ bool loadSingleFile(const vfs::MountTable& vfs, const char* path, Config& out) {
         if (std::strncmp(line, "# crc=", 6) == 0) {
             char* end = nullptr;
             const unsigned long crc = std::strtoul(line + 6, &end, 16);
-            if (!end || end == line + 6 || *end != '\0') return false;
+            if (std::strlen(line + 6) != 8u || !end || end == line + 6 || *end != '\0') return false;
             expectedCrc = static_cast<uint32_t>(crc);
             sawCrc = true;
             return true;
@@ -76,8 +77,8 @@ bool loadSingleFile(const vfs::MountTable& vfs, const char* path, Config& out) {
         const char* key = line;
         const char* val = eq + 1;
         const size_t idx = findConfigField(key);
-        if (idx < configFieldCount()) {
-            (void)configParseField(out, idx, val);
+        if (out && idx < configFieldCount()) {
+            if (!configParseField(*out, idx, val)) return false;
         }
         return true;
     };
@@ -85,11 +86,12 @@ bool loadSingleFile(const vfs::MountTable& vfs, const char* path, Config& out) {
     uint32_t offset = 0;
     while (offset < st.size) {
         const size_t got = vfs.readAt(path, offset, chunk, sizeof(chunk));
-        if (got == 0u) break;
+        if (got == 0u) return false;
         offset += static_cast<uint32_t>(got);
 
         for (size_t i = 0; i < got; ++i) {
             const char ch = static_cast<char>(chunk[i]);
+            if (ch == '\0') return false;
             if (ch == '\n') {
                 if (!processLine()) return false;
                 lineLen = 0;
@@ -106,6 +108,7 @@ bool loadSingleFile(const vfs::MountTable& vfs, const char* path, Config& out) {
         if (!processLine()) return false;
     }
 
+    if (checksum) *checksum = computedCrc;
     return sawVersion && sawCrc && (computedCrc == expectedCrc);
 }
 
@@ -121,12 +124,12 @@ bool writeText(core::IStreamWriter* w, uint32_t* crc, const char* s) {
 }  // namespace
 
 bool ConfigStore::load(const vfs::MountTable& vfs, Config& out) {
-    if (loadSingleFile(vfs, vfs::kConfigPath, out)) {
+    if (loadSingleFile(vfs, vfs::kConfigPath, &out)) {
         return true;
     }
     char bakPath[48];
     std::snprintf(bakPath, sizeof(bakPath), "%s.bak", vfs::kConfigPath);
-    if (loadSingleFile(vfs, bakPath, out)) {
+    if (loadSingleFile(vfs, bakPath, &out)) {
         return true;
     }
     configInitDefaults(out, false);
@@ -173,9 +176,14 @@ bool ConfigStore::save(vfs::MountTable& vfs, const Config& cfg) {
         return false;
     }
 
-    if (vfs.exists(vfs::kConfigPath)) {
-        vfs.remove(bakPath);
-        vfs.rename(vfs::kConfigPath, bakPath);
+    // Check the closed file before touching either durable copy. Never rotate
+    // a corrupt primary over the last valid backup. LittleFS rename replaces atomically.
+    uint32_t stored = 0;
+    if (!loadSingleFile(vfs, tmpPath, nullptr, &stored) || stored != crc ||
+        (loadSingleFile(vfs, vfs::kConfigPath, nullptr) &&
+         !vfs.rename(vfs::kConfigPath, bakPath))) {
+        vfs.remove(tmpPath);
+        return false;
     }
     if (!vfs.rename(tmpPath, vfs::kConfigPath)) {
         vfs.remove(tmpPath);

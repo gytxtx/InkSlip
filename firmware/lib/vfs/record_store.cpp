@@ -12,17 +12,7 @@ VfsRecordStore::VfsRecordStore(MountTable& vfs, const char* primaryPath) {
 bool VfsRecordStore::bind(MountTable& vfs, const char* primaryPath) {
     vfs_ = nullptr;
     primary_[0] = '\0';
-    backup_[0] = '\0';
-    temp_[0] = '\0';
-
     if (!normalizePath(primaryPath, primary_, sizeof(primary_))) return false;
-    const int nb = std::snprintf(backup_, sizeof(backup_), "%s.bak", primary_);
-    const int nt = std::snprintf(temp_, sizeof(temp_), "%s.tmp", primary_);
-    if (nb <= 0 || static_cast<size_t>(nb) >= sizeof(backup_) ||
-        nt <= 0 || static_cast<size_t>(nt) >= sizeof(temp_)) {
-        primary_[0] = '\0';
-        return false;
-    }
     vfs_ = &vfs;
     return true;
 }
@@ -39,24 +29,35 @@ bool VfsRecordStore::readPath(const char* path, uint8_t* dst, size_t cap, size_t
 }
 
 bool VfsRecordStore::readPrimary(uint8_t* dst, size_t cap, size_t& outLen) const {
-    return readPath(primary_, dst, cap, outLen);
+    if (readPath(primary_, dst, cap, outLen)) return true;
+    // Interrupted between moving the primary aside and publishing its replacement.
+    char path[sizeof(primary_) + 4];
+    std::snprintf(path, sizeof(path), "%s.old", primary_);
+    return readPath(path, dst, cap, outLen);
 }
 
 bool VfsRecordStore::readBackup(uint8_t* dst, size_t cap, size_t& outLen) const {
-    return readPath(backup_, dst, cap, outLen);
+    char path[sizeof(primary_) + 4];
+    std::snprintf(path, sizeof(path), "%s.bak", primary_);
+    return readPath(path, dst, cap, outLen);
 }
 
 bool VfsRecordStore::replace(const uint8_t* data, size_t len) {
     if (!vfs_ || !primary_[0] || !data || len == 0u) return false;
-    if (!vfs_->writeAll(temp_, data, len)) return false;
-
-    if (vfs_->exists(primary_)) {
-        vfs_->remove(backup_);
-        vfs_->rename(primary_, backup_);
-    }
-    if (!vfs_->rename(temp_, primary_)) {
-        vfs_->remove(temp_);
+    char path[sizeof(primary_) + 4];
+    std::snprintf(path, sizeof(path), "%s.tmp", primary_);
+    if (!vfs_->writeAll(path, data, len)) return false;
+    // The primary may be corrupt. Keep .bak intact until publication succeeds.
+    char old[sizeof(primary_) + 4];
+    std::snprintf(old, sizeof(old), "%s.old", primary_);
+    if ((vfs_->exists(primary_) && !vfs_->rename(primary_, old)) ||
+        !vfs_->rename(path, primary_)) {
+        vfs_->remove(path);
         return false;
+    }
+    if (vfs_->exists(old)) {
+        std::snprintf(path, sizeof(path), "%s.bak", primary_);
+        if (!vfs_->rename(old, path)) return false;
     }
     return true;
 }
@@ -64,9 +65,14 @@ bool VfsRecordStore::replace(const uint8_t* data, size_t len) {
 bool VfsRecordStore::remove() {
     if (!vfs_ || !primary_[0]) return false;
     const bool a = vfs_->remove(primary_);
-    const bool b = vfs_->remove(backup_);
-    vfs_->remove(temp_);
-    return a || b;
+    char path[sizeof(primary_) + 4];
+    std::snprintf(path, sizeof(path), "%s.bak", primary_);
+    const bool b = vfs_->remove(path);
+    std::snprintf(path, sizeof(path), "%s.tmp", primary_);
+    vfs_->remove(path);
+    std::snprintf(path, sizeof(path), "%s.old", primary_);
+    const bool c = vfs_->remove(path);
+    return a || b || c;
 }
 
 }  // namespace vfs

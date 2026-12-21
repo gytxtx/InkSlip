@@ -76,13 +76,15 @@ const MountTable::MountEntry* MountTable::resolve(const char* vfsPath, char* rel
     const MountEntry* best = nullptr;
     for (size_t i = 0; i < kMaxMounts; ++i) {
         const auto& m = mounts_[i];
-        if (!m.backend || !m.backend->isMounted()) continue;
+        if (!m.backend) continue;
         if (!pathHasPrefix(norm, m.prefix)) continue;
         if (!best || m.prefixLen > best->prefixLen) {
             best = &m;
         }
     }
-    if (!best) return nullptr;
+    // An absent/removed card must not redirect SD writes to the root filesystem.
+    if (!best || !best->backend->isMounted() ||
+        (pathHasPrefix(norm, kSdMountPoint) && best->prefixLen == 1u)) return nullptr;
 
     const char* rel = nullptr;
     if (best->prefixLen == 1u && best->prefix[0] == '/') {
@@ -179,10 +181,11 @@ size_t MountTable::clearDirectoryFiles(const char* dirVfsPath) {
     char norm[kMaxPathLen];
     if (!normalizePath(dirVfsPath, norm, sizeof(norm))) return 0u;
 
-    core::VfsDirEntry batch[4];
+    core::VfsDirEntry batch[2];
+    static_assert(sizeof(batch) <= 256u);
     size_t removed = 0;
-    for (int pass = 0; pass < 64; ++pass) {
-        const size_t n = listDir(norm, batch, 4);
+    for (int pass = 0; pass < 128; ++pass) {
+        const size_t n = listDir(norm, batch, 2);
         size_t passRemoved = 0;
         for (size_t i = 0; i < n; ++i) {
             if (batch[i].isDir) continue;

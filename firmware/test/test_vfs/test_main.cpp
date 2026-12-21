@@ -17,6 +17,7 @@ public:
 
     bool mounted = true;
     bool readOnly = false;
+    bool failPublish = false;
 
     bool isMounted() const override { return mounted; }
     bool isReadOnly() const override { return readOnly; }
@@ -83,6 +84,7 @@ public:
 
     bool rename(const char* oldRelPath, const char* newRelPath) override {
         if (!mounted || readOnly) return false;
+        if (failPublish && std::strstr(oldRelPath, ".tmp")) return false;
         const int idx = find(oldRelPath);
         if (idx < 0) return false;
         const int dstIdx = find(newRelPath);
@@ -241,6 +243,12 @@ void test_mount_table_longest_prefix_and_readonly_sd() {
     TEST_ASSERT_TRUE(vfs.setReadOnly("/mnt/sd", false));
     TEST_ASSERT_FALSE(vfs.rename("/books/a.txt", "/mnt/sd/books/a.txt"));
 
+    sd.mounted = false;
+    TEST_ASSERT_FALSE(vfs.writeAll("/mnt/sd/books/b.txt", sdData, sizeof(sdData)));
+    TEST_ASSERT_FALSE(flash.stat("/mnt/sd/books/b.txt").exists);
+    sd.mounted = true;
+    TEST_ASSERT_EQUAL_UINT(8u, vfs.readAt("/mnt/sd/books/b.txt", 0u, buf, sizeof(buf)));
+
     // Cache directory clear deletes only cache files
     const uint8_t idx[] = {1, 2, 3, 4};
     TEST_ASSERT_TRUE(vfs.writeAll("/var/cache/idx/001.ridx", idx, sizeof(idx)));
@@ -271,6 +279,22 @@ void test_record_store_atomic_replace_and_backup_recovery() {
     });
     TEST_ASSERT_TRUE(ok);
     TEST_ASSERT_EQUAL_MEMORY(v1, out, 4u);
+
+    // A torn publication must not rotate a corrupt primary over the only good copy.
+    flash.failPublish = true;
+    TEST_ASSERT_FALSE(store.replace(v2, sizeof(v2)));
+    vfs::VfsRecordStore reboot(vfs, "/var/state/test.bin");
+    auto valid = [&](size_t n) { return n == 4 && out[0] == 'V'; };
+    TEST_ASSERT_TRUE(vfs::loadWithBackup(reboot, out, sizeof(out), valid));
+    TEST_ASSERT_EQUAL_MEMORY(v1, out, 4u);
+    flash.failPublish = false;
+    TEST_ASSERT_TRUE(reboot.replace(v2, sizeof(v2)));
+    flash.failPublish = true;
+    TEST_ASSERT_FALSE(reboot.replace(v1, sizeof(v1)));
+    TEST_ASSERT_TRUE(vfs::loadWithBackup(reboot, out, sizeof(out), valid));
+    TEST_ASSERT_EQUAL_MEMORY(v2, out, 4u);
+    TEST_ASSERT_TRUE(reboot.remove());
+    TEST_ASSERT_FALSE(vfs::loadWithBackup(reboot, out, sizeof(out), valid));
 }
 
 void test_file_browser_hides_system_dirs_and_sorts() {

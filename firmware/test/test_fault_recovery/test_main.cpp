@@ -31,6 +31,7 @@ public:
     bool readOnly = false;
     bool failReads = false;
     bool failWrites = false;
+    bool failPublish = false;
     size_t maxTotalBytes = kMaxNodes * kMaxBytes;
 
     bool isMounted() const override { return mounted; }
@@ -97,6 +98,7 @@ public:
     }
 
     bool rename(const char* a, const char* b) override {
+        if (failPublish && std::strcmp(a, "/etc/config.cfg.tmp") == 0) return false;
         if (!mounted || readOnly || failWrites) return false;
         const int i = find(a);
         if (i < 0) return false;
@@ -335,6 +337,29 @@ void test_fault_sd_removed_and_file_vanished_during_reading() {
                             static_cast<uint8_t>(rt.topScreen()->appId()));
 }
 
+void test_config_interrupted_repair_preserves_backup() {
+    FaultVfsBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    services::Config cfg{};
+    services::configInitDefaults(cfg);
+    cfg.fontPixelSize = 18;
+    TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, cfg));
+    cfg.fontPixelSize = 20;
+    TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, cfg));
+    const uint8_t bad[] = "# version=999\n";
+    TEST_ASSERT_TRUE(vfs.writeAll("/etc/config.cfg", bad, sizeof(bad) - 1u));
+    flash.failPublish = true;
+    TEST_ASSERT_FALSE(services::ConfigStore::save(vfs, cfg));
+    TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, cfg));
+    TEST_ASSERT_EQUAL_UINT8(18, cfg.fontPixelSize);
+    flash.failPublish = false;
+    cfg.fontPixelSize = 24;
+    TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, cfg));
+    TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, cfg));
+    TEST_ASSERT_EQUAL_UINT8(24, cfg.fontPixelSize);
+}
+
 void test_fault_no_space_and_dual_corrupt_config_and_corrupt_font() {
     FaultVfsBackend flash;
     vfs::MountTable vfs;
@@ -452,6 +477,7 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_status_and_result_error_model);
     RUN_TEST(test_fault_sd_removed_and_file_vanished_during_reading);
+    RUN_TEST(test_config_interrupted_repair_preserves_backup);
     RUN_TEST(test_fault_no_space_and_dual_corrupt_config_and_corrupt_font);
     RUN_TEST(test_fault_panel_timeout_bus_busy_command_overflow_and_arena_capacity);
     return UNITY_END();
