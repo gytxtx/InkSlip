@@ -54,4 +54,43 @@ inline constexpr char kPathWifiScan[] = "/api/wifi/scan";  // GET
 inline constexpr char kPathOtaUpload[] = "/api/ota";  // POST
 inline constexpr size_t kApiEndpointCount = 27u;
 
+// Error codes (JSON error field) and HTTP status
+inline constexpr char kErrBadRequest[] = "bad_request";
+inline constexpr uint16_t kErrBadRequestStatus = 400u;
+inline constexpr char kErrUnauthorized[] = "unauthorized";
+inline constexpr uint16_t kErrUnauthorizedStatus = 401u;
+inline constexpr char kErrMissingCsrf[] = "csrf_required";
+inline constexpr uint16_t kErrMissingCsrfStatus = 403u;
+inline constexpr char kErrForbiddenPath[] = "forbidden_path";
+inline constexpr uint16_t kErrForbiddenPathStatus = 403u;
+inline constexpr char kErrNotFound[] = "not_found";
+inline constexpr uint16_t kErrNotFoundStatus = 404u;
+inline constexpr char kErrMethodNotAllowed[] = "method_not_allowed";
+inline constexpr uint16_t kErrMethodNotAllowedStatus = 405u;
+inline constexpr char kErrCrossMount[] = "cross_mount";
+inline constexpr uint16_t kErrCrossMountStatus = 409u;
+inline constexpr char kErrRateLimited[] = "rate_limited";
+inline constexpr uint16_t kErrRateLimitedStatus = 429u;
+inline constexpr char kErrInternal[] = "internal";
+inline constexpr uint16_t kErrInternalStatus = 500u;
+
+// JSON model keys (api::kModel<Model><Key>)
+inline constexpr char kModelErrorBodyError[] = "error";
+inline constexpr char kModelErrorBodyRetryAfterMs[] = "retryAfterMs";
+inline constexpr char kModelAuthRequestPin[] = "pin";
+inline constexpr char kModelAuthResponseToken[] = "token";
+inline constexpr char kModelSystemInfoApiVersion[] = "apiVersion";
+inline constexpr char kModelSystemInfoBoard[] = "board";
+inline constexpr char kModelSystemInfoCaps[] = "caps";
+inline constexpr char kModelSystemInfoWifiMode[] = "wifiMode";
+inline constexpr char kModelSystemInfoTransferActive[] = "transferActive";
+inline constexpr char kModelSystemInfoSdMounted[] = "sdMounted";
+inline constexpr char kModelSystemInfoTimeValid[] = "timeValid";
+inline constexpr char kModelSystemInfoUtcSeconds[] = "utcSeconds";
+inline constexpr char kModelSystemInfoBatteryValid[] = "batteryValid";
+inline constexpr char kModelSystemInfoBatteryPct[] = "batteryPct";
+inline constexpr char kModelSystemInfoFreeHeap[] = "freeHeap";
+inline constexpr char kModelSystemInfoMaxFreeBlock[] = "maxFreeBlock";
+inline constexpr char kModelSystemInfoUptimeMs[] = "uptimeMs";
+
 }  // namespace api

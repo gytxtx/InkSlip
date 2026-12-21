@@ -183,3 +183,46 @@ export const API_ENDPOINTS = {
   wifiScan: { id: "wifiScan", method: "GET", path: "/api/wifi/scan", auth: "token", requiresCsrfHeader: false },
   otaUpload: { id: "otaUpload", method: "POST", path: "/api/ota", auth: "token", requiresCsrfHeader: true },
 } as const satisfies Record<string, ApiEndpointSpec>;
+
+export const API_ERRORS = {
+  badRequest: { status: 400, code: "bad_request" },
+  unauthorized: { status: 401, code: "unauthorized" },
+  missingCsrf: { status: 403, code: "csrf_required" },
+  forbiddenPath: { status: 403, code: "forbidden_path" },
+  notFound: { status: 404, code: "not_found" },
+  methodNotAllowed: { status: 405, code: "method_not_allowed" },
+  crossMount: { status: 409, code: "cross_mount" },
+  rateLimited: { status: 429, code: "rate_limited" },
+  internal: { status: 500, code: "internal" },
+} as const;
+
+export type ApiErrorCode = (typeof API_ERRORS)[keyof typeof API_ERRORS]['code'];
+
+export interface ErrorBody {
+  error: string;
+  retryAfterMs?: number;
+}
+
+export interface AuthRequest {
+  pin: string;
+}
+
+export interface AuthResponse {
+  token: string;
+}
+
+export interface SystemInfo {
+  apiVersion: number;
+  board: string;
+  caps: number;
+  wifiMode: string;
+  transferActive: boolean;
+  sdMounted: boolean;
+  timeValid: boolean;
+  utcSeconds: number;
+  batteryValid: boolean;
+  batteryPct: number;
+  freeHeap: number;
+  maxFreeBlock: number;
+  uptimeMs: number;
+}

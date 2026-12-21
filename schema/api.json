@@ -14,6 +14,44 @@
     "stateDir": "/var/state",
     "cacheDir": "/var/cache"
   },
+  "errors": [
+    { "id": "badRequest", "status": 400, "code": "bad_request" },
+    { "id": "unauthorized", "status": 401, "code": "unauthorized" },
+    { "id": "missingCsrf", "status": 403, "code": "csrf_required" },
+    { "id": "forbiddenPath", "status": 403, "code": "forbidden_path" },
+    { "id": "notFound", "status": 404, "code": "not_found" },
+    { "id": "methodNotAllowed", "status": 405, "code": "method_not_allowed" },
+    { "id": "crossMount", "status": 409, "code": "cross_mount" },
+    { "id": "rateLimited", "status": 429, "code": "rate_limited" },
+    { "id": "internal", "status": 500, "code": "internal" }
+  ],
+  "models": {
+    "errorBody": [
+      { "key": "error", "type": "string" },
+      { "key": "retryAfterMs", "type": "u32", "optional": true }
+    ],
+    "authRequest": [
+      { "key": "pin", "type": "string" }
+    ],
+    "authResponse": [
+      { "key": "token", "type": "string" }
+    ],
+    "systemInfo": [
+      { "key": "apiVersion", "type": "u32" },
+      { "key": "board", "type": "string" },
+      { "key": "caps", "type": "u32" },
+      { "key": "wifiMode", "type": "string" },
+      { "key": "transferActive", "type": "bool" },
+      { "key": "sdMounted", "type": "bool" },
+      { "key": "timeValid", "type": "bool" },
+      { "key": "utcSeconds", "type": "u32" },
+      { "key": "batteryValid", "type": "bool" },
+      { "key": "batteryPct", "type": "u32" },
+      { "key": "freeHeap", "type": "u32" },
+      { "key": "maxFreeBlock", "type": "u32" },
+      { "key": "uptimeMs", "type": "u32" }
+    ]
+  },
   "endpoints": [
     {
       "id": "auth",

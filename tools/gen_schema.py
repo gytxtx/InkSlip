@@ -192,6 +192,59 @@ def validate_config_schema(data: dict[str, Any]) -> list[str]:
     return errors
 
 
+MODEL_TYPES = ("string", "u32", "bool")
+TS_MODEL_TYPES = {"string": "string", "u32": "number", "bool": "boolean"}
+REQUIRED_MODELS = ("errorBody", "authRequest", "authResponse", "systemInfo")
+
+
+def validate_api_errors_and_models(data: dict[str, Any]) -> list[str]:
+    errors: list[str] = []
+    errs = data.get("errors")
+    if not isinstance(errs, list) or not errs:
+        errors.append("api.json: errors must be a non-empty list")
+    else:
+        seen_ids: set[str] = set()
+        seen_codes: set[str] = set()
+        for idx, e in enumerate(errs):
+            eid = e.get("id")
+            status = e.get("status")
+            code = e.get("code")
+            if not isinstance(eid, str) or not IDENT_RE.match(eid) or eid in seen_ids:
+                errors.append(f"api.json: errors[{idx}].id must be a unique identifier")
+            else:
+                seen_ids.add(eid)
+            if not isinstance(status, int) or not (400 <= status <= 599):
+                errors.append(f"api.json: errors[{idx}].status must be an HTTP 4xx/5xx int")
+            if not isinstance(code, str) or not re.match(r"^[a-z][a-z0-9_]*$", code) or code in seen_codes:
+                errors.append(f"api.json: errors[{idx}].code must be a unique snake_case string")
+            else:
+                seen_codes.add(code)
+
+    models = data.get("models")
+    if not isinstance(models, dict):
+        errors.append("api.json: missing models object")
+        return errors
+    for name in REQUIRED_MODELS:
+        if name not in models:
+            errors.append(f"api.json: models.{name} is required")
+    for name, fields in models.items():
+        if not IDENT_RE.match(name) or not isinstance(fields, list) or not fields:
+            errors.append(f"api.json: models.{name} must be a non-empty field list")
+            continue
+        keys: set[str] = set()
+        for f in fields:
+            key = f.get("key")
+            if not isinstance(key, str) or not IDENT_RE.match(key) or key in keys:
+                errors.append(f"api.json: models.{name} has invalid or duplicate key '{key}'")
+            else:
+                keys.add(key)
+            if f.get("type") not in MODEL_TYPES:
+                errors.append(f"api.json: models.{name}.{key} has invalid type '{f.get('type')}'")
+            if "optional" in f and not isinstance(f["optional"], bool):
+                errors.append(f"api.json: models.{name}.{key} optional must be bool")
+    return errors
+
+
 def validate_api_schema(data: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     if not isinstance(data.get("apiVersion"), int) or data["apiVersion"] < 1:
@@ -220,6 +273,8 @@ def validate_api_schema(data: dict[str, Any]) -> list[str]:
                 for p in prot_roots:
                     if u == p or u.startswith(p + "/") or p.startswith(u + "/"):
                         errors.append(f"api.json: VFS root overlap between user '{u}' and protected '{p}'")
+
+    errors.extend(validate_api_errors_and_models(data))
 
     endpoints = data.get("endpoints")
     if not isinstance(endpoints, list) or not endpoints:
@@ -680,6 +735,20 @@ def generate_fw_api_h(api: dict[str, Any]) -> str:
     lines.extend([
         f"inline constexpr size_t kApiEndpointCount = {len(eps)}u;",
         "",
+        "// Error codes (JSON error field) and HTTP status",
+    ])
+    for e in api["errors"]:
+        pas = to_pascal_case(e["id"])
+        lines.append(f"inline constexpr char kErr{pas}[] = {cpp_escape(e['code'])};")
+        lines.append(f"inline constexpr uint16_t kErr{pas}Status = {e['status']}u;")
+    lines.extend(["", "// JSON model keys (api::kModel<Model><Key>)"])
+    for mname, mfields in api["models"].items():
+        for f in mfields:
+            lines.append(
+                f"inline constexpr char kModel{to_pascal_case(mname)}{to_pascal_case(f['key'])}[] = {cpp_escape(f['key'])};"
+            )
+    lines.extend([
+        "",
         "}  // namespace api",
         "",
     ])
@@ -823,6 +892,21 @@ def generate_web_ts(cfg: dict[str, Any], api: dict[str, Any]) -> str:
         )
     lines.append("} as const satisfies Record<string, ApiEndpointSpec>;")
     lines.append("")
+
+    lines.append("export const API_ERRORS = {")
+    for e in api["errors"]:
+        lines.append(f"  {e['id']}: {{ status: {e['status']}, code: {ts_escape(e['code'])} }},")
+    lines.append("} as const;")
+    lines.append("")
+    lines.append("export type ApiErrorCode = (typeof API_ERRORS)[keyof typeof API_ERRORS]['code'];")
+    lines.append("")
+    for mname, mfields in api["models"].items():
+        lines.append(f"export interface {to_pascal_case(mname)} {{")
+        for f in mfields:
+            opt = "?" if f.get("optional") else ""
+            lines.append(f"  {f['key']}{opt}: {TS_MODEL_TYPES[f['type']]};")
+        lines.append("}")
+        lines.append("")
     return "\n".join(lines)
 
 
