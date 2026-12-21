@@ -86,6 +86,14 @@
     "fsListResponse": [
       { "key": "path", "type": "string" },
       { "key": "entries", "type": "fsEntry[]" }
+    ],
+    "bookStateResponse": [
+      { "key": "path", "type": "string" },
+      { "key": "fileSize", "type": "u32" },
+      { "key": "hasResume", "type": "bool" },
+      { "key": "resumeOffset", "type": "u32" },
+      { "key": "preference", "type": "u32" },
+      { "key": "bookmarks", "type": "u32[]" }
     ]
   },
   "endpoints": [

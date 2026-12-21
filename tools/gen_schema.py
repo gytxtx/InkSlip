@@ -193,6 +193,7 @@ def validate_config_schema(data: dict[str, Any]) -> list[str]:
 
 
 MODEL_TYPES = ("string", "u32", "i32", "bool")
+MODEL_ARRAY_TYPES = ("u32",)
 TS_MODEL_TYPES = {"string": "string", "u32": "number", "i32": "number", "bool": "boolean"}
 REQUIRED_MODELS = ("errorBody", "authRequest", "authResponse", "systemInfo")
 
@@ -241,7 +242,8 @@ def validate_api_errors_and_models(data: dict[str, Any]) -> list[str]:
             ftype = f.get("type")
             is_valid_type = (
                 ftype in MODEL_TYPES
-                or (isinstance(ftype, str) and ftype.endswith("[]") and ftype[:-2] in models)
+                or (isinstance(ftype, str) and ftype.endswith("[]") and
+                    (ftype[:-2] in models or ftype[:-2] in MODEL_ARRAY_TYPES))
             )
             if not is_valid_type:
                 errors.append(f"api.json: models.{name}.{key} has invalid type '{ftype}'")
@@ -914,7 +916,8 @@ def generate_web_ts(cfg: dict[str, Any], api: dict[str, Any]) -> str:
             opt = "?" if f.get("optional") else ""
             ftype = f["type"]
             if ftype.endswith("[]"):
-                ts_type = f"{to_pascal_case(ftype[:-2])}[]"
+                item_type = ftype[:-2]
+                ts_type = f"{TS_MODEL_TYPES[item_type] if item_type in TS_MODEL_TYPES else to_pascal_case(item_type)}[]"
             else:
                 ts_type = TS_MODEL_TYPES[ftype]
             lines.append(f"  {f['key']}{opt}: {ts_type};")

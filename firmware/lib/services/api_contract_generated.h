@@ -119,5 +119,11 @@ inline constexpr char kModelFsEntrySize[] INKSLIP_PROGMEM = "size";
 inline constexpr char kModelFsEntryIsDir[] INKSLIP_PROGMEM = "isDir";
 inline constexpr char kModelFsListResponsePath[] INKSLIP_PROGMEM = "path";
 inline constexpr char kModelFsListResponseEntries[] INKSLIP_PROGMEM = "entries";
+inline constexpr char kModelBookStateResponsePath[] INKSLIP_PROGMEM = "path";
+inline constexpr char kModelBookStateResponseFileSize[] INKSLIP_PROGMEM = "fileSize";
+inline constexpr char kModelBookStateResponseHasResume[] INKSLIP_PROGMEM = "hasResume";
+inline constexpr char kModelBookStateResponseResumeOffset[] INKSLIP_PROGMEM = "resumeOffset";
+inline constexpr char kModelBookStateResponsePreference[] INKSLIP_PROGMEM = "preference";
+inline constexpr char kModelBookStateResponseBookmarks[] INKSLIP_PROGMEM = "bookmarks";
 
 }  // namespace api

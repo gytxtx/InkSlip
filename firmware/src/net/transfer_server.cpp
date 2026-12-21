@@ -22,6 +22,7 @@ using HttpServer = WebServer;
 #include "chunked_json_writer.h"
 #include "config_store.h"
 #include "file_browser.h"
+#include "book_repository.h"
 #include "fhs_paths.h"
 #include "json_extract.h"
 #include "net/wifi_manager.h"
@@ -93,6 +94,8 @@ public:
         server_.on(api::kPathFsMkdir, HTTP_POST, []() { self().handleFsMkdir(); });
         server_.on(api::kPathFsMove, HTTP_POST, []() { self().handleFsMove(); });
         server_.on(api::kPathFsDelete, HTTP_DELETE, []() { self().handleFsDelete(); });
+        server_.on(api::kPathBookStateGet, HTTP_GET, []() { self().handleBookStateGet(); });
+        server_.on(api::kPathBookStateDelete, HTTP_DELETE, []() { self().handleBookStateDelete(); });
         server_.on(api::kPathWeatherPut, HTTP_PUT, []() { self().handleWeatherPut(); });
         server_.on(api::kPathMemoGet, HTTP_GET, []() { self().handleMemoGet(); });
         server_.on(api::kPathMemoPut, HTTP_PUT, []() { self().handleMemoPut(); });
@@ -526,6 +529,64 @@ private:
         vfs::FileBrowser browser(*rt_.vfs());
         if (!browser.remove(path)) {
             sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        sendOk();
+    }
+
+    bool loadBookState(const char* path, runtime::TransferWorkspace& ws) {
+        if (!rt_.vfs() || !ws.bookStream.open(*rt_.vfs(), path)) return false;
+        if (!reader::computeBookIdentity(ws.bookStream, path, ws.bookIdentity)) return false;
+        char statePath[64];
+        if (!vfs::bookStatePathByIdentity(ws.bookIdentity.contentKey(), ws.bookIdentity.fileSize,
+                                         statePath, sizeof(statePath))) return false;
+        vfs::VfsRecordStore store(*rt_.vfs(), statePath);
+        return ws.bookState.load(store, ws.bookIdentity);
+    }
+
+    void handleBookStateGet() {
+        if (!authorize(services::AuthLevel::kToken, false)) return;
+        char path[vfs::MountTable::kMaxPathLen];
+        if (!normalizeUserPathArg("path", path, sizeof(path), false) || !rt_.vfs()) return;
+        const core::VfsStat st = rt_.vfs()->stat(path);
+        if (!st.exists || st.isDir) {
+            sendError(api::kErrNotFound, api::kErrNotFoundStatus);
+            return;
+        }
+        runtime::TransferWorkspace* ws = rt_.arena().transfer();
+        if (!ws || !loadBookState(path, *ws)) {
+            sendError(api::kErrNotFound, api::kErrNotFoundStatus);
+            return;
+        }
+        beginJson(200);
+        JsonWriter w;
+        w.begin(sink, &server_);
+        w.objectStart();
+        w.key(PGM_C(api::kModelBookStateResponsePath));
+        w.str(path);
+        w.key(PGM_C(api::kModelBookStateResponseFileSize));
+        w.u32(ws->bookIdentity.fileSize);
+        w.key(PGM_C(api::kModelBookStateResponseHasResume));
+        w.boolean(ws->bookState.hasResume());
+        w.key(PGM_C(api::kModelBookStateResponseResumeOffset));
+        w.u32(ws->bookState.resumeOffset());
+        w.key(PGM_C(api::kModelBookStateResponsePreference));
+        w.u32(static_cast<uint32_t>(ws->bookState.preference()));
+        w.key(PGM_C(api::kModelBookStateResponseBookmarks));
+        w.arrayStart();
+        for (uint8_t i = 0; i < ws->bookState.bookmarkCount(); ++i) w.u32(ws->bookState.bookmarkAt(i));
+        w.arrayEnd();
+        w.objectEnd();
+        endJson(w);
+    }
+
+    void handleBookStateDelete() {
+        if (!authorize(services::AuthLevel::kToken, true)) return;
+        char path[vfs::MountTable::kMaxPathLen];
+        if (!normalizeUserPathArg("path", path, sizeof(path), false) || !rt_.vfs()) return;
+        reader::BookRepository repo(*rt_.vfs());
+        if (!repo.deleteBookState(path)) {
+            sendError(api::kErrNotFound, api::kErrNotFoundStatus);
             return;
         }
         sendOk();

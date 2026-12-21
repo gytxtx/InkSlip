@@ -268,3 +268,12 @@ export interface FsListResponse {
   path: string;
   entries: FsEntry[];
 }
+
+export interface BookStateResponse {
+  path: string;
+  fileSize: number;
+  hasResume: boolean;
+  resumeOffset: number;
+  preference: number;
+  bookmarks: number[];
+}

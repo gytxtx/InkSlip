@@ -40,6 +40,9 @@ struct TransferWorkspace {
     static constexpr size_t kMaxFileEntries = 16;
     uint8_t ioBuf[kIoBufBytes]{};
     core::VfsDirEntry fileEntries[kMaxFileEntries]{};
+    reader::BookState bookState{};
+    reader::BookIdentity bookIdentity{};
+    vfs::VfsReadStream bookStream{};
     char apSsid[32]{};
     char apPass[16]{};
     char staIp[24]{};
