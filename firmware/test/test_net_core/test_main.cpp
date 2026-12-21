@@ -2,6 +2,7 @@
 
 #include <cstring>
 
+#include "api_codecs.h"
 #include "auth_service.h"
 #include "chunked_json_writer.h"
 #include "json_extract.h"
@@ -383,8 +384,124 @@ void test_json_find_string_rejects_bad_input() {
     TEST_ASSERT_FALSE(services::jsonFindString("{\"pinx\":\"1\"}", "pin", out, sizeof(out)));
 }
 
+// ---- api_codecs (Config / MemoSlip / Weather) ----
+
+void test_config_json_omits_write_only_and_internal() {
+    Config cfg{};
+    configInitDefaults(cfg);
+    std::snprintf(cfg.wifiSsid, sizeof(cfg.wifiSsid), "HomeNet");
+    std::snprintf(cfg.wifiPass, sizeof(cfg.wifiPass), "Secret123");
+    std::snprintf(cfg.lastBookPath, sizeof(cfg.lastBookPath), "/books/a.txt");
+    cfg.lastBookOffset = 999u;
+    cfg.utcOffsetMinutes = 480;
+
+    ChunkedJsonWriter<64> w;
+    w.begin(captureSink, nullptr);
+    TEST_ASSERT_TRUE(writePublicConfigJson(cfg, w));
+    TEST_ASSERT_TRUE(w.finish());
+    TEST_ASSERT_NOT_NULL(std::strstr(gOut, "\"wifiSsid\":\"HomeNet\""));
+    TEST_ASSERT_NOT_NULL(std::strstr(gOut, "\"utcOffsetMinutes\":480"));
+    TEST_ASSERT_NOT_NULL(std::strstr(gOut, "\"fontPixelSize\":12"));
+    TEST_ASSERT_NOT_NULL(std::strstr(gOut, "\"enableKinsoku\":true"));
+    TEST_ASSERT_NULL(std::strstr(gOut, "wifiPass"));
+    TEST_ASSERT_NULL(std::strstr(gOut, "Secret123"));
+    TEST_ASSERT_NULL(std::strstr(gOut, "lastBookPath"));
+    TEST_ASSERT_NULL(std::strstr(gOut, "lastBookOffset"));
+}
+
+void test_config_patch_validates_types_access_and_ranges() {
+    Config cfg{};
+    configInitDefaults(cfg);
+    Config scratch = cfg;
+    TEST_ASSERT_TRUE(applyConfigPatchJson(
+        "{\"fontPixelSize\":20,\"layout\":\"compact\",\"invertDisplay\":true,"
+        "\"utcOffsetMinutes\":-300,\"wifiSsid\":\"MyAP\",\"wifiPass\":\"p@ss\"}",
+        scratch));
+    TEST_ASSERT_EQUAL_UINT8(20u, scratch.fontPixelSize);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(LayoutPreset::kCompact), scratch.layout);
+    TEST_ASSERT_TRUE(scratch.invertDisplay);
+    TEST_ASSERT_EQUAL_INT16(-300, scratch.utcOffsetMinutes);
+    TEST_ASSERT_EQUAL_STRING("MyAP", scratch.wifiSsid);
+    TEST_ASSERT_EQUAL_STRING("p@ss", scratch.wifiPass);
+
+    // Empty patch is valid
+    TEST_ASSERT_TRUE(applyConfigPatchJson("{}", scratch));
+
+    // Reject internal fields, unknown keys, wrong types, out-of-range values
+    TEST_ASSERT_FALSE(applyConfigPatchJson("{\"lastBookPath\":\"/books/x.txt\"}", scratch));
+    TEST_ASSERT_FALSE(applyConfigPatchJson("{\"lastBookOffset\":12}", scratch));
+    TEST_ASSERT_FALSE(applyConfigPatchJson("{\"unknownKey\":1}", scratch));
+    TEST_ASSERT_FALSE(applyConfigPatchJson("{\"fontPixelSize\":13}", scratch));       // not in allowedValues
+    TEST_ASSERT_FALSE(applyConfigPatchJson("{\"fontPixelSize\":\"16\"}", scratch));   // wrong JSON type
+    TEST_ASSERT_FALSE(applyConfigPatchJson("{\"invertDisplay\":1}", scratch));        // bool expected
+    TEST_ASSERT_FALSE(applyConfigPatchJson("{\"utcOffsetMinutes\":900}", scratch));   // > 840
+    TEST_ASSERT_FALSE(applyConfigPatchJson("{\"wifiSsid\":\"line1\\nline2\"}", scratch));  // newline in config text
+}
+
+void test_memo_slip_json_roundtrip_and_limits() {
+    MemoSlip slip{};
+    TEST_ASSERT_TRUE(parseMemoSlipJson(
+        "{\"title\":\"Note\",\"body\":\"Line 1\\nLine 2\",\"qrPayload\":\"https://example.com\"}",
+        slip));
+    TEST_ASSERT_EQUAL_STRING("Note", slip.title);
+    TEST_ASSERT_EQUAL_STRING("Line 1\nLine 2", slip.body);
+    TEST_ASSERT_EQUAL_STRING("https://example.com", slip.qrPayload);
+
+    ChunkedJsonWriter<64> w;
+    w.begin(captureSink, nullptr);
+    TEST_ASSERT_TRUE(writeMemoSlipJson(slip, w));
+    TEST_ASSERT_TRUE(w.finish());
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"title\":\"Note\",\"body\":\"Line 1\\nLine 2\",\"qrPayload\":\"https://example.com\"}",
+        gOut);
+
+    // Reject unknown keys and non-string values
+    TEST_ASSERT_FALSE(parseMemoSlipJson("{\"title\":123}", slip));
+    TEST_ASSERT_FALSE(parseMemoSlipJson("{\"extra\":\"x\"}", slip));
+    // Reject title overflow (>= 40 bytes)
+    TEST_ASSERT_FALSE(parseMemoSlipJson(
+        "{\"title\":\"0123456789012345678901234567890123456789\"}", slip));
+}
+
+void test_weather_json_parse_valid_and_invalid() {
+    WeatherSnapshot snap{};
+    TEST_ASSERT_TRUE(parseWeatherJson(
+        "{\"city\":\"Shanghai\",\"condition\":\"Clear\",\"condCode\":1,\"tempTenths\":235,"
+        "\"minTenths\":180,\"maxTenths\":265,\"humidityPct\":60,\"updatedUtcSec\":1700000000,"
+        "\"days\":[{\"label\":\"Mon\",\"cond\":\"Clear\",\"lowC\":18,\"highC\":26,\"condCode\":1,\"labelSlot\":1},"
+        "{\"label\":\"Tue\",\"cond\":\"Rain\",\"lowC\":-2,\"highC\":5,\"condCode\":6,\"labelSlot\":2}]}",
+        100u, snap));
+    TEST_ASSERT_EQUAL_STRING("Shanghai", snap.city);
+    TEST_ASSERT_EQUAL_INT16(235, snap.tempTenths);
+    TEST_ASSERT_EQUAL_INT16(180, snap.minTenths);
+    TEST_ASSERT_EQUAL_INT16(265, snap.maxTenths);
+    TEST_ASSERT_EQUAL_UINT8(60u, snap.humidityPct);
+    TEST_ASSERT_EQUAL_UINT32(1700000000u, snap.updatedUtcSec);
+    TEST_ASSERT_EQUAL_UINT8(2u, snap.forecastCount);
+    TEST_ASSERT_EQUAL_INT8(-2, snap.days[1].lowC);
+    TEST_ASSERT_EQUAL_INT8(5, snap.days[1].highC);
+    TEST_ASSERT_TRUE(WeatherStore::validate(snap));
+
+    // Missing condition and condCode -> hasData() is false -> rejected
+    TEST_ASSERT_FALSE(parseWeatherJson("{\"tempTenths\":200}", 100u, snap));
+    // Missing tempTenths -> rejected
+    TEST_ASSERT_FALSE(parseWeatherJson("{\"condCode\":1}", 100u, snap));
+    // Out-of-range temp / humidity / condCode / >3 days
+    TEST_ASSERT_FALSE(parseWeatherJson("{\"condCode\":1,\"tempTenths\":800}", 100u, snap));
+    TEST_ASSERT_FALSE(parseWeatherJson("{\"condCode\":1,\"tempTenths\":200,\"humidityPct\":101}", 100u, snap));
+    TEST_ASSERT_FALSE(parseWeatherJson("{\"condCode\":99,\"tempTenths\":200}", 100u, snap));
+    TEST_ASSERT_FALSE(parseWeatherJson(
+        "{\"condCode\":1,\"tempTenths\":200,\"days\":[{\"lowC\":1,\"highC\":2},"
+        "{\"lowC\":1,\"highC\":2},{\"lowC\":1,\"highC\":2},{\"lowC\":1,\"highC\":2}]}",
+        100u, snap));
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_config_json_omits_write_only_and_internal);
+    RUN_TEST(test_config_patch_validates_types_access_and_ranges);
+    RUN_TEST(test_memo_slip_json_roundtrip_and_limits);
+    RUN_TEST(test_weather_json_parse_valid_and_invalid);
     RUN_TEST(test_json_find_string_accepts_flat_objects);
     RUN_TEST(test_json_find_string_rejects_bad_input);
     RUN_TEST(test_auth_pin_format_and_success_issues_token);

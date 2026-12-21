@@ -226,3 +226,34 @@ export interface SystemInfo {
   maxFreeBlock: number;
   uptimeMs: number;
 }
+
+export interface OkResponse {
+  ok: boolean;
+}
+
+export interface MemoSlip {
+  title: string;
+  body: string;
+  qrPayload: string;
+}
+
+export interface WeatherDay {
+  label?: string;
+  cond?: string;
+  lowC: number;
+  highC: number;
+  condCode?: number;
+  labelSlot?: number;
+}
+
+export interface WeatherPayload {
+  city?: string;
+  condition?: string;
+  condCode?: number;
+  tempTenths: number;
+  minTenths?: number;
+  maxTenths?: number;
+  humidityPct?: number;
+  updatedUtcSec?: number;
+  days?: WeatherDay[];
+}

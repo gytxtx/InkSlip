@@ -192,8 +192,8 @@ def validate_config_schema(data: dict[str, Any]) -> list[str]:
     return errors
 
 
-MODEL_TYPES = ("string", "u32", "bool")
-TS_MODEL_TYPES = {"string": "string", "u32": "number", "bool": "boolean"}
+MODEL_TYPES = ("string", "u32", "i32", "bool")
+TS_MODEL_TYPES = {"string": "string", "u32": "number", "i32": "number", "bool": "boolean"}
 REQUIRED_MODELS = ("errorBody", "authRequest", "authResponse", "systemInfo")
 
 
@@ -238,8 +238,13 @@ def validate_api_errors_and_models(data: dict[str, Any]) -> list[str]:
                 errors.append(f"api.json: models.{name} has invalid or duplicate key '{key}'")
             else:
                 keys.add(key)
-            if f.get("type") not in MODEL_TYPES:
-                errors.append(f"api.json: models.{name}.{key} has invalid type '{f.get('type')}'")
+            ftype = f.get("type")
+            is_valid_type = (
+                ftype in MODEL_TYPES
+                or (isinstance(ftype, str) and ftype.endswith("[]") and ftype[:-2] in models)
+            )
+            if not is_valid_type:
+                errors.append(f"api.json: models.{name}.{key} has invalid type '{ftype}'")
             if "optional" in f and not isinstance(f["optional"], bool):
                 errors.append(f"api.json: models.{name}.{key} optional must be bool")
     return errors
@@ -907,7 +912,12 @@ def generate_web_ts(cfg: dict[str, Any], api: dict[str, Any]) -> str:
         lines.append(f"export interface {to_pascal_case(mname)} {{")
         for f in mfields:
             opt = "?" if f.get("optional") else ""
-            lines.append(f"  {f['key']}{opt}: {TS_MODEL_TYPES[f['type']]};")
+            ftype = f["type"]
+            if ftype.endswith("[]"):
+                ts_type = f"{to_pascal_case(ftype[:-2])}[]"
+            else:
+                ts_type = TS_MODEL_TYPES[ftype]
+            lines.append(f"  {f['key']}{opt}: {ts_type};")
         lines.append("}")
         lines.append("")
     return "\n".join(lines)

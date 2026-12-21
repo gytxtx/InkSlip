@@ -95,5 +95,24 @@ inline constexpr char kModelSystemInfoBatteryPct[] INKSLIP_PROGMEM = "batteryPct
 inline constexpr char kModelSystemInfoFreeHeap[] INKSLIP_PROGMEM = "freeHeap";
 inline constexpr char kModelSystemInfoMaxFreeBlock[] INKSLIP_PROGMEM = "maxFreeBlock";
 inline constexpr char kModelSystemInfoUptimeMs[] INKSLIP_PROGMEM = "uptimeMs";
+inline constexpr char kModelOkResponseOk[] INKSLIP_PROGMEM = "ok";
+inline constexpr char kModelMemoSlipTitle[] INKSLIP_PROGMEM = "title";
+inline constexpr char kModelMemoSlipBody[] INKSLIP_PROGMEM = "body";
+inline constexpr char kModelMemoSlipQrPayload[] INKSLIP_PROGMEM = "qrPayload";
+inline constexpr char kModelWeatherDayLabel[] INKSLIP_PROGMEM = "label";
+inline constexpr char kModelWeatherDayCond[] INKSLIP_PROGMEM = "cond";
+inline constexpr char kModelWeatherDayLowC[] INKSLIP_PROGMEM = "lowC";
+inline constexpr char kModelWeatherDayHighC[] INKSLIP_PROGMEM = "highC";
+inline constexpr char kModelWeatherDayCondCode[] INKSLIP_PROGMEM = "condCode";
+inline constexpr char kModelWeatherDayLabelSlot[] INKSLIP_PROGMEM = "labelSlot";
+inline constexpr char kModelWeatherPayloadCity[] INKSLIP_PROGMEM = "city";
+inline constexpr char kModelWeatherPayloadCondition[] INKSLIP_PROGMEM = "condition";
+inline constexpr char kModelWeatherPayloadCondCode[] INKSLIP_PROGMEM = "condCode";
+inline constexpr char kModelWeatherPayloadTempTenths[] INKSLIP_PROGMEM = "tempTenths";
+inline constexpr char kModelWeatherPayloadMinTenths[] INKSLIP_PROGMEM = "minTenths";
+inline constexpr char kModelWeatherPayloadMaxTenths[] INKSLIP_PROGMEM = "maxTenths";
+inline constexpr char kModelWeatherPayloadHumidityPct[] INKSLIP_PROGMEM = "humidityPct";
+inline constexpr char kModelWeatherPayloadUpdatedUtcSec[] INKSLIP_PROGMEM = "updatedUtcSec";
+inline constexpr char kModelWeatherPayloadDays[] INKSLIP_PROGMEM = "days";
 
 }  // namespace api

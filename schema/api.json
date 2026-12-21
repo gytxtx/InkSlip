@@ -50,6 +50,33 @@
       { "key": "freeHeap", "type": "u32" },
       { "key": "maxFreeBlock", "type": "u32" },
       { "key": "uptimeMs", "type": "u32" }
+    ],
+    "okResponse": [
+      { "key": "ok", "type": "bool" }
+    ],
+    "memoSlip": [
+      { "key": "title", "type": "string" },
+      { "key": "body", "type": "string" },
+      { "key": "qrPayload", "type": "string" }
+    ],
+    "weatherDay": [
+      { "key": "label", "type": "string", "optional": true },
+      { "key": "cond", "type": "string", "optional": true },
+      { "key": "lowC", "type": "i32" },
+      { "key": "highC", "type": "i32" },
+      { "key": "condCode", "type": "u32", "optional": true },
+      { "key": "labelSlot", "type": "u32", "optional": true }
+    ],
+    "weatherPayload": [
+      { "key": "city", "type": "string", "optional": true },
+      { "key": "condition", "type": "string", "optional": true },
+      { "key": "condCode", "type": "u32", "optional": true },
+      { "key": "tempTenths", "type": "i32" },
+      { "key": "minTenths", "type": "i32", "optional": true },
+      { "key": "maxTenths", "type": "i32", "optional": true },
+      { "key": "humidityPct", "type": "u32", "optional": true },
+      { "key": "updatedUtcSec", "type": "u32", "optional": true },
+      { "key": "days", "type": "weatherDay[]", "optional": true }
     ]
   },
   "endpoints": [

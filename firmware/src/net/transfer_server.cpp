@@ -14,11 +14,13 @@ using HttpServer = ESP8266WebServer;
 using HttpServer = WebServer;
 #endif
 
+#include "api_codecs.h"
 #include "api_contract_generated.h"
 #include "app_runtime.h"
 #include "auth_service.h"
 #include "boards/board_select.h"
 #include "chunked_json_writer.h"
+#include "config_store.h"
 #include "json_extract.h"
 #include "net/wifi_manager.h"
 #include "platform/platform_hal.h"
@@ -79,6 +81,9 @@ public:
         server_.collectHeaders(keys, 2u);
         server_.on(api::kPathAuth, HTTP_POST, []() { self().handleAuth(); });
         server_.on(api::kPathSystemInfo, HTTP_GET, []() { self().handleSystemInfo(); });
+        server_.on(api::kPathConfigGet, HTTP_GET, []() { self().handleConfigGet(); });
+        server_.on(api::kPathConfigPatch, HTTP_PATCH, []() { self().handleConfigPatch(); });
+        server_.on(api::kPathConfigReset, HTTP_POST, []() { self().handleConfigReset(); });
         server_.on("/", HTTP_GET, []() { self().handlePlaceholder(); });
         server_.onNotFound([]() { self().sendError(api::kErrNotFound, api::kErrNotFoundStatus); });
         server_.begin();
@@ -251,6 +256,61 @@ private:
                 sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
                 break;
         }
+    }
+
+    void handleConfigGet() {
+        if (!authorize(services::AuthLevel::kToken, false)) return;
+        beginJson(200);
+        JsonWriter w;
+        w.begin(sink, &server_);
+        if (!services::writePublicConfigJson(rt_.config(), w)) {
+            endJson(w);
+            return;
+        }
+        endJson(w);
+    }
+
+    void handleConfigPatch() {
+        if (!authorize(services::AuthLevel::kToken, true)) return;
+        String body = server_.arg(String(F("plain")));
+        if (body.length() == 0u || body.length() > 512u) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        services::Config scratch = rt_.config();
+        if (!services::applyConfigPatchJson(body.c_str(), scratch)) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        rt_.config() = scratch;
+        if (!rt_.commands().push(core::Command::simple(core::CommandType::kSaveConfig))) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        sendOk();
+    }
+
+    void handleConfigReset() {
+        if (!authorize(services::AuthLevel::kToken, true)) return;
+        services::Config scratch = rt_.config();
+        services::ConfigStore::resetDefaults(scratch, true);
+        rt_.config() = scratch;
+        if (!rt_.commands().push(core::Command::simple(core::CommandType::kSaveConfig))) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        sendOk();
+    }
+
+    void sendOk() {
+        beginJson(200);
+        JsonWriter w;
+        w.begin(sink, &server_);
+        w.objectStart();
+        w.key(PGM_C(api::kModelOkResponseOk));
+        w.boolean(true);
+        w.objectEnd();
+        endJson(w);
     }
 
     void handleSystemInfo() {

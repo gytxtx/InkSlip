@@ -84,6 +84,25 @@ public:
         while (*t) put(*t++);
     }
 
+    // Emits an already-formatted decimal integer ("-12", "340"). Anything else latches failure.
+    void rawInteger(const char* digits) {
+        beforeValue();
+        if (!ok_) return;
+        const char* p = digits;
+        if (*p == '-') ++p;
+        if (*p == '\0') {
+            ok_ = false;
+            return;
+        }
+        for (const char* q = p; *q; ++q) {
+            if (*q < '0' || *q > '9') {
+                ok_ = false;
+                return;
+            }
+        }
+        while (*digits) put(*digits++);
+    }
+
     void null() {
         beforeValue();
         const char* t = "null";
