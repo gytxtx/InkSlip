@@ -366,6 +366,22 @@ void ReaderScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         reflowCurrentPage(font, viewport);
     }
 
+    if (page_.readError) {
+        const core::Rect body = {8, static_cast<int16_t>(viewport.h / 2 - 18),
+                                 static_cast<int16_t>(viewport.w - 16), 36};
+        if (body.intersects(damage)) {
+            const uint8_t prevPx = font.pixelSize();
+            font.setTargetPixelSize(12);
+            font.drawTextCentered(canvas, body.x, body.y, static_cast<uint16_t>(body.w),
+                                  "Read error - storage unavailable", true);
+            font.drawTextCentered(canvas, body.x, static_cast<int16_t>(body.y + 16),
+                                  static_cast<uint16_t>(body.w),
+                                  "Press Back or Home to recover", true);
+            font.setTargetPixelSize(prevPx);
+        }
+        return;
+    }
+
     const gfx::FontRenderer activeFont(
         ws->externalFont.isOpen() ? static_cast<const gfx::IFontSource*>(&ws->externalFont)
                                   : font.primarySource(),

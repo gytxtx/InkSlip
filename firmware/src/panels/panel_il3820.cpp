@@ -29,7 +29,7 @@ constexpr uint32_t kEpdSpiHz = 4000000u;
 
 }  // namespace
 
-void PanelIl3820::resetHardware() {
+bool PanelIl3820::resetHardware() {
     pinMode(board::kPinEpdRst, OUTPUT);
     pinMode(board::kPinEpdBusy, INPUT);
     digitalWrite(board::kPinEpdRst, HIGH);
@@ -38,16 +38,17 @@ void PanelIl3820::resetHardware() {
     platform::delayMs(10u);
     digitalWrite(board::kPinEpdRst, HIGH);
     platform::delayMs(10u);
-    waitBusy(1000u);
+    return waitBusy(1000u);
 }
 
-void PanelIl3820::waitBusy(uint32_t timeoutMs) {
+bool PanelIl3820::waitBusy(uint32_t timeoutMs) {
     const uint32_t start = platform::millisNow();
     while (digitalRead(board::kPinEpdBusy) == HIGH) {
-        if ((platform::millisNow() - start) >= timeoutMs) break;
+        if ((platform::millisNow() - start) >= timeoutMs) return false;
         platform::delayMs(1u);
         platform::yieldCpu();
     }
+    return true;
 }
 
 void PanelIl3820::sendCommand(uint8_t cmd) {
@@ -84,9 +85,9 @@ void PanelIl3820::loadLut(bool partial) {
     sendDataPgm(partial ? kLutPartial : kLutFull, 30u);
 }
 
-void PanelIl3820::initController(bool partial) {
+bool PanelIl3820::initController(bool partial) {
     if (!initialized_) {
-        resetHardware();
+        if (!resetHardware()) return false;
         sendCommand(0x01u);  // Driver output control: 296 gates
         sendData(static_cast<uint8_t>((board::kPanelPhysicalHeight - 1u) & 0xFFu));
         sendData(static_cast<uint8_t>(((board::kPanelPhysicalHeight - 1u) >> 8) & 0x01u));
@@ -120,6 +121,7 @@ void PanelIl3820::initController(bool partial) {
         loadLut(partial);
         lastPartial_ = partial;
     }
+    return true;
 }
 
 void PanelIl3820::setRamWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1) {
@@ -188,26 +190,27 @@ void PanelIl3820::writeRegion(const uint8_t* fb, uint16_t fbW, uint16_t fbH, boo
     SPI.endTransaction();
 }
 
-void PanelIl3820::triggerUpdate(bool partial) {
+bool PanelIl3820::triggerUpdate(bool partial) {
     sendCommand(0x22u);  // Display Update Control 2
     sendData(partial ? 0xC4u : 0xC7u);
     sendCommand(0x20u);  // Master Activation
-    waitBusy(4000u);
+    return waitBusy(4000u);
 }
 
 bool PanelIl3820::init() {
     drivers::BusGuard guard(bus_, drivers::BusMode::kSpiEpd);
-    initController(false);
-    return true;
+    if (!guard.acquired()) return false;
+    return initController(false);
 }
 
 bool PanelIl3820::flush(const uint8_t* framebuffer, uint16_t width, uint16_t height,
                         bool portrait, core::RefreshMode mode, core::Rect dirty) {
     if (!framebuffer || mode == core::RefreshMode::kNone) return true;
     drivers::BusGuard guard(bus_, drivers::BusMode::kSpiEpd);
+    if (!guard.acquired()) return false;
 
     const bool partial = (mode != core::RefreshMode::kFullClean);
-    initController(partial);
+    if (!initController(partial)) return false;
 
     // Map logical dirty rect to 8px-aligned physical panel window (128x296).
     uint16_t px = 0, py = 0, pw = board::kPanelPhysicalWidth, ph = board::kPanelPhysicalHeight;
@@ -233,7 +236,11 @@ bool PanelIl3820::flush(const uint8_t* framebuffer, uint16_t width, uint16_t hei
     }
 
     writeRegion(framebuffer, width, height, portrait, px, py, pw, ph);
-    triggerUpdate(partial);
+    if (!triggerUpdate(partial)) {
+        // Bound BUSY wait: force re-init on next attempt and return timeout failure cleanly.
+        initialized_ = false;
+        return false;
+    }
     // IL3820 ping-pong dual-RAM sync: mirror the written region into the second RAM bank.
     writeRegion(framebuffer, width, height, portrait, px, py, pw, ph);
     return true;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include "status.h"
 
 namespace drivers {
 
@@ -62,6 +63,9 @@ public:
     BusGuard& operator=(const BusGuard&) = delete;
 
     bool acquired() const { return acquired_; }
+    core::Status status() const {
+        return acquired_ ? core::Status::Ok() : core::Status::Fail(core::ErrorCode::kBusy);
+    }
 
 private:
     BusManager& bus_;

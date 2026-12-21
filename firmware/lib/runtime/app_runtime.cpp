@@ -22,7 +22,10 @@ void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeH
     trackedOverlay_ = nullptr;
     staleEventsDropped_ = 0u;
     transitionFailures_ = 0u;
+    lastError_ = {};
+    lastErrorMs_ = 0u;
     commands_.clear();
+    commands_.resetOverflowStats();
     dismissActiveOverlay();
     arena_.release();
     sleepRequested_ = false;
@@ -134,6 +137,7 @@ bool AppRuntime::pushScreen(IScreen* screen, bool allowReenter) {
 
     if (stackDepth_ >= kMaxStackDepth) {
         ++transitionFailures_;
+        recordError(core::Status::Fail(core::ErrorCode::kResourceExhausted));
         compositor_.showToast("Screen stack full", state_.nowMs, 2000u);
         return false;
     }
@@ -366,6 +370,7 @@ void AppRuntime::processCommands() {
             case core::CommandType::kSaveConfig:
                 compositor_.scheduler().setFullCleanInterval(config_.fullCleanEveryPages);
                 if (vfs_ && !services::ConfigStore::save(*vfs_, config_)) {
+                    recordError(core::Status::Fail(core::ErrorCode::kIoError));
                     compositor_.showToast("Config save failed", state_.nowMs, 2200u);
                 }
                 syncScreenChrome(false);
@@ -374,6 +379,7 @@ void AppRuntime::processCommands() {
                 services::ConfigStore::resetDefaults(config_, true);
                 compositor_.scheduler().setFullCleanInterval(config_.fullCleanEveryPages);
                 if (vfs_ && !services::ConfigStore::save(*vfs_, config_)) {
+                    recordError(core::Status::Fail(core::ErrorCode::kIoError));
                     compositor_.showToast("Config save failed", state_.nowMs, 2200u);
                 }
                 syncScreenChrome(true);
@@ -389,6 +395,7 @@ void AppRuntime::processCommands() {
                     ScreenContext ctx = makeContext();
                     if (!top->persistBeforeModeChange(ctx)) {
                         ++transitionFailures_;
+                        recordError(core::Status::Fail(core::ErrorCode::kIoError));
                         compositor_.showToast("Save failed - retry", state_.nowMs, 2500u);
                         break;
                     }
@@ -420,6 +427,7 @@ void AppRuntime::processCommands() {
                     const bool saved = top->persistBeforeModeChange(ctx);
                     if (!saved && cmd.sleepReason != core::SleepReason::kLowBattery) {
                         ++transitionFailures_;
+                        recordError(core::Status::Fail(core::ErrorCode::kIoError));
                         compositor_.showToast("Save failed - sleep aborted", state_.nowMs, 2500u);
                         break;
                     }
@@ -486,7 +494,11 @@ core::RefreshMode AppRuntime::render(gfx::Canvas& canvas, const gfx::FontRendere
         compositor_.setViewport(canvas.bounds());
     }
     panel.setInverted(config_.invertDisplay);
-    return compositor_.commit(canvas, font, panel, wantPortrait);
+    const core::RefreshMode mode = compositor_.commit(canvas, font, panel, wantPortrait);
+    if (!compositor_.lastFlushStatus().ok()) {
+        recordError(compositor_.lastFlushStatus());
+    }
+    return mode;
 }
 
 services::IdlePowerPlan AppRuntime::computePowerPlan(uint32_t nowMs, bool keyDown) const {

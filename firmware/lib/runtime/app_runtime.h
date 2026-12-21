@@ -12,6 +12,7 @@
 #include "power_policy.h"
 #include "resource_budget.h"
 #include "screen.h"
+#include "status.h"
 #include "work_arena.h"
 
 namespace runtime {
@@ -66,6 +67,14 @@ public:
     uint32_t activeScreenGeneration() const { return activeScreenGen_; }
     uint32_t staleEventsDropped() const { return staleEventsDropped_; }
     uint32_t transitionFailures() const { return transitionFailures_; }
+    core::Status lastError() const { return lastError_; }
+    uint32_t lastErrorTimestampMs() const { return lastErrorMs_; }
+    void recordError(core::Status st) {
+        if (!st.ok()) {
+            lastError_ = st;
+            lastErrorMs_ = state_.nowMs;
+        }
+    }
     bool sleepRequested() const { return sleepRequested_; }
     core::SleepReason requestedSleepReason() const { return sleepReason_; }
     void clearSleepRequest() { sleepRequested_ = false; }
@@ -102,6 +111,8 @@ private:
     const compositor::IOverlay* trackedOverlay_ = nullptr;
     uint32_t staleEventsDropped_ = 0;
     uint32_t transitionFailures_ = 0;
+    core::Status lastError_{};
+    uint32_t lastErrorMs_ = 0;
     uint32_t lastInteractionMs_ = 0;
     uint32_t lastTickMs_ = 0;
     bool sleepRequested_ = false;

@@ -3,6 +3,7 @@
 #include "interfaces.h"
 #include "layer.h"
 #include "refresh_scheduler.h"
+#include "status.h"
 #include "system_bar.h"
 #include "toast.h"
 
@@ -42,8 +43,14 @@ public:
     core::Rect contentRect() const;
 
     // Atomically render only layers intersecting the aligned damage rect and flush panel once.
+    // On flush failure, restores pending damage and returns RefreshMode::kNone (ADR-0015).
     core::RefreshMode commit(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                              core::IPanel& panel, bool portrait = false);
+
+    core::Status lastFlushStatus() const { return lastFlushStatus_; }
+    uint32_t partialRefreshCount() const { return partialRefreshCount_; }
+    uint32_t fullRefreshCount() const { return fullRefreshCount_; }
+    uint32_t flushFailureCount() const { return flushFailureCount_; }
 
 private:
     core::Rect viewport_{};
@@ -57,6 +64,10 @@ private:
     core::Rect dirty_{};
     bool forceFullClean_ = false;
     RefreshScheduler scheduler_{};
+    core::Status lastFlushStatus_{};
+    uint32_t partialRefreshCount_ = 0u;
+    uint32_t fullRefreshCount_ = 0u;
+    uint32_t flushFailureCount_ = 0u;
 };
 
 }  // namespace compositor

@@ -97,6 +97,10 @@ core::RefreshMode Compositor::commit(gfx::Canvas& canvas, const gfx::FontRendere
         return core::RefreshMode::kNone;
     }
 
+    const core::Rect prevDirty = dirty_;
+    const bool prevForceFull = forceFullClean_;
+    const uint16_t prevPartialCount = scheduler_.partialCount();
+
     core::Rect damage = dirty_;
     const core::RefreshMode mode = scheduler_.plan(damage, viewport_, forceFullClean_);
     dirty_ = {};
@@ -131,7 +135,21 @@ core::RefreshMode Compositor::commit(gfx::Canvas& canvas, const gfx::FontRendere
     }
 
     canvas.resetClip();
-    panel.flush(canvas.data(), canvas.physWidth(), canvas.physHeight(), portrait, mode, damage);
+    if (!panel.flush(canvas.data(), canvas.physWidth(), canvas.physHeight(), portrait, mode, damage)) {
+        // Preserve pending damage and scheduler state when panel submission/timeout fails (ADR-0015).
+        dirty_ = dirty_.unite(prevDirty);
+        forceFullClean_ = forceFullClean_ || prevForceFull;
+        scheduler_.setPartialCount(prevPartialCount);
+        ++flushFailureCount_;
+        lastFlushStatus_ = core::Status::Fail(core::ErrorCode::kTimeout);
+        return core::RefreshMode::kNone;
+    }
+    lastFlushStatus_ = core::Status::Ok();
+    if (mode == core::RefreshMode::kFullClean) {
+        ++fullRefreshCount_;
+    } else {
+        ++partialRefreshCount_;
+    }
     return mode;
 }
 

@@ -25,6 +25,7 @@ public:
     uint32_t currentOffset() const { return currentOffset_; }
     uint32_t currentPage() const { return currentPage_; }
     bool hasPendingUnsavedProgress() const { return progressDirty_; }
+    bool hasReadError() const { return page_.readError; }
 
 private:
     static constexpr uint16_t kDlgMenu = 301u;

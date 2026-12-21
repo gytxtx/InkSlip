@@ -19,17 +19,17 @@ public:
     void hibernate() override;
 
 private:
-    void resetHardware();
-    void waitBusy(uint32_t timeoutMs = 4000u);
+    bool resetHardware();
+    bool waitBusy(uint32_t timeoutMs = 4000u);
     void sendCommand(uint8_t cmd);
     void sendData(uint8_t data);
     void sendDataPgm(const uint8_t* data, size_t len);
     void loadLut(bool partial);
-    void initController(bool partial);
+    bool initController(bool partial);
     void setRamWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1);
     void writeRegion(const uint8_t* fb, uint16_t fbW, uint16_t fbH, bool portrait,
                      uint16_t physX, uint16_t physY, uint16_t physW, uint16_t physH);
-    void triggerUpdate(bool partial);
+    bool triggerUpdate(bool partial);
 
     drivers::BusManager& bus_;
     bool initialized_ = false;

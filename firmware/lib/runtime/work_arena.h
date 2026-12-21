@@ -9,6 +9,7 @@
 #include "document.h"
 #include "interfaces.h"
 #include "page_index.h"
+#include "status.h"
 #include "stream_rfnt_font.h"
 #include "types.h"
 
@@ -86,6 +87,17 @@ public:
     core::AppId owner() const { return owner_; }
     uint32_t generation() const { return generation_; }
     static constexpr size_t capacityBytes() { return kStorageBytes; }
+
+    // Explicit runtime capacity & alignment check for dynamic/future workspace requests (ADR-0015).
+    static core::Status checkCapacity(size_t requiredBytes, size_t requiredAlign = 1u) {
+        if (requiredBytes == 0u || requiredAlign == 0u) {
+            return core::Status::Fail(core::ErrorCode::kInvalidArgument);
+        }
+        if (requiredBytes > kStorageBytes || requiredAlign > kAlignment) {
+            return core::Status::Fail(core::ErrorCode::kResourceExhausted);
+        }
+        return core::Status::Ok();
+    }
 
     ReaderWorkspace* acquireReader(core::AppId owner = core::AppId::kReader,
                                    ArenaHandle<ReaderWorkspace>* outHandle = nullptr) {

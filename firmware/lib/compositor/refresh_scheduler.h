@@ -14,6 +14,7 @@ public:
 
     uint16_t fullCleanInterval() const { return fullCleanEvery_ > 0u ? fullCleanEvery_ : 10u; }
     uint16_t partialCount() const { return partialCount_; }
+    void setPartialCount(uint16_t count) { partialCount_ = count; }
     void resetPartialCount() { partialCount_ = 0u; }
 
     static core::Rect alignTo8(core::Rect dirty, core::Rect viewport) {

@@ -1,6 +1,7 @@
 #include <unity.h>
 
 #include <cstdio>
+#include <cstring>
 #include "canvas.h"
 #include "compositor.h"
 #include "emergency_font.h"
@@ -16,6 +17,10 @@ public:
     bool init() override { return true; }
     bool flush(const uint8_t* /*fb*/, uint16_t /*w*/, uint16_t /*h*/, bool /*portrait*/,
                core::RefreshMode mode, core::Rect dirty) override {
+        if (failNextFlush) {
+            failNextFlush = false;
+            return false;
+        }
         ++flushCount;
         lastMode = mode;
         lastDirty = dirty;
@@ -25,6 +30,7 @@ public:
     void powerOff() override {}
     void hibernate() override {}
 
+    bool failNextFlush = false;
     uint32_t flushCount = 0;
     core::RefreshMode lastMode = core::RefreshMode::kNone;
     core::Rect lastDirty{};
@@ -204,11 +210,80 @@ void test_standard_dialogs_and_overlay_slot_budget() {
     TEST_ASSERT_FALSE(res.accepted);
 }
 
+void test_partial_redraw_matches_full_redraw_byte_for_byte_and_flush_recovery() {
+    static gfx::StaticFramebuffer<296, 128> fbInc;
+    static gfx::StaticFramebuffer<296, 128> fbFull;
+    gfx::Canvas cInc = fbInc.makeCanvas();
+    gfx::Canvas cFull = fbFull.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    SpyPanel panelInc, panelFull;
+    PatternScreen screen;
+    compositor::Compositor compInc, compFull;
+    uikit::OverlaySlot slot;
+
+    compositor::SystemBarState bar{};
+    std::snprintf(bar.title, sizeof(bar.title), "InkSlip");
+    std::snprintf(bar.clockText, sizeof(bar.clockText), "12:00");
+    bar.batteryPct = 75;
+    bar.batteryValid = true;
+
+    compInc.setViewport(cInc.bounds());
+    compInc.setScreen(&screen, true);
+    compInc.updateSystemBar(bar);
+    compInc.commit(cInc, font, panelInc);
+
+    // Open overlay -> partial commit -> dismiss -> partial commit
+    auto* dlg = slot.emplace<uikit::ConfirmDialog>(1u, "Test", "Compare buffers?", "No", "Yes", true);
+    compInc.setOverlay(dlg);
+    compInc.commit(cInc, font, panelInc);
+    compInc.setOverlay(nullptr);
+    slot.dismiss();
+    compInc.commit(cInc, font, panelInc);
+
+    // Show toast -> commit -> expire -> commit
+    compInc.showToast("Toast msg", 100u, 500u);
+    compInc.commit(cInc, font, panelInc);
+    compInc.tick(700u);
+    compInc.commit(cInc, font, panelInc);
+
+    // Update clock in SystemBar -> commit
+    std::snprintf(bar.clockText, sizeof(bar.clockText), "12:01");
+    compInc.updateSystemBar(bar);
+    compInc.commit(cInc, font, panelInc);
+
+    // Full redraw from scratch with identical final state & time MUST match byte-for-byte!
+    compFull.setViewport(cFull.bounds());
+    compFull.setScreen(&screen, true);
+    compFull.updateSystemBar(bar);
+    compFull.commit(cFull, font, panelFull);
+    TEST_ASSERT_EQUAL_MEMORY(cFull.data(), cInc.data(), cFull.bufferBytes());
+
+    // Flush failure must preserve pending damage so the next commit retries and succeeds!
+    std::snprintf(bar.clockText, sizeof(bar.clockText), "12:02");
+    compInc.updateSystemBar(bar);
+    panelInc.failNextFlush = true;
+    const core::RefreshMode failedMode = compInc.commit(cInc, font, panelInc);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kNone),
+                            static_cast<uint8_t>(failedMode));
+    TEST_ASSERT_TRUE(compInc.hasDamage());
+    TEST_ASSERT_FALSE(compInc.lastFlushStatus().ok());
+    TEST_ASSERT_EQUAL_UINT32(1u, compInc.flushFailureCount());
+
+    // Retry succeeds cleanly and clears damage
+    const core::RefreshMode retryMode = compInc.commit(cInc, font, panelInc);
+    TEST_ASSERT_NOT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kNone),
+                                static_cast<uint8_t>(retryMode));
+    TEST_ASSERT_FALSE(compInc.hasDamage());
+    TEST_ASSERT_TRUE(compInc.lastFlushStatus().ok());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_compositor_4layer_damage_and_overlay_recovery);
     RUN_TEST(test_listview_focus_only_damages_two_rows);
     RUN_TEST(test_tilegrid_adapts_to_both_viewports);
     RUN_TEST(test_standard_dialogs_and_overlay_slot_budget);
+    RUN_TEST(test_partial_redraw_matches_full_redraw_byte_for_byte_and_flush_recovery);
     return UNITY_END();
 }

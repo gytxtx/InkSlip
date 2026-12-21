@@ -80,7 +80,30 @@ struct Command {
     }
 };
 
-// Fixed-capacity zero-heap ring buffer for Screen -> AppRuntime commands (ADR-0004).
+// Priority classification for bounded CommandQueue overflow policy (ADR-0015).
+// Critical state transitions may evict droppable UI hints rather than being silently lost.
+constexpr bool isCriticalCommand(CommandType t) {
+    switch (t) {
+        case CommandType::kSleep:
+        case CommandType::kExitTransfer:
+        case CommandType::kGoHome:
+        case CommandType::kSaveConfig:
+        case CommandType::kStorageClear:
+        case CommandType::kReboot:
+        case CommandType::kPopScreen:
+            return true;
+        default:
+            return false;
+    }
+}
+
+constexpr bool isDroppableCommand(CommandType t) {
+    return t == CommandType::kNone ||
+           t == CommandType::kShowToast ||
+           t == CommandType::kFullRefresh;
+}
+
+// Fixed-capacity zero-heap ring buffer for Screen -> AppRuntime commands (ADR-0004, ADR-0015).
 // All members default to zero when zero-initialized so static instances stay in .bss.
 template <size_t Capacity = 8>
 class CommandQueue {
@@ -88,7 +111,15 @@ public:
     static_assert(Capacity >= 2, "CommandQueue requires Capacity >= 2");
 
     bool push(const Command& cmd) {
-        if (count_ >= Capacity) return false;
+        if (count_ >= Capacity) {
+            ++overflowCount_;
+            lastOverflowType_ = cmd.type;
+            if (isCriticalCommand(cmd.type) && evictOldestDroppable()) {
+                // Evicted a low-priority UI hint so the critical state change is never lost.
+            } else {
+                return false;
+            }
+        }
         items_[tail_] = cmd;
         tail_ = (tail_ + 1u) % Capacity;
         ++count_;
@@ -112,13 +143,37 @@ public:
     bool empty() const { return count_ == 0u; }
     bool full() const { return count_ >= Capacity; }
     size_t size() const { return count_; }
+    uint32_t overflowCount() const { return overflowCount_; }
+    CommandType lastOverflowType() const { return lastOverflowType_; }
+    void resetOverflowStats() {
+        overflowCount_ = 0u;
+        lastOverflowType_ = CommandType::kNone;
+    }
     static constexpr size_t capacity() { return Capacity; }
 
 private:
+    bool evictOldestDroppable() {
+        for (size_t i = 0; i < count_; ++i) {
+            const size_t slot = (head_ + i) % Capacity;
+            if (isDroppableCommand(items_[slot].type)) {
+                // Shift subsequent elements left by 1 to preserve FIFO order of remaining items.
+                for (size_t j = i; j + 1u < count_; ++j) {
+                    items_[(head_ + j) % Capacity] = items_[(head_ + j + 1u) % Capacity];
+                }
+                tail_ = (head_ + count_ - 1u) % Capacity;
+                --count_;
+                return true;
+            }
+        }
+        return false;
+    }
+
     Command items_[Capacity];
     size_t head_;
     size_t tail_;
     size_t count_;
+    uint32_t overflowCount_;
+    CommandType lastOverflowType_;
 };
 
 }  // namespace core
