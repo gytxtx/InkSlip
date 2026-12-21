@@ -4,6 +4,7 @@
 
 #include "auth_service.h"
 #include "chunked_json_writer.h"
+#include "json_extract.h"
 #include "request_policy.h"
 
 using namespace services;
@@ -353,8 +354,39 @@ void test_json_writer_reusable_after_begin() {
     TEST_ASSERT_EQUAL_STRING("{}", gOut);
 }
 
+// ---- jsonFindString ----
+
+void test_json_find_string_accepts_flat_objects() {
+    char out[16];
+    TEST_ASSERT_TRUE(services::jsonFindString("{\"pin\":\"123456\"}", "pin", out, sizeof(out)));
+    TEST_ASSERT_EQUAL_STRING("123456", out);
+    TEST_ASSERT_TRUE(services::jsonFindString(" { \"a\" : 5 , \"pin\" : \"98\\\"7\" , \"b\":true } ", "pin", out, sizeof(out)));
+    TEST_ASSERT_EQUAL_STRING("98\"7", out);
+    TEST_ASSERT_TRUE(services::jsonFindString("{\"x\":\"s\",\"pin\":\"1\"}", "pin", out, sizeof(out)));
+    TEST_ASSERT_EQUAL_STRING("1", out);
+}
+
+void test_json_find_string_rejects_bad_input() {
+    char out[8];
+    TEST_ASSERT_FALSE(services::jsonFindString(nullptr, "pin", out, sizeof(out)));
+    TEST_ASSERT_FALSE(services::jsonFindString("{}", "pin", out, sizeof(out)));
+    TEST_ASSERT_FALSE(services::jsonFindString("{\"a\":\"1\"}", "pin", out, sizeof(out)));
+    TEST_ASSERT_FALSE(services::jsonFindString("{\"pin\":123456}", "pin", out, sizeof(out)));
+    TEST_ASSERT_FALSE(services::jsonFindString("{\"pin\":\"123456\"", "pin", out, sizeof(out)));
+    TEST_ASSERT_FALSE(services::jsonFindString("{\"pin\":\"123456\"} x", "pin", out, sizeof(out)));
+    TEST_ASSERT_FALSE(services::jsonFindString("{\"pin\":\"12345678\"}", "pin", out, sizeof(out)));  // overflow
+    TEST_ASSERT_FALSE(services::jsonFindString("{\"pin\":\"a\\nb\"}", "pin", out, sizeof(out)));   // \n unsupported
+    TEST_ASSERT_FALSE(services::jsonFindString("{\"o\":{\"pin\":\"1\"}}", "pin", out, sizeof(out)));  // nested
+    TEST_ASSERT_FALSE(services::jsonFindString("{\"o\":[1],\"pin\":\"1\"}", "pin", out, sizeof(out)));
+    TEST_ASSERT_FALSE(services::jsonFindString("[\"pin\"]", "pin", out, sizeof(out)));
+    TEST_ASSERT_FALSE(services::jsonFindString("{\"pin\":\"1\"}", "pin", out, 0u));
+    TEST_ASSERT_FALSE(services::jsonFindString("{\"pinx\":\"1\"}", "pin", out, sizeof(out)));
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_json_find_string_accepts_flat_objects);
+    RUN_TEST(test_json_find_string_rejects_bad_input);
     RUN_TEST(test_auth_pin_format_and_success_issues_token);
     RUN_TEST(test_auth_small_pin_is_zero_padded);
     RUN_TEST(test_auth_bad_format_does_not_consume_attempt);

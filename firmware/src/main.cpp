@@ -348,6 +348,7 @@ int main(int argc, char** argv) {
 #include "drivers/sensor_driver.h"
 #include "drivers/vfs_littlefs.h"
 #include "drivers/vfs_sd.h"
+#include "net/transfer_server.h"
 #include "panels/panel_il3820.h"
 #include "platform/platform_hal.h"
 #include "platform/runtime_telemetry.h"
@@ -412,7 +413,7 @@ void handleSleep(void*, core::SleepReason reason) {
     gTransferStopPending = false;
     gVfs.setReadOnly(vfs::kSdMountPoint, true);
     gSd.setReadOnly(true);
-    platform::stopNetwork();
+    net::stopTransfer();
     (void)gPanel.waitIdle(4500u);
     // 2. Render StandbyScreen while VFS is still readable (e.g. MemoSlip/Wallpaper)
     gfx::Canvas canvas = gFb.makeCanvas();
@@ -439,7 +440,7 @@ void handleStorageClear(void*) {
     gTransferStopPending = false;
     gVfs.setReadOnly(vfs::kSdMountPoint, true);
     gSd.setReadOnly(true);
-    platform::stopNetwork();
+    net::stopTransfer();
     gSd.end();
     (void)gPanel.waitIdle(4500u);
     gfx::Canvas canvas = gFb.makeCanvas();
@@ -539,15 +540,16 @@ void loop() {
         gTransferStopPending = false;
         gVfs.setReadOnly(vfs::kSdMountPoint, true);
         gSd.setReadOnly(true);
-        platform::stopNetwork();
+        net::stopTransfer();
     } else if (gTransferStartPending) {
         gTransferStartPending = false;
         if (gSd.isMounted()) {
             gSd.setReadOnly(false);
             gVfs.setReadOnly(vfs::kSdMountPoint, false);
         }
-        // M3 will start Wi-Fi / HTTP server here with full top-level stack headroom.
+        (void)net::startTransfer(gRuntime, nowMs);  // failure toasts and queues kExitTransfer
     }
+    net::tickTransfer(nowMs);
 
     const bool panelBusy = gPanel.isBusy();
     const services::IdlePowerPlan plan = gRuntime.computePowerPlan(nowMs, keyDown || panelBusy);
