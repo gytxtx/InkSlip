@@ -136,5 +136,6 @@ inline constexpr char kModelWifiNetworkRssi[] INKSLIP_PROGMEM = "rssi";
 inline constexpr char kModelWifiNetworkChannel[] INKSLIP_PROGMEM = "channel";
 inline constexpr char kModelWifiNetworkEncrypted[] INKSLIP_PROGMEM = "encrypted";
 inline constexpr char kModelWifiScanResponseNetworks[] INKSLIP_PROGMEM = "networks";
+inline constexpr char kModelSystemTimeRequestUtcSeconds[] INKSLIP_PROGMEM = "utcSeconds";
 
 }  // namespace api

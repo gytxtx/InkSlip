@@ -113,6 +113,9 @@
     ],
     "wifiScanResponse": [
       { "key": "networks", "type": "wifiNetwork[]" }
+    ],
+    "systemTimeRequest": [
+      { "key": "utcSeconds", "type": "u32" }
     ]
   },
   "endpoints": [

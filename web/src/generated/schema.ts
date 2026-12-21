@@ -300,3 +300,7 @@ export interface WifiNetwork {
 export interface WifiScanResponse {
   networks: WifiNetwork[];
 }
+
+export interface SystemTimeRequest {
+  utcSeconds: number;
+}

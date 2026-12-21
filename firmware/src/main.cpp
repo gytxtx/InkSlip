@@ -405,6 +405,23 @@ void handleExitTransfer(void*) {
     gTransferStopPending = true;
 }
 
+bool syncUtcSeconds(void*, uint32_t utcSeconds) {
+    const telemetry::DateTime utc = telemetry::DateTime::fromSeconds(utcSeconds);
+    if (!utc.valid()) return false;
+    const bool rtcOk = gSensors.writeRtcUtc(utc);
+    gClock.sync(utc, rtcOk, platform::millisNow());
+    return true;
+}
+
+bool screenSnapshot(void*, const uint8_t*& data, size_t& bytes, uint16_t& width, uint16_t& height) {
+    gfx::Canvas canvas = gFb.makeCanvas();
+    data = canvas.data();
+    bytes = canvas.bufferBytes();
+    width = canvas.physWidth();
+    height = canvas.physHeight();
+    return true;
+}
+
 void handleSleep(void*, core::SleepReason reason) {
     // Hardware deep-sleep teardown sequence (ADR-0019):
     // 1. Re-lock SD read-only, stop network activity and settle any in-flight refresh before touching gFb
@@ -482,6 +499,8 @@ void setup() {
     hooks.onStorageClear = handleStorageClear;
     hooks.onEnterTransfer = handleEnterTransfer;
     hooks.onExitTransfer = handleExitTransfer;
+    hooks.onSyncUtcSeconds = syncUtcSeconds;
+    hooks.onScreenSnapshot = screenSnapshot;
     hooks.onReboot = handleReboot;
 
     gRuntime.init(&gVfs, board::kBoardCaps, hooks);

@@ -8,6 +8,17 @@
 
 namespace runtime {
 
+bool AppRuntime::syncUtcSeconds(uint32_t utcSeconds) {
+    if (!hooks_.onSyncUtcSeconds) return false;
+    return hooks_.onSyncUtcSeconds(hooks_.userData, utcSeconds);
+}
+
+bool AppRuntime::screenSnapshot(const uint8_t*& data, size_t& bytes, uint16_t& width,
+                                uint16_t& height) const {
+    if (!hooks_.onScreenSnapshot) return false;
+    return hooks_.onScreenSnapshot(hooks_.userData, data, bytes, width, height);
+}
+
 void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeHooks& hooks) {
     vfs_ = vfs;
     hooks_ = hooks;

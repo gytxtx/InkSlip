@@ -27,6 +27,9 @@ struct RuntimeHooks {
     void (*onExitTransfer)(void* userData) = nullptr;
     uint32_t (*microsNow)() = nullptr;
     void (*onReboot)(void* userData) = nullptr;
+    bool (*onSyncUtcSeconds)(void* userData, uint32_t utcSeconds) = nullptr;
+    bool (*onScreenSnapshot)(void* userData, const uint8_t*& data, size_t& bytes,
+                             uint16_t& width, uint16_t& height) = nullptr;
 };
 
 // Unified zero-heap ScreenStack + Event/Command runtime shared identically by embedded & native_sim (ADR-0004).
@@ -88,6 +91,8 @@ public:
         }
     }
     bool loadedConfig() const { return loadedConfig_; }
+    bool syncUtcSeconds(uint32_t utcSeconds);
+    bool screenSnapshot(const uint8_t*& data, size_t& bytes, uint16_t& width, uint16_t& height) const;
     bool sleepRequested() const { return sleepRequested_; }
     core::SleepReason requestedSleepReason() const { return sleepReason_; }
     void clearSleepRequest() { sleepRequested_ = false; }

@@ -85,6 +85,8 @@ public:
         server_.collectHeaders(keys, 2u);
         server_.on(api::kPathAuth, HTTP_POST, []() { self().handleAuth(); });
         server_.on(api::kPathSystemInfo, HTTP_GET, []() { self().handleSystemInfo(); });
+        server_.on(api::kPathSystemTime, HTTP_POST, []() { self().handleSystemTime(); });
+        server_.on(api::kPathSystemScreen, HTTP_GET, []() { self().handleSystemScreen(); });
         server_.on(api::kPathConfigGet, HTTP_GET, []() { self().handleConfigGet(); });
         server_.on(api::kPathConfigPatch, HTTP_PATCH, []() { self().handleConfigPatch(); });
         server_.on(api::kPathConfigReset, HTTP_POST, []() { self().handleConfigReset(); });
@@ -291,6 +293,62 @@ private:
                 sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
                 break;
         }
+    }
+
+    struct TimeRequest {
+        bool found = false;
+        uint32_t seconds = 0u;
+    };
+
+    static bool readTimeMember(void* ctx, const char* key, services::JsonKind kind, const char* value) {
+        auto& req = *static_cast<TimeRequest*>(ctx);
+        if (std::strcmp(key, "utcSeconds") != 0 || kind != services::JsonKind::kNumber) return true;
+        char* end = nullptr;
+        const unsigned long parsed = std::strtoul(value, &end, 10);
+        if (!end || *end != '\0' || parsed > UINT32_MAX) return false;
+        req.seconds = static_cast<uint32_t>(parsed);
+        req.found = true;
+        return true;
+    }
+
+    void handleSystemTime() {
+        if (!authorize(services::AuthLevel::kToken, true)) return;
+        String body = server_.arg(String(F("plain")));
+        TimeRequest request;
+        char value[24];
+        if (body.length() == 0u || body.length() > 64u ||
+            !services::jsonForEachMember(body.c_str(), value, sizeof(value), readTimeMember, &request) ||
+            !request.found || !rt_.syncUtcSeconds(request.seconds)) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        const uint32_t parsed = request.seconds;
+        rt_.mutableState().timeValid = true;
+        rt_.mutableState().utcSeconds = static_cast<uint32_t>(parsed);
+        sendOk();
+    }
+
+    void handleSystemScreen() {
+        if (!authorize(services::AuthLevel::kToken, false)) return;
+        const uint8_t* data = nullptr;
+        size_t bytes = 0u;
+        uint16_t width = 0u, height = 0u;
+        if (!rt_.screenSnapshot(data, bytes, width, height) || !data || bytes == 0u) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        char header[32];
+        const int headerLen = std::snprintf(header, sizeof(header), "P4\n%u %u\n",
+                                            static_cast<unsigned>(width), static_cast<unsigned>(height));
+        if (headerLen <= 0 || static_cast<size_t>(headerLen) >= sizeof(header)) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        server_.sendHeader(String(F("Cache-Control")), api::kHeaderCacheControl);
+        server_.setContentLength(static_cast<size_t>(headerLen) + bytes);
+        server_.send(200, String(F("image/x-portable-bitmap")), String());
+        server_.sendContent(header, static_cast<size_t>(headerLen));
+        server_.sendContent(reinterpret_cast<const char*>(data), bytes);
     }
 
     void handleConfigGet() {
