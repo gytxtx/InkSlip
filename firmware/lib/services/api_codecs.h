@@ -316,6 +316,48 @@ inline bool parseMemoSlipJson(const char* json, MemoSlip& out) {
     return cur.atEnd();
 }
 
+template <size_t N>
+inline bool writeWeatherJson(const WeatherSnapshot& snap, ChunkedJsonWriter<N>& w) {
+    w.objectStart();
+    json_detail::writeKeyPgm(w, api::kModelWeatherPayloadCity);
+    w.str(snap.city);
+    json_detail::writeKeyPgm(w, api::kModelWeatherPayloadCondition);
+    w.str(snap.condition);
+    json_detail::writeKeyPgm(w, api::kModelWeatherPayloadCondCode);
+    w.u32(snap.condCode);
+    json_detail::writeKeyPgm(w, api::kModelWeatherPayloadTempTenths);
+    w.i32(snap.tempTenths);
+    json_detail::writeKeyPgm(w, api::kModelWeatherPayloadMinTenths);
+    w.i32(snap.minTenths);
+    json_detail::writeKeyPgm(w, api::kModelWeatherPayloadMaxTenths);
+    w.i32(snap.maxTenths);
+    json_detail::writeKeyPgm(w, api::kModelWeatherPayloadHumidityPct);
+    w.u32(snap.humidityPct);
+    json_detail::writeKeyPgm(w, api::kModelWeatherPayloadUpdatedUtcSec);
+    w.u32(snap.updatedUtcSec);
+    json_detail::writeKeyPgm(w, api::kModelWeatherPayloadDays);
+    w.arrayStart();
+    for (uint8_t i = 0u; i < snap.forecastCount && i < 3u; ++i) {
+        w.objectStart();
+        json_detail::writeKeyPgm(w, api::kModelWeatherDayLabel);
+        w.str(snap.days[i].label);
+        json_detail::writeKeyPgm(w, api::kModelWeatherDayCond);
+        w.str(snap.days[i].cond);
+        json_detail::writeKeyPgm(w, api::kModelWeatherDayLowC);
+        w.i32(snap.days[i].lowC);
+        json_detail::writeKeyPgm(w, api::kModelWeatherDayHighC);
+        w.i32(snap.days[i].highC);
+        json_detail::writeKeyPgm(w, api::kModelWeatherDayCondCode);
+        w.u32(snap.dayCondCodes[i]);
+        json_detail::writeKeyPgm(w, api::kModelWeatherDayLabelSlot);
+        w.u32(snap.dayLabelSlots[i]);
+        w.objectEnd();
+    }
+    w.arrayEnd();
+    w.objectEnd();
+    return w.ok();
+}
+
 inline bool parseWeatherJson(const char* json, uint32_t fallbackUtcSec, WeatherSnapshot& out) {
     out = WeatherSnapshot::empty();
     out.humidityPct = 0xFFu;

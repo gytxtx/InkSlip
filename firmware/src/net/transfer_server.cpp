@@ -91,6 +91,9 @@ public:
         server_.on(api::kPathFsMkdir, HTTP_POST, []() { self().handleFsMkdir(); });
         server_.on(api::kPathFsMove, HTTP_POST, []() { self().handleFsMove(); });
         server_.on(api::kPathFsDelete, HTTP_DELETE, []() { self().handleFsDelete(); });
+        server_.on(api::kPathWeatherPut, HTTP_PUT, []() { self().handleWeatherPut(); });
+        server_.on(api::kPathMemoGet, HTTP_GET, []() { self().handleMemoGet(); });
+        server_.on(api::kPathMemoPut, HTTP_PUT, []() { self().handleMemoPut(); });
         server_.on("/", HTTP_GET, []() { self().handlePlaceholder(); });
         server_.onNotFound([]() { self().sendError(api::kErrNotFound, api::kErrNotFoundStatus); });
         server_.begin();
@@ -466,6 +469,75 @@ private:
         vfs::FileBrowser browser(*rt_.vfs());
         if (!browser.remove(path)) {
             sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        sendOk();
+    }
+
+    void handleWeatherPut() {
+        if (!authorize(services::AuthLevel::kToken, true)) return;
+        if (!rt_.vfs()) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        String body = server_.arg(String(F("plain")));
+        if (body.length() == 0u || body.length() > 900u) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        services::WeatherSnapshot snap;
+        if (!services::parseWeatherJson(body.c_str(), rt_.state().utcSeconds, snap)) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        vfs::VfsRecordStore store(*rt_.vfs(), vfs::kWeatherStatePath);
+        if (!services::WeatherStore::save(store, snap)) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        rt_.mutableState().weather = snap;
+        rt_.compositor().invalidate(rt_.compositor().contentRect());
+        sendOk();
+    }
+
+    void handleMemoGet() {
+        if (!authorize(services::AuthLevel::kToken, false)) return;
+        if (!rt_.vfs()) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        services::MemoSlip slip;
+        vfs::VfsRecordStore store(*rt_.vfs(), vfs::kMemoSlipStatePath);
+        if (!services::MemoSlipStore::load(store, slip)) {
+            sendError(api::kErrNotFound, api::kErrNotFoundStatus);
+            return;
+        }
+        beginJson(200);
+        JsonWriter w;
+        w.begin(sink, &server_);
+        if (services::writeMemoSlipJson(slip, w)) endJson(w);
+        else endJson(w);
+    }
+
+    void handleMemoPut() {
+        if (!authorize(services::AuthLevel::kToken, true)) return;
+        if (!rt_.vfs()) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        String body = server_.arg(String(F("plain")));
+        if (body.length() == 0u || body.length() > 420u) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        services::MemoSlip slip;
+        if (!services::parseMemoSlipJson(body.c_str(), slip)) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        vfs::VfsRecordStore store(*rt_.vfs(), vfs::kMemoSlipStatePath);
+        if (!services::MemoSlipStore::save(store, slip)) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
             return;
         }
         sendOk();
