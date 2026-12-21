@@ -66,6 +66,23 @@ private:
 
 class SettingsScreen final : public runtime::IScreen {
 public:
+    enum class SettingId : uint8_t {
+        kFontSize = 0,
+        kLayout,
+        kOrientation,
+        kSystemBar,
+        kAutoTurn,
+        kInvertDisplay,
+        kManualClean,
+        kStorageClear,
+        kStandbyMode,
+        kAutoSleep,
+        kLanguage,
+        kClearCache,
+        kDeviceInfo,
+        kResetDefaults,
+    };
+
     core::AppId appId() const override { return core::AppId::kSettings; }
     core::SleepPolicy sleepPolicy() const override { return core::SleepPolicy::kMenu; }
     const char* barTitle() const override;
@@ -77,7 +94,7 @@ public:
                 core::Rect viewport, core::Rect damage) override;
 
 private:
-    static constexpr uint16_t kItemCount = 12u;
+    static constexpr uint8_t kGroupCount = 4u;
     static constexpr uint16_t kDlgLanguage = 400u;
     static constexpr uint16_t kDlgFontSize = 401u;
     static constexpr uint16_t kDlgStandby = 402u;
@@ -87,10 +104,14 @@ private:
     static constexpr uint16_t kDlgAutoTurn = 406u;
     static constexpr uint16_t kDlgDeviceInfo = 407u;
 
+    uint16_t activeItemCount() const;
+    SettingId settingAt(uint16_t index) const;
     void syncList(core::Rect viewport);
 
     const services::Config* cfg_ = nullptr;
     const services::AutoTurnController* autoTurn_ = nullptr;
+    int8_t activeGroup_ = -1;       // -1 = category root, 0..kGroupCount-1 = inside group
+    uint16_t savedGroupFocus_ = 0u;
     uikit::ListView list_{};
     core::Rect lastViewport_{};
 };

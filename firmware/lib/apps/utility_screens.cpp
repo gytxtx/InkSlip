@@ -548,14 +548,87 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 }
 
 // --- SettingsScreen ---
+namespace {
+struct SettingsGroupDef {
+    services::i18n::StrId titleId;
+    const uint8_t* icon16;
+    const SettingsScreen::SettingId* items;
+    uint8_t count;
+};
+
+constexpr SettingsScreen::SettingId kGrpReadingItems[] = {
+    SettingsScreen::SettingId::kFontSize,
+    SettingsScreen::SettingId::kLayout,
+    SettingsScreen::SettingId::kOrientation,
+    SettingsScreen::SettingId::kSystemBar,
+    SettingsScreen::SettingId::kAutoTurn,
+};
+constexpr SettingsScreen::SettingId kGrpDisplayItems[] = {
+    SettingsScreen::SettingId::kInvertDisplay,
+    SettingsScreen::SettingId::kManualClean,
+    SettingsScreen::SettingId::kStorageClear,
+};
+constexpr SettingsScreen::SettingId kGrpPowerItems[] = {
+    SettingsScreen::SettingId::kStandbyMode,
+    SettingsScreen::SettingId::kAutoSleep,
+};
+constexpr SettingsScreen::SettingId kGrpSystemItems[] = {
+    SettingsScreen::SettingId::kLanguage,
+    SettingsScreen::SettingId::kClearCache,
+    SettingsScreen::SettingId::kDeviceInfo,
+    SettingsScreen::SettingId::kResetDefaults,
+};
+
+constexpr SettingsGroupDef kSettingsGroups[4] = {
+    {services::i18n::StrId::kSettingsGrpReading, gfx::icons::kType16, kGrpReadingItems, 5u},
+    {services::i18n::StrId::kSettingsGrpDisplay, gfx::icons::kMoon16, kGrpDisplayItems, 3u},
+    {services::i18n::StrId::kSettingsGrpPower, gfx::icons::kPower16, kGrpPowerItems, 2u},
+    {services::i18n::StrId::kSettingsGrpSystem, gfx::icons::kInfo16, kGrpSystemItems, 4u},
+};
+
+const char* settingsLayoutLabel(uint8_t layoutVal, services::i18n::Lang lang) {
+    using services::i18n::StrId;
+    using services::i18n::tr;
+    switch (static_cast<services::LayoutPreset>(layoutVal)) {
+        case services::LayoutPreset::kCompact: return tr(lang, StrId::kSettingsLayoutCmp);
+        case services::LayoutPreset::kComfort: return tr(lang, StrId::kSettingsLayoutCmf);
+        case services::LayoutPreset::kLarge: return tr(lang, StrId::kSettingsLayoutLrg);
+        case services::LayoutPreset::kStandard:
+        default: return tr(lang, StrId::kSettingsLayoutStd);
+    }
+}
+}  // namespace
+
 const char* SettingsScreen::barTitle() const {
-    return services::i18n::tr(activeLang(cfg_), services::i18n::StrId::kSettingsTitle);
+    const auto lang = activeLang(cfg_);
+    if (activeGroup_ >= 0 && activeGroup_ < static_cast<int8_t>(kGroupCount)) {
+        return services::i18n::tr(lang, kSettingsGroups[activeGroup_].titleId);
+    }
+    return services::i18n::tr(lang, services::i18n::StrId::kSettingsTitle);
+}
+
+uint16_t SettingsScreen::activeItemCount() const {
+    if (activeGroup_ >= 0 && activeGroup_ < static_cast<int8_t>(kGroupCount)) {
+        return kSettingsGroups[activeGroup_].count;
+    }
+    return kGroupCount;
+}
+
+SettingsScreen::SettingId SettingsScreen::settingAt(uint16_t index) const {
+    if (activeGroup_ < 0 || activeGroup_ >= static_cast<int8_t>(kGroupCount)) {
+        return SettingId::kLanguage;
+    }
+    const auto& grp = kSettingsGroups[activeGroup_];
+    return grp.items[index < grp.count ? index : 0u];
 }
 
 void SettingsScreen::onEnter(runtime::ScreenContext& ctx) {
     cfg_ = &ctx.config;
     autoTurn_ = &ctx.autoTurn;
+    activeGroup_ = -1;
+    savedGroupFocus_ = 0u;
     syncList(ctx.compositor.viewport());
+    list_.setSelected(0u);
 }
 
 void SettingsScreen::onResume(runtime::ScreenContext& ctx) {
@@ -568,7 +641,8 @@ void SettingsScreen::syncList(core::Rect viewport) {
     lastViewport_ = viewport;
     const int16_t top = compositor::SystemBar::heightFor(viewport);
     const int16_t rowH = viewport.h >= 200 ? 24 : 21;
-    list_.configure({0, top, viewport.w, static_cast<int16_t>(viewport.h - top)}, kItemCount, rowH);
+    list_.configure({0, top, viewport.w, static_cast<int16_t>(viewport.h - top)},
+                    activeItemCount(), rowH);
 }
 
 void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
@@ -637,8 +711,16 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
             break;
         }
         case core::Action::kConfirm:
-            switch (list_.selected()) {
-                case 0: {  // Language
+            if (activeGroup_ < 0) {
+                savedGroupFocus_ = list_.selected();
+                activeGroup_ = static_cast<int8_t>(savedGroupFocus_ < kGroupCount ? savedGroupFocus_ : 0u);
+                syncList(ctx.compositor.viewport());
+                list_.setSelected(0u);
+                ctx.compositor.invalidateFull(false);
+                break;
+            }
+            switch (settingAt(list_.selected())) {
+                case SettingId::kLanguage: {
                     const uint8_t count = static_cast<uint8_t>(services::i18n::Lang::kCount);
                     const char* langs[4]{};
                     for (uint8_t i = 0; i < count && i < 4u; ++i) {
@@ -649,7 +731,7 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                         ctx.config.locale < count ? ctx.config.locale : 0u));
                     break;
                 }
-                case 1: {  // Font Size
+                case SettingId::kFontSize: {
                     const char* sizes[] = {"12px", "14px", "16px", "18px", "20px", "24px"};
                     uint8_t cur = 0;
                     for (uint8_t i = 0; i < services::kReaderFontSizeCount; ++i) {
@@ -659,19 +741,30 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                         kDlgFontSize, tr(lang, StrId::kSettingsFontSize), sizes, 6u, cur));
                     break;
                 }
-                case 2:  // Orientation
+                case SettingId::kLayout:
+                    ctx.config.layout = static_cast<uint8_t>((ctx.config.layout + 1u) % 4u);
+                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
+                    break;
+                case SettingId::kOrientation:
                     ctx.config.orientation = ctx.config.orientation == 0u ? 1u : 0u;
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
                     break;
-                case 3:  // Reader Status Bar
+                case SettingId::kSystemBar:
                     ctx.config.showSystemBar = !ctx.config.showSystemBar;
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
                     break;
-                case 4:  // Invert Display
+                case SettingId::kInvertDisplay:
                     ctx.config.invertDisplay = !ctx.config.invertDisplay;
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
                     break;
-                case 5: {  // Standby Mode
+                case SettingId::kManualClean:
+                    ctx.commands.push(core::Command::simple(core::CommandType::kFullRefresh));
+                    break;
+                case SettingId::kStandbyMode: {
                     const char* modes[] = {
                         tr(lang, StrId::kSettingsStandbyCard),
                         tr(lang, StrId::kSettingsStandbyFreeze),
@@ -682,12 +775,12 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                         kDlgStandby, tr(lang, StrId::kSettingsStandbyMode), modes, 4u, ctx.config.standbyMode));
                     break;
                 }
-                case 6:  // Auto Sleep
+                case SettingId::kAutoSleep:
                     ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::StepperDialog>(
                         kDlgAutoSleep, tr(lang, StrId::kSettingsAutoSleep),
                         static_cast<int16_t>(ctx.config.autoSleepMinutes), 0, 120, 5, "min"));
                     break;
-                case 7: {  // Auto Turn
+                case SettingId::kAutoTurn: {
                     char optBuf[services::AutoTurnController::kPresetCount][16]{};
                     const char* opts[services::AutoTurnController::kPresetCount]{};
                     uint8_t cur = 0u;
@@ -708,23 +801,23 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                         static_cast<uint8_t>(services::AutoTurnController::kPresetCount), cur));
                     break;
                 }
-                case 8:  // Clear Cache
+                case SettingId::kClearCache:
                     ctx.commands.push(core::Command::simple(core::CommandType::kClearCache));
                     break;
-                case 9:  // Storage Clear
+                case SettingId::kStorageClear:
                     ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::ConfirmDialog>(
                         kDlgStorageClear, tr(lang, StrId::kSettingsStorageClearTitle),
                         tr(lang, StrId::kSettingsStorageClearMsg),
                         tr(lang, StrId::kCommonCancel), tr(lang, StrId::kSettingsStorageClearOk), false,
                         gfx::icons::kInfo16));
                     break;
-                case 10:  // Reset Defaults
+                case SettingId::kResetDefaults:
                     ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::ConfirmDialog>(
                         kDlgReset, tr(lang, StrId::kSettingsResetTitle), tr(lang, StrId::kSettingsResetMsg),
                         tr(lang, StrId::kCommonCancel), tr(lang, StrId::kSettingsResetOk), false,
                         gfx::icons::kRotateCcw16));
                     break;
-                case 11: {  // Device Info
+                case SettingId::kDeviceInfo: {
                     const char* fontName = ctx.config.activeFontPath[0]
                                                ? vfs::baseName(ctx.config.activeFontPath)
                                                : (ctx.vfs.stat(vfs::kSystemDefaultFont).exists
@@ -753,7 +846,14 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
             }
             break;
         case core::Action::kBack:
-            ctx.commands.push(core::Command::simple(core::CommandType::kPopScreen));
+            if (activeGroup_ >= 0) {
+                activeGroup_ = -1;
+                syncList(ctx.compositor.viewport());
+                list_.setSelected(savedGroupFocus_);
+                ctx.compositor.invalidateFull(false);
+            } else {
+                ctx.commands.push(core::Command::simple(core::CommandType::kPopScreen));
+            }
             break;
         default:
             break;
@@ -767,34 +867,51 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     using services::i18n::StrId;
     using services::i18n::tr;
     char valBuf[24] = {};
+
+    if (activeGroup_ < 0) {
+        list_.render(canvas, font, damage, [&](uint16_t idx) -> uikit::ListItemView {
+            const auto& grp = kSettingsGroups[idx < kGroupCount ? idx : 0u];
+            std::snprintf(valBuf, sizeof(valBuf), "%u", static_cast<unsigned>(grp.count));
+            return {tr(lang, grp.titleId), valBuf, grp.icon16, false, true};
+        });
+        return;
+    }
+
     list_.render(canvas, font, damage, [&](uint16_t idx) -> uikit::ListItemView {
         valBuf[0] = '\0';
-        switch (idx) {
-            case 0:
+        switch (settingAt(idx)) {
+            case SettingId::kLanguage:
                 return {tr(lang, StrId::kSettingsLanguage), services::i18n::localeNativeName(lang),
                         gfx::icons::kInfo16, false, true};
-            case 1:
+            case SettingId::kFontSize:
                 std::snprintf(valBuf, sizeof(valBuf), tr(lang, StrId::kCommonFontSizeFmt),
                               static_cast<unsigned>(cfg_ ? cfg_->fontPixelSize : 12u));
                 return {tr(lang, StrId::kSettingsFontSize), valBuf, gfx::icons::kType16, false, true};
-            case 2:
+            case SettingId::kLayout:
+                return {tr(lang, StrId::kSettingsLayout),
+                        settingsLayoutLabel(cfg_ ? cfg_->layout : 0u, lang),
+                        gfx::icons::kList16, false, false};
+            case SettingId::kOrientation:
                 return {tr(lang, StrId::kSettingsOrientation),
                         (cfg_ && cfg_->orientation == 1u) ? tr(lang, StrId::kSettingsOrientPort)
                                                           : tr(lang, StrId::kSettingsOrientLand),
                         gfx::icons::kRotateCcw16, false, false};
-            case 3: {
+            case SettingId::kSystemBar: {
                 const bool on = cfg_ && cfg_->showSystemBar;
                 return {tr(lang, StrId::kSettingsSystemBar),
                         on ? tr(lang, StrId::kCommonOn) : tr(lang, StrId::kCommonOff),
                         gfx::icons::kList16, on, false};
             }
-            case 4: {
+            case SettingId::kInvertDisplay: {
                 const bool on = cfg_ && cfg_->invertDisplay;
                 return {tr(lang, StrId::kSettingsInvertDisplay),
                         on ? tr(lang, StrId::kCommonOn) : tr(lang, StrId::kCommonOff),
                         gfx::icons::kMoon16, on, false};
             }
-            case 5: {
+            case SettingId::kManualClean:
+                return {tr(lang, StrId::kSettingsManualClean), tr(lang, StrId::kCommonRun),
+                        gfx::icons::kRotateCcw16, false, false};
+            case SettingId::kStandbyMode: {
                 const StrId modeIds[4] = {
                     StrId::kSettingsStandbyCard, StrId::kSettingsStandbyFreeze,
                     StrId::kSettingsStandbyMemo, StrId::kSettingsStandbyWallpaper,
@@ -803,7 +920,7 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                 return {tr(lang, StrId::kSettingsStandbyMode), tr(lang, modeIds[m]),
                         gfx::icons::kPower16, false, true};
             }
-            case 6: {
+            case SettingId::kAutoSleep: {
                 const uint16_t mins = cfg_ ? cfg_->autoSleepMinutes : 10u;
                 if (mins == 0u) {
                     return {tr(lang, StrId::kSettingsAutoSleep), tr(lang, StrId::kCommonOff),
@@ -813,7 +930,7 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                               static_cast<unsigned>(mins));
                 return {tr(lang, StrId::kSettingsAutoSleep), valBuf, gfx::icons::kClock16, false, true};
             }
-            case 7: {
+            case SettingId::kAutoTurn: {
                 const uint16_t sec = autoTurn_ ? autoTurn_->intervalSeconds() : 0u;
                 if (sec == 0u) {
                     return {tr(lang, StrId::kSettingsAutoTurn), tr(lang, StrId::kCommonOff),
@@ -823,15 +940,16 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                               static_cast<unsigned>(sec));
                 return {tr(lang, StrId::kSettingsAutoTurn), valBuf, gfx::icons::kClock16, true, true};
             }
-            case 8:
+            case SettingId::kClearCache:
                 return {tr(lang, StrId::kSettingsClearCache), "/var/cache",
                         gfx::icons::kTrash16, false, false};
-            case 9:
+            case SettingId::kStorageClear:
                 return {tr(lang, StrId::kSettingsStorageClear), tr(lang, StrId::kCommonRun),
                         gfx::icons::kInfo16, false, false};
-            case 10:
+            case SettingId::kResetDefaults:
                 return {tr(lang, StrId::kSettingsResetConfig), nullptr,
                         gfx::icons::kRotateCcw16, false, false};
+            case SettingId::kDeviceInfo:
             default:
                 return {tr(lang, StrId::kSettingsDeviceInfo), nullptr,
                         gfx::icons::kInfo16, false, true};

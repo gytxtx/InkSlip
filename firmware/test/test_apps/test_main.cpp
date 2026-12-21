@@ -279,15 +279,20 @@ void test_i18n_ui_switching_and_reader_experience_features() {
 
     rt.start(canvas.bounds(), 1000u);
 
-    // 1. Switch locale in SettingsScreen (default zh-CN -> en)
+    // 1. Switch locale in SettingsScreen (default zh-CN -> en) via System group (group 3, item 0 = Language)
     rt.commands().push(core::Command::pushApp(core::AppId::kSettings));
     rt.processCommands();
     TEST_ASSERT_EQUAL_STRING("设置", rt.topScreen()->barTitle());
-    // Item 0 is Language -> Confirm opens OptionPicker -> Next selects English -> Confirm saves
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kPrev, 1050u));     // wrap 0 -> 3 (System)
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1080u));  // enter System group
+    TEST_ASSERT_EQUAL_STRING("系统", rt.topScreen()->barTitle());
+    // Item 0 in System group is Language -> Confirm opens OptionPicker -> Next selects English -> Confirm saves
     rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1100u));
     rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 1200u));
     rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1300u));
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LocaleId::kEn), rt.config().locale);
+    TEST_ASSERT_EQUAL_STRING("System", rt.topScreen()->barTitle());
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kBack, 1350u));     // back to Settings root
     TEST_ASSERT_EQUAL_STRING("Settings", rt.topScreen()->barTitle());
 
     // 2. Open long.txt in ReaderScreen
