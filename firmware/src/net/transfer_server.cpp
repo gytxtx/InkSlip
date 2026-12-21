@@ -100,6 +100,9 @@ public:
         server_.on(api::kPathFontsList, HTTP_GET, []() { self().handleFontsList(); });
         server_.on(api::kPathFontsSetActive, HTTP_PUT, []() { self().handleFontsSetActive(); });
         server_.on(api::kPathFontsInstallSystem, HTTP_POST, []() { self().handleFontsInstallSystem(); });
+        server_.on(api::kPathWallpaperPut, HTTP_PUT, []() { self().handleWallpaperRequest(); },
+                   []() { self().handleWallpaperChunk(); });
+        server_.on(api::kPathWallpaperDelete, HTTP_DELETE, []() { self().handleWallpaperDelete(); });
         server_.on(api::kPathWeatherPut, HTTP_PUT, []() { self().handleWeatherPut(); });
         server_.on(api::kPathMemoGet, HTTP_GET, []() { self().handleMemoGet(); });
         server_.on(api::kPathMemoPut, HTTP_PUT, []() { self().handleMemoPut(); });
@@ -138,6 +141,9 @@ public:
         uploadAuthorized_ = false;
         uploadFailed_ = false;
         uploadPath_[0] = '\0';
+        wallpaperWriter_ = nullptr;
+        wallpaperBytes_ = 0u;
+        wallpaperFailed_ = false;
         if (runtime::TransferWorkspace* ws = rt_.arena().transfer()) {
             ws->active = false;
             std::memset(ws->pairingPin, 0, sizeof(ws->pairingPin));
@@ -710,6 +716,62 @@ private:
         sendOk();
     }
 
+    static constexpr uint32_t kMaxWallpaperBytes = 32768u;
+
+    void handleWallpaperChunk() {
+        HTTPUpload& upload = server_.upload();
+        if (upload.status == UPLOAD_FILE_START) {
+            wallpaperFailed_ = !authorize(services::AuthLevel::kToken, true);
+            wallpaperBytes_ = 0u;
+            wallpaperWriter_ = nullptr;
+            if (!wallpaperFailed_ && rt_.vfs()) {
+                wallpaperWriter_ = rt_.vfs()->openWriteStream(vfs::kWallpaperStatePath);
+                if (!wallpaperWriter_) wallpaperFailed_ = true;
+            } else {
+                wallpaperFailed_ = true;
+            }
+            return;
+        }
+        if (wallpaperFailed_ || !wallpaperWriter_) return;
+        if (upload.status == UPLOAD_FILE_WRITE) {
+            if (upload.currentSize > kMaxWallpaperBytes - wallpaperBytes_ ||
+                !wallpaperWriter_->write(upload.buf, upload.currentSize)) {
+                wallpaperFailed_ = true;
+            } else {
+                wallpaperBytes_ += static_cast<uint32_t>(upload.currentSize);
+            }
+        } else if (upload.status == UPLOAD_FILE_END) {
+            if (wallpaperBytes_ == 0u || !wallpaperWriter_->commit()) wallpaperFailed_ = true;
+            wallpaperWriter_ = nullptr;
+        } else if (upload.status == UPLOAD_FILE_ABORTED) {
+            wallpaperWriter_->abort();
+            wallpaperWriter_ = nullptr;
+            wallpaperFailed_ = true;
+        }
+    }
+
+    void handleWallpaperRequest() {
+        if (wallpaperWriter_) {
+            wallpaperWriter_->abort();
+            wallpaperWriter_ = nullptr;
+            wallpaperFailed_ = true;
+        }
+        if (wallpaperFailed_) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        sendOk();
+    }
+
+    void handleWallpaperDelete() {
+        if (!authorize(services::AuthLevel::kToken, true)) return;
+        if (!rt_.vfs() || !rt_.vfs()->remove(vfs::kWallpaperStatePath)) {
+            sendError(api::kErrNotFound, api::kErrNotFoundStatus);
+            return;
+        }
+        sendOk();
+    }
+
     void handleWeatherPut() {
         if (!authorize(services::AuthLevel::kToken, true)) return;
         if (!rt_.vfs()) {
@@ -862,6 +924,9 @@ private:
     char uploadPath_[vfs::MountTable::kMaxPathLen]{};
     bool uploadAuthorized_ = false;
     bool uploadFailed_ = false;
+    core::IStreamWriter* wallpaperWriter_ = nullptr;
+    uint32_t wallpaperBytes_ = 0u;
+    bool wallpaperFailed_ = false;
     bool publishPending_ = false;
     bool failureReported_ = false;
 };
