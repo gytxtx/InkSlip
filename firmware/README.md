@@ -11,12 +11,12 @@ cd firmware
 
 pio run -e esp8266                       # 主平台（自动识别 GPIO3 / GPIO5 右键）
 pio run -e esp32 -e esp32c3 -e esp32s3   # 移植基线，引脚未分配
-pio test -e native_test                  # 69 项 PC 单元测试，需要本地 g++
+pio test -e native_test                  # 73 项 PC 单元测试，需要本地 g++
 pio run -e native_sim
 python ../tools/check_sim.py .pio/build/native_sim/program   # Windows 为 program.exe
 ```
 
-单元测试分布：`test_core` 30、`test_encoding` 8、`test_hal` 4、`test_reader` 17、`test_telemetry` 10。
+单元测试分布：`test_core` 30、`test_encoding` 12、`test_hal` 4、`test_reader` 17、`test_telemetry` 10。
 
 下表保留 `v0.1.0-alpha.1` 开发期间的历史测量（含内嵌 Fusion Pixel 12 px 字库）。归档提交的实测值见 [CHANGELOG](../CHANGELOG.md)。
 
@@ -85,8 +85,8 @@ python ../tools/check_sim.py .pio/build/native_sim/program   # Windows 为 progr
 
 ### 阅读与持久化
 
-- 正文按 UTF-8 解码，仅跳过文件开头的 UTF-8 BOM。每个无法解码的字节用 `U+FFFD` 替代，分页和章节位置仍按原文件字节计算。
-- `ReaderEngine::encodingDetection()` 返回文件开头 256 B 的检测结果，跨界字符最多多读 3 B。结果区分 BOM、纯 ASCII、可能的 UTF-8 和未知编码。UTF-16 / UTF-32 只识别 BOM。检测到 NUL 或非文本控制字节超过 10% 时标记疑似二进制。检测结果仅供诊断，不阻止打开文件，也不代表全文已校验。
+- 正文支持 UTF-8 和带 BOM 的 UTF-16 LE / BE。`TextDecoder` 处理代理对，将 CRLF、CR 和 LF 统一为换行，分页位置始终按原文件字节计算。非法 UTF-8 字节、孤立代理项和不完整的末尾单元用 `U+FFFD` 替代。
+- `ReaderEngine::encodingDetection()` 返回文件开头 256 B 的检测结果，跨界字符最多多读 3 B。结果区分 BOM、纯 ASCII、可能的 UTF-8 和未知编码。UTF-32 只识别 BOM。检测到 NUL 或非文本控制字节超过 10% 时标记疑似二进制。检测结果不代表全文已校验。
 - 每本书按（介质 + 路径）的 FNV-1a 哈希映射到 LittleFS 的 `/idx/<hash>.ridx` 与 `/idx/<hash>.rbmk`。
   - `.ridx` 是二进制页索引，含字体身份哈希；写入失败安全回滚，闪存写满时退回受限内存滑窗。
   - `.rbmk` v2 是双副本校验记录，保存进度和最多 16 个书签，兼容读取 v1。

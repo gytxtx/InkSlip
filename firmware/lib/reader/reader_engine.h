@@ -27,6 +27,7 @@ public:
         encoding_ = {};
     }
     bool isOpen() const { return stream_ != nullptr; }
+    TextEncoding textEncoding() const { return paginator_.encoding(); }
     const EncodingDetection& encodingDetection() const { return encoding_; }
 
     // Apply page delta (supports coalesced multi-page jumps like +3 or -2).

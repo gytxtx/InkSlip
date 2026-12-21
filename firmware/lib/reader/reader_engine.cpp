@@ -16,10 +16,15 @@ bool ReaderEngine::open(const hal::IReadStream* stream, hal::IIndexStore* indexS
     encoding_ = stream ? detectTextEncoding(*stream) : EncodingDetection{};
     if (!stream_) return false;
 
-    // A UTF-8 signature alone is an empty book. There is no page offset
+    if (encoding_.readError) {
+        close();
+        return false;
+    }
+    paginator_.setEncoding(isUtf16(encoding_.encoding) ? encoding_.encoding : TextEncoding::kUtf8);
+    // A signature alone is an empty book. There is no page offset
     // before EOF to persist in the index.
-    const bool bomOnly = encoding_.encoding == TextEncoding::kUtf8 && encoding_.bomBytes == stream_->size();
-    index_.open(bomOnly ? 0 : stream_->size(), paginator_.config().hash(), bomOnly ? nullptr : indexStore);
+    const bool bomOnly = encoding_.encoding == textEncoding() && encoding_.bomBytes == stream_->size();
+    index_.open(bomOnly ? 0 : stream_->size(), paginator_.indexHash(), bomOnly ? nullptr : indexStore);
     if (!index_.fileSize()) {
         currentPage_.startOffset = currentPage_.nextOffset = stream_->size();
         currentPage_.reachedEof = true;
@@ -36,7 +41,7 @@ bool ReaderEngine::loadPageAtIndex(uint32_t pageIdx) {
     bool ready = index_.ensureIndexedThrough(*stream_, paginator_, pageIdx);
     if (!ready && !index_.isComplete() && index_.persistent()) {
         // Flash may have filled since boot. Reconstruct from the source in bounded RAM.
-        index_.open(stream_->size(), paginator_.config().hash(), nullptr);
+        index_.open(stream_->size(), paginator_.indexHash(), nullptr);
         ready = index_.ensureIndexedThrough(*stream_, paginator_, pageIdx);
     }
     if (!ready) {
@@ -78,7 +83,7 @@ bool ReaderEngine::jumpToByteOffset(uint32_t byteOffset) {
     };
     if (locate()) return true;
     if (!index_.persistent()) return false;
-    index_.open(stream_->size(), paginator_.config().hash(), nullptr);
+    index_.open(stream_->size(), paginator_.indexHash(), nullptr);
     return locate();
 }
 
@@ -94,14 +99,14 @@ void ReaderEngine::updateLayout(LayoutConfig cfg, hal::IIndexStore* indexStore) 
 
     // Relocate in place. Only loadPageAtIndex commits a successfully read page.
     auto* nextStore = indexStore ? indexStore : indexStore_;
-    index_.open(stream_->size(), cfg.hash(), nextStore);
+    index_.open(stream_->size(), paginator_.indexHash(), nextStore);
     if (jumpToByteOffset(currentPage_.startOffset)) {
         indexStore_ = nextStore;
         return;
     }
     // Keep the last readable page and rebuild its offsets lazily after an I/O error.
     paginator_.setConfig(previous);
-    index_.open(stream_->size(), previous.hash(), nullptr);
+    index_.open(stream_->size(), paginator_.indexHash(), nullptr);
 }
 
 uint8_t ReaderEngine::progressPercent() const {
@@ -118,21 +123,27 @@ uint8_t ReaderEngine::progressPercent() const {
 void ReaderEngine::renderBody(gfx::Canvas& canvas, int16_t marginX, int16_t topY) const {
     if (!stream_) return;
     StreamWindow win(*stream_);
-    uint8_t lineBuf[TextPaginator::kMaxLineBytes];
+    char lineBuf[TextPaginator::kMaxLineBytes];
     const uint8_t step = paginator_.config().lineStepPx;
     const uint16_t maxW = paginator_.config().maxWidthPx;
 
     for (uint8_t i = 0; i < currentPage_.lineCount; ++i) {
         const LineSpan& span = currentPage_.lines[i];
         if (span.byteLen == 0) continue;
-        const size_t toRead = std::min<size_t>(span.byteLen, sizeof(lineBuf));
-        const size_t n = win.copyBytes(span.startOffset, lineBuf, toRead);
+        TextDecoder decoder(win, textEncoding(), span.startOffset);
+        const uint32_t end = span.startOffset + span.byteLen;
+        size_t n = 0;
+        while (decoder.offset() < end) {
+            DecodedChar ch;
+            if (!decoder.next(ch) || ch.end > end || n + 4 > sizeof(lineBuf)) return;
+            n += encodeUtf8(ch.codepoint, lineBuf + n);
+        }
         const int16_t y = static_cast<int16_t>(topY + i * step);
-        if (!span.hardBreak && n == span.byteLen && maxW > 0u) {
+        if (!span.hardBreak && maxW > 0u) {
             font_.drawTextJustified(canvas, marginX, y, maxW,
-                                    reinterpret_cast<const char*>(lineBuf), n, true);
+                                    lineBuf, n, true);
         } else {
-            font_.drawText(canvas, marginX, y, reinterpret_cast<const char*>(lineBuf), n, true);
+            font_.drawText(canvas, marginX, y, lineBuf, n, true);
         }
     }
 }

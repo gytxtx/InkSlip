@@ -233,6 +233,119 @@ void test_empty_bom_only_and_stalled_reads() {
     TEST_ASSERT_EQUAL_UINT16(1, chapters.count());
 }
 
+std::string utf16Bytes(const std::u16string& text, TextEncoding enc) {
+    std::string out;
+    for (uint16_t unit : text) {
+        out.push_back(static_cast<char>(enc == TextEncoding::kUtf16LE ? unit : unit >> 8));
+        out.push_back(static_cast<char>(enc == TextEncoding::kUtf16LE ? unit >> 8 : unit));
+    }
+    return out;
+}
+
+void test_utf16_surrogates_crlf_offsets_and_eof() {
+    for (auto enc : {TextEncoding::kUtf16LE, TextEncoding::kUtf16BE}) {
+        const std::string data = utf16Bytes(u"\uFEFFA\U0001F600\r\nB\rC\n\uFEFF", enc);
+        ShortReadStream input(data);
+        reader::StreamWindow window(input);
+        reader::TextDecoder decoder(window, enc, 0);
+        TEST_ASSERT_EQUAL_UINT32(2, decoder.offset());
+        reader::DecodedChar ch;
+        const uint32_t expected[] = {'A', 0x1F600, '\n', 'B', '\n', 'C', '\n', 0xFEFF};
+        uint32_t pos = 2;
+        for (size_t i = 0; i < 8; ++i) {
+            TEST_ASSERT_TRUE(decoder.next(ch));
+            TEST_ASSERT_TRUE(ch.valid);
+            TEST_ASSERT_EQUAL_UINT32(expected[i], ch.codepoint);
+            TEST_ASSERT_EQUAL_UINT32(pos, ch.start);
+            pos += i == 1 || i == 2 ? 4 : 2;
+            TEST_ASSERT_EQUAL_UINT32(pos, ch.end);
+        }
+        TEST_ASSERT_FALSE(decoder.next(ch));
+        TEST_ASSERT_FALSE(decoder.next(ch));
+        TEST_ASSERT_FALSE(decoder.readError());
+        TEST_ASSERT_EQUAL_UINT32(data.size(), decoder.offset());
+    }
+}
+
+void test_invalid_utf16_keeps_following_unit_and_odd_tail() {
+    for (auto enc : {TextEncoding::kUtf16LE, TextEncoding::kUtf16BE}) {
+        const std::string data = utf16Bytes({0xDC00, 0xD800, 'A', 0xDBFF, 0xDFFF, 0xD800}, enc) + "x";
+        ShortReadStream input(data);
+        reader::StreamWindow window(input);
+        reader::TextDecoder decoder(window, enc, 0);
+        reader::DecodedChar ch;
+        const uint32_t expected[] = {0xFFFD, 0xFFFD, 'A', 0x10FFFF, 0xFFFD, 0xFFFD};
+        for (auto cp : expected) {
+            TEST_ASSERT_TRUE(decoder.next(ch));
+            TEST_ASSERT_EQUAL_UINT32(cp, ch.codepoint);
+            TEST_ASSERT_EQUAL(cp != 0xFFFD, ch.valid);
+            TEST_ASSERT_GREATER_THAN_UINT32(ch.start, ch.end);
+        }
+        TEST_ASSERT_EQUAL_UINT32(data.size(), decoder.offset());
+        TEST_ASSERT_FALSE(decoder.next(ch));
+    }
+}
+
+void test_decoder_cross_window_and_short_read_failure() {
+    for (auto enc : {TextEncoding::kUtf16LE, TextEncoding::kUtf16BE}) {
+        for (const auto* tail : {u"\U00010000", u"\r\n"}) {
+            const std::string data = utf16Bytes(std::u16string(127, 'x') + tail, enc);
+            ShortReadStream input(data);
+            reader::StreamWindow window(input);
+            reader::TextDecoder decoder(window, enc, 0);
+            reader::DecodedChar ch;
+            for (int i = 0; i < 128; ++i) TEST_ASSERT_TRUE(decoder.next(ch));
+            TEST_ASSERT_EQUAL_UINT32(254, ch.start);
+            TEST_ASSERT_EQUAL_UINT32(258, ch.end);
+            TEST_ASSERT_EQUAL_UINT32(*tail == '\r' ? '\n' : 0x10000, ch.codepoint);
+            input.stopAt = 256;
+            reader::StreamWindow blocked(input);
+            reader::TextDecoder retry(blocked, enc, 254);
+            TEST_ASSERT_FALSE(retry.next(ch));
+            TEST_ASSERT_TRUE(retry.readError());
+            TEST_ASSERT_EQUAL_UINT32(254, retry.offset());
+        }
+    }
+}
+
+void test_unicode_pagination_and_render_match_utf8() {
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
+    reader::LayoutConfig cfg;
+    cfg.maxLines = 2;
+    cfg.maxWidthPx = 78;
+    hal::MemoryReadStream text(u8"Hello世界。\U0001F600\nTwo\n\nEnd");
+    for (auto enc : {TextEncoding::kUtf16LE, TextEncoding::kUtf16BE}) {
+        const std::string data = utf16Bytes(u"\uFEFFHello世界。\U0001F600\r\nTwo\r\rEnd", enc);
+        ShortReadStream input(data);
+        reader::ReaderEngine a(font, cfg), b(font, cfg);
+        TEST_ASSERT_TRUE(a.open(&text));
+        TEST_ASSERT_TRUE(b.open(&input));
+        TEST_ASSERT_TRUE(b.textEncoding() == enc);
+        TEST_ASSERT_EQUAL_UINT32(2, b.currentByteOffset());
+        gfx::Canvas left, right;
+        for (;;) {
+            left.clear();
+            right.clear();
+            a.renderBody(left);
+            b.renderBody(right);
+            TEST_ASSERT_EQUAL_MEMORY(left.data(), right.data(), left.size());
+            TEST_ASSERT_EQUAL(a.currentLayout().reachedEof, b.currentLayout().reachedEof);
+            if (a.currentLayout().reachedEof) break;
+            const uint32_t next = b.currentLayout().nextOffset;
+            TEST_ASSERT_TRUE(a.turnPages(1));
+            TEST_ASSERT_TRUE(b.turnPages(1));
+            TEST_ASSERT_EQUAL_UINT32(next, b.currentByteOffset());
+        }
+        TEST_ASSERT_EQUAL_UINT32(data.size(), b.currentLayout().nextOffset);
+        const std::string bom = data.substr(0, 2);
+        ShortReadStream empty(bom);
+        TEST_ASSERT_TRUE(b.open(&empty));
+        TEST_ASSERT_TRUE(b.currentLayout().reachedEof);
+        TEST_ASSERT_EQUAL_UINT32(2, b.currentLayout().nextOffset);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -245,5 +358,9 @@ int main() {
     RUN_TEST(test_one_byte_reads_preserve_layout_chapters_and_rendering);
     RUN_TEST(test_render_keeps_multibyte_line_beyond_window_and_replaces_bad_tail);
     RUN_TEST(test_empty_bom_only_and_stalled_reads);
+    RUN_TEST(test_utf16_surrogates_crlf_offsets_and_eof);
+    RUN_TEST(test_invalid_utf16_keeps_following_unit_and_odd_tail);
+    RUN_TEST(test_decoder_cross_window_and_short_read_failure);
+    RUN_TEST(test_unicode_pagination_and_render_match_utf8);
     return UNITY_END();
 }

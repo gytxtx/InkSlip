@@ -1,7 +1,6 @@
 #include "text_paginator.h"
 
 #include <algorithm>
-#include <cstring>
 #include "utf8.h"
 
 namespace reader {
@@ -17,40 +16,6 @@ inline void fnv1aStepU16(hal::Fnv1a32& h, uint32_t v) {
 }
 
 }  // namespace
-
-size_t StreamWindow::view(uint32_t offset, const char*& ptr) {
-    if (offset >= total_) {
-        ptr = nullptr;
-        return 0;
-    }
-    if (offset < winStart_ || offset >= winStart_ + winLen_ ||
-        (winStart_ + winLen_ < total_ && (winStart_ + winLen_ - offset) < 16u)) {
-        winStart_ = offset;
-        winLen_ = std::min<size_t>(kWindowBytes, total_ - offset);
-        if (!stream_.readExact(offset, buf_, winLen_)) {
-            winLen_ = 0;
-            readError_ = true;
-            ptr = nullptr;
-            return 0;
-        }
-    }
-    ptr = reinterpret_cast<const char*>(buf_ + (offset - winStart_));
-    return winLen_ - static_cast<size_t>(offset - winStart_);
-}
-
-size_t StreamWindow::copyBytes(uint32_t offset, uint8_t* dst, size_t len) {
-    if (!dst || len == 0 || offset >= total_) return 0;
-    size_t copied = 0;
-    while (copied < len && offset + copied < total_) {
-        const char* p = nullptr;
-        const size_t avail = view(offset + static_cast<uint32_t>(copied), p);
-        if (avail == 0) break;
-        const size_t take = std::min<size_t>(avail, len - copied);
-        std::memcpy(dst + copied, p, take);
-        copied += take;
-    }
-    return copied;
-}
 
 uint32_t LayoutConfig::hash() const {
     hal::Fnv1a32 h;
@@ -113,6 +78,12 @@ bool TextPaginator::isAsciiWordChar(uint32_t cp) {
 TextPaginator::TextPaginator(const gfx::FontRenderer& font, LayoutConfig cfg)
     : font_(font), cfg_(cfg) {}
 
+uint32_t TextPaginator::indexHash() const {
+    // Preserve existing UTF-8 indexes while isolating different byte layouts.
+    const uint32_t salt = encoding_ == TextEncoding::kUtf8 ? 0 : static_cast<uint32_t>(encoding_);
+    return cfg_.hash() ^ salt;
+}
+
 PageLayout TextPaginator::layoutPage(const hal::IReadStream& stream, uint32_t startOffset) const {
     StreamWindow win(stream);
     return layoutPage(win, startOffset);
@@ -122,20 +93,12 @@ PageLayout TextPaginator::layoutPage(StreamWindow& win, uint32_t startOffset) co
     PageLayout page{};
     const uint32_t total = win.totalSize();
 
-    uint32_t pos = startOffset;
-    // Skip UTF-8 BOM at offset 0
-    if (pos == 0 && total >= 3) {
-        const char* p = nullptr;
-        const size_t avail = win.view(0, p);
-        if (!avail) {
-            page.readError = true;
-            return page;
-        }
-        if (gfx::hasUtf8Bom(reinterpret_cast<const uint8_t*>(p), avail)) {
-            pos = 3;
-        }
+    TextDecoder decoder(win, encoding_, startOffset);
+    if (decoder.readError()) {
+        page.readError = true;
+        return page;
     }
-
+    uint32_t pos = decoder.offset();
     page.startOffset = pos;
     if (pos >= total) {
         page.nextOffset = total;
@@ -154,38 +117,18 @@ PageLayout TextPaginator::layoutPage(StreamWindow& win, uint32_t startOffset) co
         bool hardBreak = false;
         uint32_t nextLineStart = pos;
 
+        decoder.seek(pos);
         while (pos < total && tokCount < kMaxLineTokens) {
-            const char* p = nullptr;
-            const size_t avail = win.view(pos, p);
-            if (avail == 0) {
-                if (win.readError()) {
-                    page.readError = true;
-                }
+            DecodedChar r;
+            if (!decoder.next(r)) {
+                page.readError = decoder.readError();
                 break;
             }
-
-            // Handle explicit line breaks: CRLF, LF, CR
-            if (p[0] == '\r') {
+            if (r.codepoint == '\n') {
                 hardBreak = true;
-                nextLineStart = pos + 1;
-                if (avail >= 2 && p[1] == '\n') {
-                    nextLineStart = pos + 2;
-                } else if (pos + 1 < total) {
-                    const char* p2 = nullptr;
-                    if (win.view(pos + 1, p2) >= 1 && p2[0] == '\n') {
-                        nextLineStart = pos + 2;
-                    }
-                }
+                nextLineStart = r.end;
                 break;
             }
-            if (p[0] == '\n') {
-                hardBreak = true;
-                nextLineStart = pos + 1;
-                break;
-            }
-
-            const gfx::Utf8Result r = gfx::decodeUtf8(p, avail);
-            if (r.bytesConsumed == 0) break;
 
             const uint8_t w8 = font_.measureCodepoint(r.codepoint, effPx);
 
@@ -230,9 +173,10 @@ PageLayout TextPaginator::layoutPage(StreamWindow& win, uint32_t startOffset) co
             const uint8_t tokFlags = static_cast<uint8_t>(
                 (isForbiddenLineEnd(r.codepoint) ? kTokFlagForbiddenEnd : 0u) |
                 (isAsciiWordChar(r.codepoint) ? kTokFlagAsciiWord : 0u));
-            tokens[tokCount++] = {static_cast<uint16_t>(pos - lineStart), r.bytesConsumed, w8, tokFlags};
+            tokens[tokCount++] = {static_cast<uint16_t>(r.start - lineStart),
+                                  static_cast<uint8_t>(r.end - r.start), w8, tokFlags};
             lineWidth = static_cast<uint16_t>(lineWidth + w8);
-            pos += r.bytesConsumed;
+            pos = r.end;
             nextLineStart = pos;
         }
 

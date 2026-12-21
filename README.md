@@ -5,7 +5,7 @@
 ![Platform](https://img.shields.io/badge/platform-ESP8266%20%7C%20ESP32--Family-111111)
 ![License](https://img.shields.io/badge/license-MIT-111111)
 
-InkSlip 是一套用 C++17 编写的模块化墨水屏阅读器固件：流式 UTF-8 阅读、离线农历时钟、室内外天气、内嵌 Wi-Fi 网页管理台，并附带无需硬件的 PC 模拟器。
+InkSlip 是一套用 C++17 编写的模块化墨水屏阅读器固件：流式 UTF-8 / UTF-16 阅读、离线农历时钟、室内外天气、内嵌 Wi-Fi 网页管理台，并附带无需硬件的 PC 模拟器。
 
 主要实机验证平台是 2.9 寸 ESP8266 阅读器（GDEM029A01，兼容 [「甘草酸不酸」2.9 寸开源硬件](https://oshwhub.com/jie326513988/SDka-mo-shui-ping-yue-du-qi)）。ESP32 / ESP32-C3 / ESP32-S3 目前只有编译基线，尚未实机验证。
 
@@ -15,7 +15,7 @@ InkSlip 是一套用 C++17 编写的模块化墨水屏阅读器固件：流式 U
 ## 特性
 
 **阅读**
-- 256 B 滑窗流式分页，支持带或不带 BOM 的 UTF-8，遇到损坏字节仍可继续阅读。
+- 256 B 滑窗流式分页，支持 UTF-8 和带 BOM 的 UTF-16 LE / BE，遇到损坏字节仍可继续阅读。
 - 变宽字符测量、中文标点避头尾、英文整词换行；横竖屏、12-24 px 字号、4 套排版预设。
 - 界面与默认正文共用内嵌的 [Fusion Pixel 12 px 简体中文等宽字体](tools/fonts/fusion-pixel/)，无需 SD 卡即可显示；正文可切换为外部 `.rfnt` 字库。
 - 每本书独立保存 `.ridx` 页索引和 `.rbmk` 进度（双副本校验，最多 16 个书签）；支持目录、5% 步进、章节与书签跳转。
@@ -39,7 +39,7 @@ InkSlip 是一套用 C++17 编写的模块化墨水屏阅读器固件：流式 U
 
 **可移植与可测试**
 - `firmware/lib/` 为不含 Arduino / 芯片头文件的纯 C++17，经 `hal_if`、`platform`、`boards` 三层隔离硬件差异。
-- 69 项 Unity 单元测试（`native_test`）与浏览器交互模拟器（`native_sim`）可直接在 PC 运行。
+- 73 项 Unity 单元测试（`native_test`）与浏览器交互模拟器（`native_sim`）可直接在 PC 运行。
 
 ## 平台支持
 

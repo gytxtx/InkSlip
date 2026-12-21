@@ -2,7 +2,7 @@
 
 #include <cstdint>
 #include "font_renderer.h"
-#include "stream_if.h"
+#include "text_decoder.h"
 
 namespace reader {
 
@@ -20,7 +20,7 @@ struct LayoutConfig {
 
 struct LineSpan {
     uint32_t startOffset = 0;  // Byte offset in stream
-    uint16_t byteLen = 0;      // Visible UTF-8 bytes (excluding trailing CR/LF)
+    uint16_t byteLen = 0;      // Visible source bytes (excluding trailing CR/LF)
     uint16_t pixelWidth = 0;   // Measured width in px
     bool hardBreak = false;    // Ended by explicit newline or EOF
 };
@@ -36,38 +36,17 @@ struct PageLayout {
     LineSpan lines[kMaxLinesCap]{};
 };
 
-// Fixed 256-byte sliding read window over IReadStream (zero heap allocation).
-class StreamWindow {
-public:
-    static constexpr size_t kWindowBytes = 256;
-
-    explicit StreamWindow(const hal::IReadStream& s) : stream_(s), total_(s.size()) {}
-
-    uint32_t totalSize() const { return total_; }
-    bool readError() const { return readError_; }
-
-    // Ensure at least 16 bytes (or until EOF) are buffered starting at offset.
-    size_t view(uint32_t offset, const char*& ptr);
-
-    // Copy len bytes starting at offset into dst, reusing the buffered window when possible.
-    size_t copyBytes(uint32_t offset, uint8_t* dst, size_t len);
-
-private:
-    const hal::IReadStream& stream_;
-    uint32_t total_ = 0;
-    uint32_t winStart_ = 0;
-    size_t winLen_ = 0;
-    bool readError_ = false;
-    uint8_t buf_[kWindowBytes]{};
-};
-
-// Streaming UTF-8 text paginator with fixed 256-byte read window (zero heap allocation).
+// Streaming Unicode text paginator with fixed 256-byte read window (zero heap allocation).
 class TextPaginator {
 public:
     static constexpr uint16_t kMaxLineTokens = 80;
     static constexpr size_t kMaxLineBytes = 4u * kMaxLineTokens;
 
     TextPaginator(const gfx::FontRenderer& font, LayoutConfig cfg = {});
+
+    void setEncoding(TextEncoding encoding) { encoding_ = encoding; }
+    TextEncoding encoding() const { return encoding_; }
+    uint32_t indexHash() const;
 
     void setConfig(LayoutConfig cfg) { cfg_ = cfg; }
     const LayoutConfig& config() const { return cfg_; }
@@ -83,13 +62,14 @@ public:
 private:
     struct Token {
         uint16_t relOffset;  // Byte offset relative to lineStart
-        uint8_t len;         // UTF-8 byte length (1..4)
+        uint8_t len;         // Source byte length (1..4)
         uint8_t widthPx;     // Measured advance width in px
         uint8_t flags;       // bit 0: forbiddenLineEnd, bit 1: asciiWordChar
     };
 
     const gfx::FontRenderer& font_;
     LayoutConfig cfg_{};
+    TextEncoding encoding_ = TextEncoding::kUtf8;
 };
 
 }  // namespace reader
