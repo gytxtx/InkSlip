@@ -308,17 +308,17 @@ void test_i18n_ui_switching_and_reader_experience_features() {
     TEST_ASSERT_EQUAL_UINT32(1u, rt.readingRun().pagesTurned());
     TEST_ASSERT_EQUAL_UINT32(1u, rt.diagnosticsSnapshot().readingRunPages);
 
-    // 4. Enable Auto Page Turn (15s) via Reader Menu -> Type (idx 3) -> Auto Turn (idx 2) -> 15s (idx 1)
+    // 4. Enable Auto Page Turn (15s) via Reader Menu -> Layout (idx 2) -> Auto Turn (idx 4, cycles Off->15s) -> Back
     rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 63000u));  // Menu
     rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63100u));     // 1: Jump
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63200u));     // 2: Bookmark
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63300u));     // 3: Type
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 63400u));  // Open Type
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63500u));     // 1: Orientation
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63600u));     // 2: Auto Turn
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 63700u));  // Open Auto Turn
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63800u));     // 1: 15s
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 63900u));  // Confirm 15s
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63200u));     // 2: Layout
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 63400u));  // Open flat Layout view
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63500u));     // 1: Layout Preset
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63550u));     // 2: Orientation
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63600u));     // 3: Status Bar
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63650u));     // 4: Auto Turn
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 63700u));  // Cycle Off -> 15s
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kBack, 63800u));     // Return to body
     TEST_ASSERT_EQUAL_UINT16(15u, rt.autoTurn().intervalSeconds());
 
     // First tick enters auto-turn running state; tick +15s turns page automatically!
@@ -365,19 +365,19 @@ void test_i18n_ui_switching_and_reader_experience_features() {
     TEST_ASSERT_EQUAL_UINT32(0u, rdr->currentPage());
     TEST_ASSERT_EQUAL_UINT32(0u, rdr->currentOffset());
 
-    // 7. Manual Encoding Switch: Menu -> Type (idx 3) -> Encoding (idx 3) -> UTF-16LE (idx 2) -> Confirm
+    // 7. Manual Encoding Switch: Menu -> Layout (idx 2) -> Encoding (idx 5) -> cycle Auto->UTF-8->UTF-16LE -> Back
     rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 87000u));  // Menu
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87100u));     // 1
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87200u));     // 2
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87300u));     // 3: Type
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 87400u));  // Open Type
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87500u));     // 1: Orientation
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87600u));     // 2: Auto Turn
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87700u));     // 3: Encoding
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 87800u));  // Open Encoding Picker
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87900u));     // 1: UTF-8
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 88000u));     // 2: UTF-16LE
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 88100u));  // Apply UTF-16LE
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87100u));     // 1: Jump
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87200u));     // 2: Layout
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 87400u));  // Open flat Layout view
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87500u));     // 1: Layout Preset
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87550u));     // 2: Orientation
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87600u));     // 3: Status Bar
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87650u));     // 4: Auto Turn
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87700u));     // 5: Encoding
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 87800u));  // Auto -> UTF-8
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 87900u));  // UTF-8 -> UTF-16LE
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kBack, 88000u));     // Return to body
     rt.render(canvas, font, panel);
 
     // Verify BookState persisted the encoding preference
