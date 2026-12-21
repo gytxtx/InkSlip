@@ -1,0 +1,60 @@
+name: InkSlip v2 CI
+
+on:
+  push:
+    branches: [ main, v2 ]
+  pull_request:
+    branches: [ main, v2 ]
+
+jobs:
+  schema-and-native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install PlatformIO and Pillow
+        run: pip install -U platformio pillow
+      - name: Validate single-source schema and generated bindings
+        run: python tools/gen_schema.py --check
+      - name: Verify Emergency Font and standalone 12px RFNT generation
+        run: python tools/gen_builtin_fonts.py --force --rfnt-out tools/fonts/fusion12.rfnt
+      - name: Run native unit tests
+        working-directory: firmware
+        run: pio test -e native_test
+      - name: Build and smoke-run native simulator target
+        working-directory: firmware
+        run: |
+          pio run -e native_sim
+          .pio/build/native_sim/program
+
+  esp8266-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install PlatformIO and Pillow
+        run: pip install -U platformio pillow
+      - name: Build ESP8266 firmware (primary hardware-verified target)
+        working-directory: firmware
+        run: pio run -e esp8266
+
+  esp32-family-build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [ esp32, esp32c3, esp32s3 ]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install PlatformIO and Pillow
+        run: pip install -U platformio pillow
+      - name: Build ${{ matrix.env }} firmware
+        working-directory: firmware
+        run: pio run -e ${{ matrix.env }}

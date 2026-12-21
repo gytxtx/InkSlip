@@ -1,0 +1,241 @@
+{
+  "apiVersion": 2,
+  "headers": {
+    "csrf": "X-Reader",
+    "csrfValue": "1",
+    "authToken": "X-Reader-Token",
+    "cacheControl": "no-store"
+  },
+  "vfsPolicy": {
+    "userRoots": ["/books", "/fonts", "/mnt/sd"],
+    "protectedRoots": ["/etc", "/usr", "/var"],
+    "configPath": "/etc/config.cfg",
+    "systemFontsDir": "/usr/fonts",
+    "stateDir": "/var/state",
+    "cacheDir": "/var/cache"
+  },
+  "endpoints": [
+    {
+      "id": "auth",
+      "method": "POST",
+      "path": "/api/auth",
+      "auth": "none",
+      "requiresCsrfHeader": true,
+      "description": "Exchange 6-digit Pairing PIN for an AuthToken (with exponential backoff on failure)."
+    },
+    {
+      "id": "systemInfo",
+      "method": "GET",
+      "path": "/api/system",
+      "auth": "token",
+      "requiresCsrfHeader": false,
+      "description": "Read device capabilities, telemetry, storage stats, and TransferMode status."
+    },
+    {
+      "id": "systemTime",
+      "method": "POST",
+      "path": "/api/system/time",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "description": "Synchronize device RTC/software clock with a UTC Unix timestamp."
+    },
+    {
+      "id": "systemAction",
+      "method": "POST",
+      "path": "/api/system/action",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "description": "Trigger a device action (e.g., sleep, reboot, exit TransferMode, StorageClear)."
+    },
+    {
+      "id": "systemCacheClear",
+      "method": "POST",
+      "path": "/api/system/cache/clear",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "description": "Clear rebuildable PageIndex caches under /var/cache/."
+    },
+    {
+      "id": "systemScreen",
+      "method": "GET",
+      "path": "/api/system/screen",
+      "auth": "token",
+      "requiresCsrfHeader": false,
+      "description": "Download the current 1-bit Canvas framebuffer snapshot."
+    },
+    {
+      "id": "configGet",
+      "method": "GET",
+      "path": "/api/config",
+      "auth": "token",
+      "requiresCsrfHeader": false,
+      "description": "Read public configuration fields (write_only and internal fields omitted)."
+    },
+    {
+      "id": "configPatch",
+      "method": "PATCH",
+      "path": "/api/config",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "description": "Partially update validated public/write_only configuration fields."
+    },
+    {
+      "id": "configReset",
+      "method": "POST",
+      "path": "/api/config/reset",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "description": "Reset configuration to schema defaults."
+    },
+    {
+      "id": "fsList",
+      "method": "GET",
+      "path": "/api/fs",
+      "auth": "token",
+      "requiresCsrfHeader": false,
+      "query": ["path"],
+      "description": "List directory entries under allowed user VFS roots (/books, /fonts, /mnt/sd)."
+    },
+    {
+      "id": "fsDownload",
+      "method": "GET",
+      "path": "/api/fs/file",
+      "auth": "token",
+      "requiresCsrfHeader": false,
+      "query": ["path"],
+      "description": "Download a file from allowed user VFS roots."
+    },
+    {
+      "id": "fsUpload",
+      "method": "POST",
+      "path": "/api/fs/upload",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "query": ["path"],
+      "description": "Stream-upload a file into allowed user VFS roots."
+    },
+    {
+      "id": "fsMkdir",
+      "method": "POST",
+      "path": "/api/fs/mkdir",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "description": "Create a directory under allowed user VFS roots."
+    },
+    {
+      "id": "fsMove",
+      "method": "POST",
+      "path": "/api/fs/move",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "description": "Rename or move a file/directory within allowed user VFS roots."
+    },
+    {
+      "id": "fsDelete",
+      "method": "DELETE",
+      "path": "/api/fs",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "query": ["path", "soft"],
+      "description": "Delete (or soft-delete when soft=1) a file/directory under allowed user VFS roots."
+    },
+    {
+      "id": "bookStateGet",
+      "method": "GET",
+      "path": "/api/books/state",
+      "auth": "token",
+      "requiresCsrfHeader": false,
+      "query": ["path"],
+      "description": "Read persisted BookState (offset, encoding preference, bookmarks) for a VFS book path."
+    },
+    {
+      "id": "bookStateDelete",
+      "method": "DELETE",
+      "path": "/api/books/state",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "query": ["path"],
+      "description": "Remove persisted BookState and associated PageIndex for a VFS book path."
+    },
+    {
+      "id": "fontsList",
+      "method": "GET",
+      "path": "/api/fonts",
+      "auth": "token",
+      "requiresCsrfHeader": false,
+      "description": "List available External Font files across /usr/fonts, /fonts, and /mnt/sd/fonts plus active font status."
+    },
+    {
+      "id": "fontsSetActive",
+      "method": "PUT",
+      "path": "/api/fonts/active",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "description": "Select the active External Font VFS path."
+    },
+    {
+      "id": "fontsInstallSystem",
+      "method": "POST",
+      "path": "/api/fonts/system",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "description": "Install or repair the default 12px External Font under /usr/fonts/."
+    },
+    {
+      "id": "weatherPut",
+      "method": "PUT",
+      "path": "/api/weather",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "description": "Push weather forecast payload to /var/state/weather.bin."
+    },
+    {
+      "id": "memoGet",
+      "method": "GET",
+      "path": "/api/standby/memo",
+      "auth": "token",
+      "requiresCsrfHeader": false,
+      "description": "Read persisted MemoSlip content from /var/state/memo.bin."
+    },
+    {
+      "id": "memoPut",
+      "method": "PUT",
+      "path": "/api/standby/memo",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "description": "Update persisted MemoSlip content in /var/state/memo.bin."
+    },
+    {
+      "id": "wallpaperPut",
+      "method": "PUT",
+      "path": "/api/standby/wallpaper",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "description": "Upload 1-bit StandbyScreen custom wallpaper to /var/state/wallpaper.bin."
+    },
+    {
+      "id": "wallpaperDelete",
+      "method": "DELETE",
+      "path": "/api/standby/wallpaper",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "description": "Remove custom StandbyScreen wallpaper."
+    },
+    {
+      "id": "wifiScan",
+      "method": "GET",
+      "path": "/api/wifi/scan",
+      "auth": "token",
+      "requiresCsrfHeader": false,
+      "description": "Scan nearby 2.4 GHz Wi-Fi networks."
+    },
+    {
+      "id": "otaUpload",
+      "method": "POST",
+      "path": "/api/ota",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "description": "Stream-upload a firmware binary for OTA update."
+    }
+  ]
+}

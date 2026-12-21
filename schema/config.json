@@ -1,0 +1,266 @@
+{
+  "schemaVersion": 2,
+  "readerFontSizes": [12, 14, 16, 18, 20, 24],
+  "fields": [
+    {
+      "id": "fontPixelSize",
+      "type": "u8",
+      "access": "public",
+      "group": "reading",
+      "default": 12,
+      "min": 12,
+      "max": 24,
+      "allowedValues": [12, 14, 16, 18, 20, 24],
+      "description": "Target body text pixel height in px."
+    },
+    {
+      "id": "layout",
+      "type": "choice",
+      "enumName": "LayoutPreset",
+      "access": "public",
+      "group": "reading",
+      "default": "standard",
+      "choices": [
+        { "name": "standard", "cppName": "kStandard", "value": 0 },
+        { "name": "compact", "cppName": "kCompact", "value": 1 },
+        { "name": "comfort", "cppName": "kComfort", "value": 2 },
+        { "name": "large", "cppName": "kLarge", "value": 3 }
+      ],
+      "description": "Margin and line-spacing preset for Book Page typography."
+    },
+    {
+      "id": "orientation",
+      "type": "choice",
+      "enumName": "Orientation",
+      "access": "public",
+      "group": "reading",
+      "default": "landscape",
+      "choices": [
+        { "name": "landscape", "cppName": "kLandscape", "value": 0 },
+        { "name": "portrait", "cppName": "kPortrait", "value": 1 }
+      ],
+      "description": "Reader viewport orientation."
+    },
+    {
+      "id": "enableKinsoku",
+      "type": "bool",
+      "access": "public",
+      "group": "reading",
+      "default": true,
+      "description": "Apply CJK line-start and line-end punctuation rules."
+    },
+    {
+      "id": "wrapAsciiWords",
+      "type": "bool",
+      "access": "public",
+      "group": "reading",
+      "default": true,
+      "description": "Avoid splitting ASCII words across line breaks when possible."
+    },
+    {
+      "id": "showSystemBar",
+      "type": "bool",
+      "access": "public",
+      "group": "reading",
+      "default": true,
+      "description": "Display the Compositor-managed SystemBar during reading."
+    },
+    {
+      "id": "activeFontPath",
+      "type": "text",
+      "access": "public",
+      "group": "reading",
+      "default": "",
+      "capacity": 96,
+      "description": "Active External Font VFS path (empty uses /usr/fonts/ default)."
+    },
+    {
+      "id": "fullCleanEveryPages",
+      "type": "u16",
+      "access": "public",
+      "group": "display",
+      "default": 10,
+      "min": 1,
+      "max": 100,
+      "description": "Trigger a full e-paper waveform refresh every N Book Page turns."
+    },
+    {
+      "id": "invertDisplay",
+      "type": "bool",
+      "access": "public",
+      "group": "display",
+      "default": false,
+      "description": "Invert monochrome panel polarity (dark background mode)."
+    },
+    {
+      "id": "startupScreen",
+      "type": "choice",
+      "enumName": "StartupScreen",
+      "access": "public",
+      "group": "system",
+      "default": "launcher",
+      "choices": [
+        { "name": "launcher", "cppName": "kLauncher", "value": 0 },
+        { "name": "reader", "cppName": "kReader", "value": 1 }
+      ],
+      "description": "Initial Screen presented after cold boot."
+    },
+    {
+      "id": "standbyMode",
+      "type": "choice",
+      "enumName": "StandbyMode",
+      "access": "public",
+      "group": "power",
+      "default": "progress_card",
+      "choices": [
+        { "name": "progress_card", "cppName": "kProgressCard", "value": 0 },
+        { "name": "freeze_page", "cppName": "kFreezePage", "value": 1 },
+        { "name": "memo_slip", "cppName": "kMemoSlip", "value": 2 },
+        { "name": "wallpaper", "cppName": "kWallpaper", "value": 3 }
+      ],
+      "description": "StandbyScreen visual rendered before deep sleep."
+    },
+    {
+      "id": "autoSleepMinutes",
+      "type": "u16",
+      "access": "public",
+      "group": "power",
+      "default": 10,
+      "min": 0,
+      "max": 120,
+      "description": "Idle timeout in minutes before entering deep sleep (0 disables)."
+    },
+    {
+      "id": "lowPowerIdle",
+      "type": "bool",
+      "access": "public",
+      "group": "power",
+      "default": true,
+      "description": "Lower CPU frequency and radio state between interactions."
+    },
+    {
+      "id": "quickHoldAction",
+      "type": "choice",
+      "enumName": "QuickHoldAction",
+      "access": "public",
+      "group": "hardware",
+      "default": "sleep",
+      "choices": [
+        { "name": "sleep", "cppName": "kSleep", "value": 0 },
+        { "name": "transfer", "cppName": "kTransfer", "value": 1 },
+        { "name": "full_clean", "cppName": "kFullClean", "value": 2 }
+      ],
+      "description": "Semantic action bound to long-hold quick shortcut."
+    },
+    {
+      "id": "rtcChip",
+      "type": "choice",
+      "enumName": "RtcChip",
+      "access": "public",
+      "group": "hardware",
+      "default": "bl8025t",
+      "choices": [
+        { "name": "bl8025t", "cppName": "kBl8025t", "value": 0 },
+        { "name": "rx8025t", "cppName": "kRx8025t", "value": 1 }
+      ],
+      "description": "External Soft-I2C RTC IC variant."
+    },
+    {
+      "id": "rightKeyPin",
+      "type": "choice",
+      "enumName": "RightKeyPin",
+      "access": "public",
+      "group": "hardware",
+      "default": "auto",
+      "choices": [
+        { "name": "auto", "cppName": "kAuto", "value": 0 },
+        { "name": "gpio3", "cppName": "kGpio3", "value": 1 },
+        { "name": "gpio5", "cppName": "kGpio5", "value": 2 }
+      ],
+      "description": "ESP8266 board revision right-key pin selection (V2.3x vs V2.41+)."
+    },
+    {
+      "id": "batteryCalMv",
+      "type": "i16",
+      "access": "public",
+      "group": "hardware",
+      "default": 0,
+      "min": -500,
+      "max": 500,
+      "description": "ADC battery voltage calibration offset in millivolts."
+    },
+    {
+      "id": "locale",
+      "type": "choice",
+      "enumName": "LocaleId",
+      "access": "public",
+      "group": "system",
+      "default": "zh-CN",
+      "choices": [
+        { "name": "zh-CN", "cppName": "kZhCn", "value": 0 },
+        { "name": "en", "cppName": "kEn", "value": 1 }
+      ],
+      "description": "Active firmware and console UI locale."
+    },
+    {
+      "id": "utcOffsetMinutes",
+      "type": "i16",
+      "access": "public",
+      "group": "time",
+      "default": 0,
+      "min": -720,
+      "max": 840,
+      "description": "Display timezone offset from UTC in minutes (all stored timestamps remain UTC)."
+    },
+    {
+      "id": "ntpServer",
+      "type": "text",
+      "access": "public",
+      "group": "time",
+      "default": "",
+      "capacity": 48,
+      "description": "Optional custom SNTP server hostname."
+    },
+    {
+      "id": "wifiSsid",
+      "type": "text",
+      "access": "public",
+      "group": "network",
+      "default": "",
+      "capacity": 33,
+      "preserveOnReset": true,
+      "description": "Configured STA Wi-Fi SSID for TransferMode."
+    },
+    {
+      "id": "wifiPass",
+      "type": "text",
+      "access": "write_only",
+      "group": "network",
+      "default": "",
+      "capacity": 65,
+      "preserveOnReset": true,
+      "description": "Configured STA Wi-Fi passphrase (never returned by GET /api/config)."
+    },
+    {
+      "id": "lastBookPath",
+      "type": "text",
+      "access": "internal",
+      "group": "internal",
+      "default": "",
+      "capacity": 128,
+      "preserveOnReset": true,
+      "description": "Unified VFS path of the last opened book."
+    },
+    {
+      "id": "lastBookOffset",
+      "type": "u32",
+      "access": "internal",
+      "group": "internal",
+      "default": 0,
+      "min": 0,
+      "max": 4294967295,
+      "preserveOnReset": true,
+      "description": "Last persisted byte offset in lastBookPath."
+    }
+  ]
+}
