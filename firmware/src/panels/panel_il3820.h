@@ -35,7 +35,7 @@ private:
     void loadLut(bool partial);
     bool initController(bool partial);
     void setRamWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1);
-    void writeRegion(const uint8_t* fb, uint16_t fbW, uint16_t fbH, bool portrait,
+    void writeRegion(const uint8_t* fb, uint16_t fbW, uint16_t fbH,
                      uint16_t physX, uint16_t physY, uint16_t physW, uint16_t physH);
     void startUpdate(bool partial);
 
@@ -54,7 +54,6 @@ private:
     uint16_t pendingPw_ = 0;
     uint16_t pendingPh_ = 0;
     bool pending_ = false;
-    bool pendingPortrait_ = false;
     bool completeError_ = false;
     bool initialized_ = false;
     bool inverted_ = false;

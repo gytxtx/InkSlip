@@ -148,7 +148,7 @@ void PanelIl3820::setRamWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y
     sendData(static_cast<uint8_t>((y0 >> 8) & 0x01u));
 }
 
-void PanelIl3820::writeRegion(const uint8_t* fb, uint16_t fbW, uint16_t fbH, bool portrait,
+void PanelIl3820::writeRegion(const uint8_t* fb, uint16_t fbW, uint16_t fbH,
                               uint16_t physX, uint16_t physY, uint16_t physW, uint16_t physH) {
     if (physW == 0u || physH == 0u) return;
     setRamWindow(physX, physY, static_cast<uint16_t>(physX + physW - 1u),
@@ -170,16 +170,10 @@ void PanelIl3820::writeRegion(const uint8_t* fb, uint16_t fbW, uint16_t fbH, boo
             uint8_t outByte = 0xFFu;
             for (uint8_t bit = 0; bit < 8u; ++bit) {
                 const uint16_t px = static_cast<uint16_t>(px0 + bit);
-                uint16_t sx = 0, sy = 0;
-                if (portrait) {
-                    // Canvas stores portrait rotated 90 CCW into 296x128 physical buffer; map 180 deg.
-                    sx = static_cast<uint16_t>(fbW - 1u - py);
-                    sy = static_cast<uint16_t>(fbH - 1u - px);
-                } else {
-                    // Landscape 296x128 rotated 270 deg onto 128x296 physical panel.
-                    sx = static_cast<uint16_t>(fbW - 1u - py);
-                    sy = px;
-                }
+                // Canvas already rotates portrait into landscape RAM. The same
+                // physical mapping gives 270 degrees landscape and 180 portrait.
+                const uint16_t sx = static_cast<uint16_t>(fbW - 1u - py);
+                const uint16_t sy = px;
                 if (sx < fbW && sy < fbH) {
                     const uint8_t src = fb[static_cast<size_t>(sy) * rowBytes + (sx >> 3)];
                     if ((src & (0x80u >> (sx & 7u))) == 0u) {
@@ -242,14 +236,13 @@ bool PanelIl3820::flush(const uint8_t* framebuffer, uint16_t width, uint16_t hei
         }
     }
 
-    writeRegion(framebuffer, width, height, portrait, px, py, pw, ph);
+    writeRegion(framebuffer, width, height, px, py, pw, ph);
     startUpdate(partial);
     // Release BusGuard immediately so GPIO0 (Middle Key) returns to INPUT_PULLUP
     // and loop() stays responsive during the 420-1720 ms e-ink BUSY waveform.
     pendingFb_ = framebuffer;
     pendingW_ = width;
     pendingH_ = height;
-    pendingPortrait_ = portrait;
     pendingPx_ = px;
     pendingPy_ = py;
     pendingPw_ = pw;
@@ -294,7 +287,7 @@ bool PanelIl3820::pollComplete() {
     }
     busyMs_ = now - pendingBusyStartMs_;
     if (pendingFb_) {
-        writeRegion(pendingFb_, pendingW_, pendingH_, pendingPortrait_,
+        writeRegion(pendingFb_, pendingW_, pendingH_,
                     pendingPx_, pendingPy_, pendingPw_, pendingPh_);
     }
     lastFlushMs_ = platform::millisNow() - pendingStartMs_;
