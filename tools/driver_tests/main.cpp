@@ -1,0 +1,203 @@
+#include <cassert>
+#include <cstdio>
+#include "SPI.h"
+#include "Wire.h"
+#include "SDFS.h"
+#include "canvas.h"
+#include "drivers/input_driver.h"
+#include "drivers/sensor_driver.h"
+#include "drivers/vfs_sd.h"
+#include "panels/panel_il3820.h"
+#include "platform/platform_hal.h"
+
+namespace platform {
+uint32_t millisNow() { return now; }
+void delayMs(uint32_t ms) { delay(ms); }
+void yieldCpu() {}
+void spiBegin(int8_t, int8_t, int8_t, int8_t) {}
+void spiEnd() {}
+void i2cBegin(int8_t, int8_t, uint32_t) {}
+void i2cSetClock(uint32_t) {}
+void i2cEnd() {}
+bool i2cBusReady() { return true; }
+float readBatteryVolts() { return 4; }
+uint32_t freeHeapBytes() { return 0; }
+}  // namespace platform
+
+void testKeys() {
+    for (int pin : {3, 5}) {
+        drivers::BusManager bus;
+        bus.init();
+        drivers::InputDriver keys(bus);
+        bool down;
+        for (unsigned i = 0; i < 10; ++i) {
+            held[3] = i % 2;
+            held[5] = !held[3];
+            assert(keys.poll(i * 10, down) == core::Action::kNone);
+            assert(!keys.lockedRightPin() && modes[5] == INPUT_PULLUP);
+        }
+        held[3] = held[5] = true;
+        keys.poll(100, down);
+        keys.poll(130, down);
+        assert(!keys.lockedRightPin());
+        held[3] = held[5] = false;
+        held[pin] = true;
+        keys.poll(140, down);
+        keys.poll(164, down);
+        assert(!keys.lockedRightPin());
+        keys.poll(165, down);
+        assert(keys.lockedRightPin() == pin);
+        assert(modes[5] == (pin == 5 ? INPUT_PULLUP : OUTPUT));
+        held[pin] = false;
+        keys.poll(220, down);
+        assert(keys.poll(245, down) == core::Action::kNext);
+    }
+}
+
+void testRtc() {
+    drivers::BusManager bus;
+    bus.init();
+    drivers::SensorDriver sensor(bus);
+    telemetry::DateTime utc{2026, 12, 20, 10, 25, 12}, result{};
+    Wire.regs[14] = 2;
+    Wire.regs[15] = 1;
+    Wire.regs[13] = 0xff;
+    for (int i = 0; i < 7; ++i) {
+        utc.day = 20 + i;
+        assert(sensor.writeRtcUtc(utc));
+        assert(Wire.regs[3] == (1 << i) && Wire.regs[13] == 0 && Wire.regs[15] == 0x40);
+        assert(sensor.readRtcUtc(result) && result.seconds() == utc.seconds());
+    }
+    Wire.regs[15] |= 1;
+    assert(!sensor.readRtcUtc(result));
+    Wire.regs[15] = 0x40;
+    Wire.regs[1] = 0x1a;
+    assert(!sensor.readRtcUtc(result));
+    Wire.corruptWrite = true;
+    assert(!sensor.writeRtcUtc(utc));
+    Wire.corruptWrite = false;
+    assert(sensor.writeRtcUtc(utc));
+    Wire.regs[7] = 0;
+    assert(!sensor.readRtcUtc(result));
+    Wire.regs[7] = 0xd7;
+    Wire.regs[14] = 2;
+    assert(!sensor.readRtcUtc(result));
+    assert(telemetry::shtCrc(0xbe, 0xef) == 0x92);
+    assert(bus.mode() == drivers::BusMode::kIdle);
+}
+
+void testPanel() {
+    drivers::BusManager bus;
+    bus.init();
+    panels::PanelIl3820 panel(bus);
+    uint8_t fb[4736];
+    gfx::Canvas canvas(fb, 296, 128);
+    for (bool portrait : {false, true}) {
+        canvas.setPortrait(portrait);
+        for (int x : {0, 9, canvas.width() - 1}) {
+            for (int y : {0, 18, canvas.height() - 1}) {
+                canvas.clear(true);
+                canvas.setPixel(x, y);
+                assert(panel.flush(fb, 296, 128, portrait, core::RefreshMode::kFullClean, canvas.bounds()));
+                const int px = portrait ? 127 - x : y;
+                const int py = portrait ? 295 - y : 295 - x;
+                std::vector<uint8_t> expected(4736, 0xff);
+                expected[py * 16 + px / 8] ^= 0x80 >> (px % 8);
+                assert(SPI.ram == expected);
+                SPI.ram.clear();
+                assert(panel.pollComplete() && SPI.ram == expected);
+                assert(panel.flush(fb, 296, 128, portrait, core::RefreshMode::kPartialRect,
+                                   {int16_t(x), int16_t(y), 1, 1}));
+                if (!portrait) expected = {expected[py * 16 + px / 8]};
+                assert(SPI.ram == expected);
+                assert(panel.pollComplete() && SPI.ram == expected);
+            }
+        }
+    }
+    held[0] = true;
+    assert(!bus.waitSharedKeysReleased(50));
+    assert(panel.hibernate().code == core::ErrorCode::kBusy && SPI.command != 0x10);
+    held[0] = false;
+    busy = true;
+    assert(panel.hibernate().code == core::ErrorCode::kTimeout && SPI.command != 0x10);
+    busy = false;
+    assert(panel.init());
+    assert(panel.flush(fb, 296, 128, true, core::RefreshMode::kFullClean, canvas.bounds()));
+    assert(panel.hibernate().ok() && SPI.command == 0x10);
+    assert(SPI.data.size() == 1 && SPI.data.front() == 1);
+    assert(bus.mode() == drivers::BusMode::kIdle);
+}
+
+void testStorage() {
+    drivers::BusManager bus;
+    bus.init();
+    drivers::VfsSd sd(bus);
+    assert(sd.begin());
+    const char* path = "/book";
+    files[path] = "original";
+    uint8_t buf[16] = {1};
+    assert(sd.readAt(path, 0, buf, sizeof(buf)) == 0 && sd.isMounted());
+    assert(!sd.openWriteStream(path));
+    sd.setReadOnly(false);
+    for (bool commit : {false, true}) {
+        auto* stream = sd.openWriteStream(path);
+        assert(stream && stream->write(buf, sizeof(buf)));
+        held[5] = true;
+        if (commit) assert(!stream->commit());
+        else stream->abort();
+        assert(FatFile::handles == 1 && !sd.openWriteStream(path));
+        held[5] = false;
+        sd.retryPendingAbort();
+        assert(FatFile::handles == 0 && files.size() == 1 && files.at(path) == "original");
+    }
+    auto* cancelled = sd.openWriteStream(path);
+    assert(cancelled);
+    SDFS.failRemove = true;
+    cancelled->abort();
+    assert(files.count("/book.part") && !FatFile::handles);
+    SDFS.failRemove = false;
+    sd.retryPendingAbort();
+    assert(!files.count("/book.part"));
+    auto* blocked = sd.openWriteStream(path);
+    assert(blocked);
+    held[5] = true;
+    sd.setReadOnly(true);
+    held[5] = false;
+    sd.retryPendingAbort();
+    assert(files.count("/book.part") && sd.isReadOnly());
+    sd.setReadOnly(false);
+    sd.retryPendingAbort();
+    assert(!files.count("/book.part") && !FatFile::handles);
+    for (bool* fault : {&FatFile::full, &FatFile::failSync, &FatFile::failClose, &SDFS.failPublish}) {
+        *fault = true;
+        assert(!sd.writeAll(path, buf, sizeof(buf)));
+        assert(files.size() == 1 && files.at(path) == "original" && !FatFile::handles);
+        *fault = false;
+    }
+    for (auto name : {"/book.part", "/book.old"}) {
+        files[name] = "other";
+        assert(!sd.writeAll(path, buf, sizeof(buf)));
+        assert(files.at(name) == "other" && files.at(path) == "original");
+        files.erase(name);
+    }
+    SDFS.failPublish = SDFS.failRollback = true;
+    assert(!sd.writeAll(path, buf, sizeof(buf)));
+    assert(files.size() == 1 && files.at("/book.old") == "original");
+    SDFS.failPublish = SDFS.failRollback = false;
+    assert(SDFS.rename("/book.old", path));
+    assert(sd.writeAll(path, buf, sizeof(buf)));
+    assert(files.size() == 1 && files.at(path).size() == sizeof(buf));
+    SPI.present = false;
+    assert(sd.readAt(path, 0, buf, sizeof(buf)) == 0 && !sd.isMounted());
+    assert(bus.mode() == drivers::BusMode::kIdle);
+    SPI.present = true;
+    assert(sd.begin() && sd.end());
+}
+
+int main() {
+    testKeys();
+    testRtc();
+    testPanel();
+    testStorage();
+    std::puts("PASS keys, RTC, panel, SD");
+}
