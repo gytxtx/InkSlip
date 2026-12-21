@@ -22,7 +22,7 @@ public:
     void setRightKeyPin(uint8_t pin);
     uint8_t rightKeyPin() const { return rightKeyPin_; }
 
-    void acquire(BusMode mode);
+    bool acquire(BusMode mode);
     bool trySensor(BusMode mode);
     void release();
 
@@ -48,8 +48,7 @@ public:
         if (tryOnly) {
             acquired_ = bus_.trySensor(mode);
         } else {
-            bus_.acquire(mode);
-            acquired_ = true;
+            acquired_ = bus_.acquire(mode);
         }
     }
 

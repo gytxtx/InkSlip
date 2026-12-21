@@ -14,6 +14,7 @@ public:
     bool begin();
     void end();
 
+    uint32_t maxReadUs() const { return maxReadUs_; }
     bool isMounted() const override { return mounted_; }
     bool isReadOnly() const override { return readOnly_; }
     void setReadOnly(bool ro) { readOnly_ = ro; }
@@ -30,6 +31,7 @@ public:
 
 private:
     BusManager& bus_;
+    mutable uint32_t maxReadUs_ = 0;
     bool mounted_ = false;
     bool readOnly_ = true;
 };

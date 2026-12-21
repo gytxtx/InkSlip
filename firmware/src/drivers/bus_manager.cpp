@@ -143,10 +143,14 @@ void BusManager::leaveCurrentMode() {
     mode_ = BusMode::kIdle;
 }
 
-void BusManager::acquire(BusMode next) {
-    if (mode_ == next) return;
-    if (mode_ != BusMode::kIdle) {
-        leaveCurrentMode();
+bool BusManager::acquire(BusMode next) {
+    // A nested guard must never release the outer transaction or drive a held key.
+    if (mode_ != BusMode::kIdle || next == BusMode::kIdle) return false;
+    if constexpr (board::kHasDualRightKeyAutoDetect && board::kPinSdCs >= 0) {
+        if (usesSharedGpio5() && digitalRead(board::kPinSdCs) == LOW) return false;
+    }
+    if constexpr (board::kHasMidKey && board::kPinKeyMid == board::kPinEpdDc) {
+        if (next == BusMode::kSpiEpd && digitalRead(board::kPinKeyMid) == LOW) return false;
     }
 
     switch (next) {
@@ -221,16 +225,11 @@ void BusManager::acquire(BusMode next) {
             break;
     }
     mode_ = next;
+    return true;
 }
 
 bool BusManager::trySensor(BusMode mode) {
-    if (mode_ != BusMode::kIdle) return false;
-    if constexpr (board::kHasDualRightKeyAutoDetect && board::kPinSdCs >= 0) {
-        if (usesSharedGpio5() && digitalRead(board::kPinSdCs) == LOW) {
-            return false;
-        }
-    }
-    acquire(mode);
+    if (!acquire(mode)) return false;
     if (mode != BusMode::kAdcBattery && !platform::i2cBusReady()) {
         release();
         return false;

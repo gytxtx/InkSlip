@@ -17,6 +17,36 @@ namespace drivers {
 
 namespace {
 #if defined(FIRMWARE_TARGET_ESP8266)
+uint8_t probeSdCmd0(int8_t csPin) {
+    if (csPin < 0) return 0xFFu;
+    SPI.beginTransaction(SPISettings(400000, MSBFIRST, SPI_MODE0));
+    for (uint8_t i = 0; i < 10; ++i) {
+        SPI.transfer(0xFF);
+    }
+    uint8_t r1 = 0xFF;
+    for (uint8_t attempt = 0; attempt < 8; ++attempt) {
+        digitalWrite(csPin, LOW);
+        SPI.transfer(0xFF);
+        SPI.transfer(0x40);  // CMD0: GO_IDLE_STATE
+        SPI.transfer(0x00);
+        SPI.transfer(0x00);
+        SPI.transfer(0x00);
+        SPI.transfer(0x00);
+        SPI.transfer(0x95);  // Valid CRC7 for CMD0
+        r1 = 0xFF;
+        for (uint8_t i = 0; i < 16; ++i) {
+            r1 = SPI.transfer(0xFF);
+            if ((r1 & 0x80u) == 0u) break;
+        }
+        digitalWrite(csPin, HIGH);
+        SPI.transfer(0xFF);
+        if (r1 == 0x01u) break;
+        delay(5);
+    }
+    SPI.endTransaction();
+    return r1;
+}
+
 void sendCmd16BlockLen512(uint8_t csPin) {
     SPI.beginTransaction(SPISettings(400000u, MSBFIRST, SPI_MODE0));
     digitalWrite(csPin, LOW);
@@ -43,11 +73,17 @@ bool VfsSd::begin() {
         return false;
     } else {
         BusGuard guard(bus_, BusMode::kSpiSd);
+        if (!guard.acquired()) return false;
+#if defined(FIRMWARE_TARGET_ESP8266)
+        // v0.1 presence check: avoid three 3-second SDFS timeouts on an empty slot.
+        if (probeSdCmd0(board::kPinSdCs) != 0x01u) return false;
+#endif
         const uint32_t freqs[3] = {board::kSdFreqHighHz, board::kSdFreqMidHz, board::kSdFreqLowHz};
         for (uint32_t hz : freqs) {
 #if defined(FIRMWARE_TARGET_ESP8266)
             SDFSConfig cfg(board::kPinSdCs, hz);
-            SDFS.setConfig(cfg);
+            cfg.setAutoFormat(false);
+            if (!SDFS.setConfig(cfg)) return false;
             if (SDFS.begin()) {
                 mounted_ = true;
                 return true;
@@ -67,6 +103,7 @@ bool VfsSd::begin() {
 void VfsSd::end() {
     if (!mounted_) return;
     BusGuard guard(bus_, BusMode::kSpiSd);
+    if (!guard.acquired()) return;
 #if defined(FIRMWARE_TARGET_ESP8266)
     SDFS.end();
 #else
@@ -78,6 +115,7 @@ void VfsSd::end() {
 core::VfsStat VfsSd::stat(const char* relPath) const {
     if (!mounted_ || !relPath) return {};
     BusGuard guard(bus_, BusMode::kSpiSd);
+    if (!guard.acquired()) return {};
 #if defined(FIRMWARE_TARGET_ESP8266)
     if (!SDFS.exists(relPath)) return {};
     File f = SDFS.open(relPath, "r");
@@ -93,8 +131,10 @@ core::VfsStat VfsSd::stat(const char* relPath) const {
 }
 
 size_t VfsSd::readAt(const char* relPath, uint32_t offset, uint8_t* dst, size_t len) const {
+    const uint32_t start = micros();
     if (!mounted_ || !relPath || !dst || len == 0u) return 0u;
     BusGuard guard(bus_, BusMode::kSpiSd);
+    if (!guard.acquired()) return 0u;
 #if defined(FIRMWARE_TARGET_ESP8266)
     File f = SDFS.open(relPath, "r");
 #else
@@ -107,12 +147,15 @@ size_t VfsSd::readAt(const char* relPath, uint32_t offset, uint8_t* dst, size_t 
     }
     const size_t got = f.read(dst, len);
     f.close();
+    const uint32_t elapsed = micros() - start;
+    if (elapsed > maxReadUs_) maxReadUs_ = elapsed;
     return got;
 }
 
 bool VfsSd::writeAll(const char* relPath, const uint8_t* data, size_t len) {
     if (!mounted_ || readOnly_ || !relPath) return false;
     BusGuard guard(bus_, BusMode::kSpiSd);
+    if (!guard.acquired()) return false;
 #if defined(FIRMWARE_TARGET_ESP8266)
     File f = SDFS.open(relPath, "w");
 #else
@@ -132,6 +175,7 @@ core::IStreamWriter* VfsSd::openWriteStream(const char* /*relPath*/) {
 bool VfsSd::mkdir(const char* relPath) {
     if (!mounted_ || readOnly_ || !relPath) return false;
     BusGuard guard(bus_, BusMode::kSpiSd);
+    if (!guard.acquired()) return false;
 #if defined(FIRMWARE_TARGET_ESP8266)
     return SDFS.exists(relPath) || SDFS.mkdir(relPath);
 #else
@@ -142,6 +186,7 @@ bool VfsSd::mkdir(const char* relPath) {
 bool VfsSd::remove(const char* relPath) {
     if (!mounted_ || readOnly_ || !relPath) return false;
     BusGuard guard(bus_, BusMode::kSpiSd);
+    if (!guard.acquired()) return false;
 #if defined(FIRMWARE_TARGET_ESP8266)
     return SDFS.remove(relPath) || SDFS.rmdir(relPath);
 #else
@@ -152,6 +197,7 @@ bool VfsSd::remove(const char* relPath) {
 bool VfsSd::rename(const char* oldRelPath, const char* newRelPath) {
     if (!mounted_ || readOnly_ || !oldRelPath || !newRelPath) return false;
     BusGuard guard(bus_, BusMode::kSpiSd);
+    if (!guard.acquired()) return false;
 #if defined(FIRMWARE_TARGET_ESP8266)
     return SDFS.rename(oldRelPath, newRelPath);
 #else
@@ -162,6 +208,7 @@ bool VfsSd::rename(const char* oldRelPath, const char* newRelPath) {
 size_t VfsSd::listDir(const char* relPath, core::VfsDirEntry* out, size_t maxEntries) const {
     if (!mounted_ || !relPath || !out || maxEntries == 0u) return 0u;
     BusGuard guard(bus_, BusMode::kSpiSd);
+    if (!guard.acquired()) return 0u;
     size_t count = 0;
 #if defined(FIRMWARE_TARGET_ESP8266)
     Dir d = SDFS.openDir(relPath);
@@ -194,6 +241,7 @@ size_t VfsSd::listDir(const char* relPath, core::VfsDirEntry* out, size_t maxEnt
 core::StorageStats VfsSd::storageStats() const {
     if (!mounted_) return {};
     BusGuard guard(bus_, BusMode::kSpiSd);
+    if (!guard.acquired()) return {};
 #if defined(FIRMWARE_TARGET_ESP8266)
     fs::FSInfo64 info{};
     if (!SDFS.info64(info)) return {0u, 0u, true, readOnly_};
