@@ -1,6 +1,7 @@
 #include "app_runtime.h"
 #include "config_store.h"
 #include "fhs_paths.h"
+#include "i18n_generated.h"
 #include "record_store.h"
 
 #include <cstdio>
@@ -38,6 +39,8 @@ void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeH
     commands_.clear();
     commands_.resetOverflowStats();
     tasks_.cancelAll();
+    readingRun_.reset();
+    autoTurn_.reset();
     dismissActiveOverlay();
     arena_.release();
     sleepRequested_ = false;
@@ -55,7 +58,7 @@ void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeH
 
 ScreenContext AppRuntime::makeContext() {
     return {state_, config_, commands_, compositor_, overlaySlot_,
-            *vfs_, arena_, registry_, tasks_, activeScreenGen_};
+            *vfs_, arena_, registry_, tasks_, readingRun_, autoTurn_, activeScreenGen_};
 }
 
 void AppRuntime::dismissActiveOverlay() {
@@ -117,7 +120,10 @@ bool AppRuntime::persistTop() {
     if (topScreen()->persistBeforeModeChange(ctx)) return true;
     ++transitionFailures_;
     recordError(core::Status::Fail(core::ErrorCode::kIoError));
-    compositor_.showToast("Save failed - retry", state_.nowMs, 2500u);
+    compositor_.showToast(
+        services::i18n::tr(services::i18n::langFromConfig(config_.locale),
+                           services::i18n::StrId::kErrorSaveFailed),
+        state_.nowMs, 2500u);
     return false;
 }
 
@@ -163,7 +169,10 @@ bool AppRuntime::pushScreen(IScreen* screen, bool allowReenter) {
     if (stackDepth_ >= kMaxStackDepth) {
         ++transitionFailures_;
         recordError(core::Status::Fail(core::ErrorCode::kResourceExhausted));
-        compositor_.showToast("Screen stack full", state_.nowMs, 2000u);
+        compositor_.showToast(
+            services::i18n::tr(services::i18n::langFromConfig(config_.locale),
+                               services::i18n::StrId::kErrorStackFull),
+            state_.nowMs, 2000u);
         return false;
     }
 
@@ -305,6 +314,7 @@ void AppRuntime::dispatchEvent(const core::Event& ev) {
 
     if (ev.type == core::EventType::kAction) {
         lastInteractionMs_ = state_.nowMs;
+        autoTurn_.onManualInteraction(state_.nowMs);
 
         // L2 Overlay always gets first crack at user Actions without suspending L0 Screen.
         if (compositor::IOverlay* ov = compositor_.activeOverlay()) {
@@ -400,7 +410,10 @@ void AppRuntime::processCommands() {
                         std::snprintf(config_.lastBookPath, sizeof(config_.lastBookPath), "%s", cmd.text);
                         if (vfs_ && !services::ConfigStore::save(*vfs_, config_)) {
                             recordError(core::Status::Fail(core::ErrorCode::kIoError));
-                            compositor_.showToast("Config save failed", state_.nowMs, 2200u);
+                            compositor_.showToast(
+                                services::i18n::tr(services::i18n::langFromConfig(config_.locale),
+                                                   services::i18n::StrId::kErrorSaveFailed),
+                                state_.nowMs, 2200u);
                         }
                     }
                 } else {
@@ -417,7 +430,10 @@ void AppRuntime::processCommands() {
                 compositor_.scheduler().setFullCleanInterval(config_.fullCleanEveryPages);
                 if (vfs_ && !services::ConfigStore::save(*vfs_, config_)) {
                     recordError(core::Status::Fail(core::ErrorCode::kIoError));
-                    compositor_.showToast("Config save failed", state_.nowMs, 2200u);
+                    compositor_.showToast(
+                        services::i18n::tr(services::i18n::langFromConfig(config_.locale),
+                                           services::i18n::StrId::kErrorSaveFailed),
+                        state_.nowMs, 2200u);
                 }
                 syncScreenChrome(false);
                 break;
@@ -426,13 +442,19 @@ void AppRuntime::processCommands() {
                 compositor_.scheduler().setFullCleanInterval(config_.fullCleanEveryPages);
                 if (vfs_ && !services::ConfigStore::save(*vfs_, config_)) {
                     recordError(core::Status::Fail(core::ErrorCode::kIoError));
-                    compositor_.showToast("Config save failed", state_.nowMs, 2200u);
+                    compositor_.showToast(
+                        services::i18n::tr(services::i18n::langFromConfig(config_.locale),
+                                           services::i18n::StrId::kErrorSaveFailed),
+                        state_.nowMs, 2200u);
                 }
                 syncScreenChrome(true);
                 break;
             case core::CommandType::kClearCache:
                 if (vfs_) (void)vfs_->clearDirectoryFiles(vfs::kPageIndexDir);
-                compositor_.showToast("Cache cleared", state_.nowMs, 1800u);
+                compositor_.showToast(
+                    services::i18n::tr(services::i18n::langFromConfig(config_.locale),
+                                       services::i18n::StrId::kSettingsCacheCleared),
+                    state_.nowMs, 1800u);
                 break;
             case core::CommandType::kEnterTransfer: {
                 if (state_.transferActive) break;
@@ -513,7 +535,16 @@ void AppRuntime::tick(uint32_t nowMs) {
         syncOverlayOwner();
         processCommands();
 
+        state_.autoTurnSeconds = autoTurn_.intervalSeconds();
+        state_.autoTurnActive = autoTurn_.isRunning();
+        state_.readingRunSeconds = readingRun_.activeSeconds();
+        state_.readingRunPages = readingRun_.pagesTurned();
+
         // Check idle auto-sleep timeout driven by active Screen's SleepPolicy.
+        // While auto-turn is actively running (below 30m cap & before EOF), keep reading awake.
+        if (autoTurn_.isRunning()) {
+            lastInteractionMs_ = nowMs;
+        }
         const uint32_t timeoutMs =
             services::idleTimeoutMs(top->sleepPolicy(), config_.autoSleepMinutes);
         if (timeoutMs > 0u && !sleepRequested_ && (nowMs - lastInteractionMs_) >= timeoutMs) {
@@ -558,7 +589,10 @@ bool AppRuntime::prepareForSleep(core::SleepReason reason) {
             powerState_ = state_.transferActive ? services::PowerState::kTransfer
                                                 : services::PowerState::kActive;
             lastInteractionMs_ = state_.nowMs;  // Do not retry every loop on full storage.
-            compositor_.showToast("Save failed - sleep aborted", state_.nowMs, 2500u);
+            compositor_.showToast(
+                services::i18n::tr(services::i18n::langFromConfig(config_.locale),
+                                   services::i18n::StrId::kErrorSleepAborted),
+                state_.nowMs, 2500u);
             return false;
         }
         tasks_.cancelAll();
@@ -567,6 +601,10 @@ bool AppRuntime::prepareForSleep(core::SleepReason reason) {
     } else {
         tasks_.cancelAll();
     }
+    readingRun_.onLeaveReader(state_.nowMs);
+    state_.readingRunSeconds = readingRun_.activeSeconds();
+    state_.readingRunPages = readingRun_.pagesTurned();
+    state_.autoTurnActive = false;
     if (vfs_) (void)vfs_->setReadOnly(vfs::kSdMountPoint, true);
     if (state_.transferActive) {
         state_.transferActive = false;
@@ -592,6 +630,8 @@ services::DiagnosticsSnapshot AppRuntime::diagnosticsSnapshot(const char* buildV
     snap.partialRefreshes = compositor_.partialRefreshCount();
     snap.fullRefreshes = compositor_.fullRefreshCount();
     snap.panelFailures = compositor_.flushFailureCount();
+    snap.readingRunSeconds = readingRun_.activeSeconds();
+    snap.readingRunPages = readingRun_.pagesTurned();
     return snap;
 }
 

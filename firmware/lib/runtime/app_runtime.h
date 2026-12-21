@@ -65,6 +65,10 @@ public:
     core::TaskRunner& tasks() { return tasks_; }
     const core::TaskRunner& tasks() const { return tasks_; }
     const AppRegistry& registry() const { return registry_; }
+    services::ReadingRun& readingRun() { return readingRun_; }
+    const services::ReadingRun& readingRun() const { return readingRun_; }
+    services::AutoTurnController& autoTurn() { return autoTurn_; }
+    const services::AutoTurnController& autoTurn() const { return autoTurn_; }
 
     // Resource accounting, power state, & diagnostics (ADR-0013, ADR-0019).
     void setTelemetry(const core::IResourceTelemetry* telemetry) { telemetry_ = telemetry; }
@@ -123,6 +127,8 @@ private:
     uikit::OverlaySlot overlaySlot_{};
     core::CommandQueue<8> commands_{};
     core::TaskRunner tasks_{};
+    services::ReadingRun readingRun_{};
+    services::AutoTurnController autoTurn_{};
     WorkArena arena_{};
 
     IScreen* stack_[kMaxStackDepth]{};

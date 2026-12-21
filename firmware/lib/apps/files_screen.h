@@ -10,7 +10,7 @@ public:
     FilesScreen();
     core::AppId appId() const override { return core::AppId::kFiles; }
     core::SleepPolicy sleepPolicy() const override { return core::SleepPolicy::kFiles; }
-    const char* barTitle() const override { return "Files"; }
+    const char* barTitle() const override;
 
     void onEnter(runtime::ScreenContext& ctx) override;
     void onSuspend(runtime::ScreenContext& ctx) override;
@@ -31,6 +31,7 @@ private:
     void syncList(core::Rect viewport);
     bool buildSelectedPath(char* out, size_t cap) const;
 
+    const services::Config* cfg_ = nullptr;
     runtime::WorkArena* arenaRef_ = nullptr;
     runtime::ArenaHandle<runtime::FilesWorkspace> wsHandle_{};
     char savedDir_[128]{};

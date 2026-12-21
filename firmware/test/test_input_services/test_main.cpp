@@ -3,14 +3,17 @@
 #include <cstdio>
 #include <cstring>
 
+#include "auto_turn.h"
 #include "config_store.h"
 #include "fhs_paths.h"
+#include "i18n_generated.h"
 #include "key_state_machine.h"
 #include "keymap.h"
 #include "lunar_calendar.h"
 #include "memo_slip.h"
 #include "mount_table.h"
 #include "power_policy.h"
+#include "reading_run.h"
 #include "record_store.h"
 #include "resource_package.h"
 #include "telemetry.h"
@@ -366,6 +369,77 @@ void test_resource_package_validation_space_and_atomic_recovery() {
                          .ok());
 }
 
+void test_i18n_catalog_lookup_and_locale_helpers() {
+    using namespace services::i18n;
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(Lang::kZhCn),
+                            static_cast<uint8_t>(langFromLocale("zh-CN")));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(Lang::kZhCn),
+                            static_cast<uint8_t>(langFromLocale("zh_TW")));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(Lang::kEn),
+                            static_cast<uint8_t>(langFromLocale("en-US")));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(Lang::kZhCn),
+                            static_cast<uint8_t>(langFromLocale("fr-FR")));
+    TEST_ASSERT_EQUAL_STRING("zh-CN", localeCode(Lang::kZhCn));
+    TEST_ASSERT_EQUAL_STRING("en", localeCode(Lang::kEn));
+    TEST_ASSERT_TRUE(localeShowLunar(Lang::kZhCn));
+    TEST_ASSERT_FALSE(localeShowLunar(Lang::kEn));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(Lang::kEn),
+                            static_cast<uint8_t>(nextLang(Lang::kZhCn)));
+    TEST_ASSERT_EQUAL_STRING("设置", tr(Lang::kZhCn, StrId::kSettingsTitle));
+    TEST_ASSERT_EQUAL_STRING("Settings", tr(Lang::kEn, StrId::kSettingsTitle));
+    TEST_ASSERT_EQUAL_STRING("晴", weatherConditionName(Lang::kZhCn, 1u));
+    TEST_ASSERT_EQUAL_STRING("Clear", weatherConditionName(Lang::kEn, 1u));
+    TEST_ASSERT_EQUAL_STRING("今天", weatherDaySlotName(Lang::kZhCn, 1u));
+    TEST_ASSERT_EQUAL_STRING("Today", weatherDaySlotName(Lang::kEn, 1u));
+
+    uint8_t buf[32]{};
+    const size_t n = readSampleBookBody(Lang::kEn, 0u, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_UINT(sizeof(buf), n);
+}
+
+void test_auto_turn_and_reading_run_services() {
+    services::AutoTurnController at;
+    TEST_ASSERT_EQUAL_UINT16(0u, at.intervalSeconds());
+    at.setIntervalSeconds(5u, 1000u);  // below 10s clamps to 0
+    TEST_ASSERT_EQUAL_UINT16(0u, at.intervalSeconds());
+    at.setIntervalSeconds(15u, 1000u);
+    TEST_ASSERT_EQUAL_UINT16(15u, at.intervalSeconds());
+    TEST_ASSERT_FALSE(at.poll(1000u, true, false));  // enters reader
+    TEST_ASSERT_TRUE(at.isRunning());
+    TEST_ASSERT_FALSE(at.poll(15000u, true, false));  // 14s elapsed
+    TEST_ASSERT_TRUE(at.poll(16000u, true, false));   // 15s elapsed -> turn!
+    TEST_ASSERT_FALSE(at.poll(20000u, false, false)); // paused outside reader
+    TEST_ASSERT_FALSE(at.isRunning());
+    // Re-enter and hit EOF -> stops cleanly
+    TEST_ASSERT_FALSE(at.poll(21000u, true, false));
+    TEST_ASSERT_FALSE(at.poll(22000u, true, true));
+    TEST_ASSERT_TRUE(at.stoppedByEof());
+    TEST_ASSERT_FALSE(at.isRunning());
+    // Manual interaction clears EOF & hits 30m cap
+    at.onManualInteraction(30000u);
+    TEST_ASSERT_FALSE(at.stoppedByEof());
+    TEST_ASSERT_FALSE(at.poll(30000u + services::AutoTurnController::kMaxContinuousMs, true, false));
+    TEST_ASSERT_TRUE(at.stoppedByCap());
+
+    services::ReadingRun rr;
+    rr.onEnterReader(1000u);
+    rr.tick(61000u);  // +60s
+    TEST_ASSERT_EQUAL_UINT32(60u, rr.activeSeconds());
+    // Idle past 3-minute cutoff (180s): only remaining 120s credited
+    rr.tick(301000u);
+    TEST_ASSERT_EQUAL_UINT32(180u, rr.activeSeconds());
+    // Page turn resumes active accumulation
+    rr.onPageTurn(302000u, 1u);
+    rr.tick(362000u);
+    TEST_ASSERT_EQUAL_UINT32(240u, rr.activeSeconds());
+    TEST_ASSERT_EQUAL_UINT32(1u, rr.pagesTurned());
+    char dur[24]{};
+    rr.formatDurationWith(dur, sizeof(dur), "%um", "%uh%02um");
+    TEST_ASSERT_EQUAL_STRING("4m", dur);
+    rr.onLeaveReader(362000u);
+    TEST_ASSERT_FALSE(rr.inReader());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_input_state_machine_and_keymaps);
@@ -373,5 +447,7 @@ int main() {
     RUN_TEST(test_weather_and_memo_slip_dual_copy_stores);
     RUN_TEST(test_lunar_telemetry_and_power_policy);
     RUN_TEST(test_resource_package_validation_space_and_atomic_recovery);
+    RUN_TEST(test_i18n_catalog_lookup_and_locale_helpers);
+    RUN_TEST(test_auto_turn_and_reading_run_services);
     return UNITY_END();
 }

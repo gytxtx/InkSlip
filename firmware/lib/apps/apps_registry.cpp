@@ -1,6 +1,7 @@
 #include "apps_registry.h"
 #include "fhs_paths.h"
 #include "files_screen.h"
+#include "i18n_generated.h"
 #include "icons.h"
 #include "launcher_screen.h"
 #include "memo_slip.h"
@@ -92,6 +93,9 @@ void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const core::Rect vp = canvas.bounds();
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
+    const auto lang = services::i18n::langFromConfig(cfg.locale);
+    using services::i18n::StrId;
+    using services::i18n::tr;
 
     if (reason == core::SleepReason::kLowBattery) {
         canvas.clear(true);
@@ -99,9 +103,9 @@ void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                                      static_cast<int16_t>(vp.h / 2 - 28),
                                      gfx::icons::kBatteryLow24, 24, 24, true);
         font.drawTextCentered(canvas, 8, static_cast<int16_t>(vp.h / 2 + 2),
-                              static_cast<uint16_t>(vp.w - 16), "Low Battery Sleep (<3.3V)", true);
+                              static_cast<uint16_t>(vp.w - 16), tr(lang, StrId::kStandbyLowBatTitle), true);
         font.drawTextCentered(canvas, 8, static_cast<int16_t>(vp.h / 2 + 20),
-                              static_cast<uint16_t>(vp.w - 16), "Charge and press wake key", true);
+                              static_cast<uint16_t>(vp.w - 16), tr(lang, StrId::kStandbyWakeHint), true);
         font.setTargetPixelSize(prevPx);
         return;
     }
@@ -132,16 +136,36 @@ void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     // Default: ProgressCard standby screen
     canvas.clear(true);
     canvas.drawRoundRect(6, 6, static_cast<int16_t>(vp.w - 12), static_cast<int16_t>(vp.h - 12), 2, true);
-    font.drawTextCentered(canvas, 12, 16, static_cast<uint16_t>(vp.w - 24), "InkSlip  Standby", true);
-    const char* bookName = cfg.lastBookPath[0] ? vfs::baseName(cfg.lastBookPath) : "Ready to read";
-    font.drawTextCentered(canvas, 12, static_cast<int16_t>(vp.h / 2 - 8),
+    font.drawTextCentered(canvas, 12, 16, static_cast<uint16_t>(vp.w - 24),
+                          tr(lang, StrId::kStandbyHeader), true);
+    const char* bookName = cfg.lastBookPath[0] ? vfs::baseName(cfg.lastBookPath)
+                                               : tr(lang, StrId::kStandbyNoRecentBook);
+    font.drawTextCentered(canvas, 12, static_cast<int16_t>(vp.h / 2 - 12),
                           static_cast<uint16_t>(vp.w - 24), bookName, true);
-    char status[48];
+    if (state.readingRunSeconds >= 60u || state.readingRunPages > 0u) {
+        char dur[24]{};
+        const uint32_t totalMin = state.readingRunSeconds / 60u;
+        if (totalMin < 60u) {
+            std::snprintf(dur, sizeof(dur), services::i18n::durationMinutesFmt(lang),
+                          static_cast<unsigned>(totalMin));
+        } else {
+            std::snprintf(dur, sizeof(dur), services::i18n::durationHoursMinutesFmt(lang),
+                          static_cast<unsigned>(totalMin / 60u),
+                          static_cast<unsigned>(totalMin % 60u));
+        }
+        char runLine[64]{};
+        std::snprintf(runLine, sizeof(runLine), "%s %s  %lu",
+                      tr(lang, StrId::kReaderReadingTimeLabel), dur,
+                      static_cast<unsigned long>(state.readingRunPages));
+        font.drawTextCentered(canvas, 12, static_cast<int16_t>(vp.h / 2 + 6),
+                              static_cast<uint16_t>(vp.w - 24), runLine, true);
+    }
+    char status[64];
     if (state.batteryValid) {
-        std::snprintf(status, sizeof(status), "Battery %u%%  Press Left Key to Wake",
+        std::snprintf(status, sizeof(status), tr(lang, StrId::kStandbyBatWakeFmt),
                       static_cast<unsigned>(state.batteryPct));
     } else {
-        std::snprintf(status, sizeof(status), "Press Left Key to Wake");
+        std::snprintf(status, sizeof(status), "%s", tr(lang, StrId::kStandbyWakeHint));
     }
     font.drawTextCentered(canvas, 12, static_cast<int16_t>(vp.h - 24),
                           static_cast<uint16_t>(vp.w - 24), status, true);

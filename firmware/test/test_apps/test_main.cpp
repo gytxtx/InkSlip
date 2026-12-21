@@ -5,11 +5,14 @@
 
 #include "app_runtime.h"
 #include "apps_registry.h"
+#include "book_repository.h"
 #include "canvas.h"
 #include "emergency_font.h"
 #include "fhs_paths.h"
 #include "font_renderer.h"
+#include "i18n_generated.h"
 #include "memo_slip.h"
+#include "reader_screen.h"
 #include "record_store.h"
 
 namespace {
@@ -246,8 +249,149 @@ void test_all_7_apps_navigation_and_standby_on_dual_viewports() {
     TEST_ASSERT_GREATER_THAN_INT(100, ink);
 }
 
+void test_i18n_ui_switching_and_reader_experience_features() {
+    SimBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+
+    // Create a multi-page UTF-8 book (~1600 bytes -> many pages on 296x128).
+    char book[1600]{};
+    size_t pos = 0;
+    for (int i = 1; i <= 32 && pos + 48 < sizeof(book); ++i) {
+        pos += static_cast<size_t>(std::snprintf(
+            book + pos, sizeof(book) - pos,
+            "Line %02d: InkSlip reading test content for pagination.\n", i));
+    }
+    TEST_ASSERT_TRUE(vfs.writeAll("/books/long.txt",
+                                  reinterpret_cast<const uint8_t*>(book), pos));
+
+    runtime::AppRuntime rt;
+    rt.init(&vfs, core::kCapWifi | core::kCapRtc | core::kCapTempHumi);
+    apps::registerAllApps(rt);
+
+    static gfx::StaticFramebuffer<296, 128> fb;
+    gfx::Canvas canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    NullPanel panel;
+
+    rt.start(canvas.bounds(), 1000u);
+
+    // 1. Switch locale in SettingsScreen (default zh-CN -> en)
+    rt.commands().push(core::Command::pushApp(core::AppId::kSettings));
+    rt.processCommands();
+    TEST_ASSERT_EQUAL_STRING("设置", rt.topScreen()->barTitle());
+    // Item 0 is Language -> Confirm opens OptionPicker -> Next selects English -> Confirm saves
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1100u));
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 1200u));
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1300u));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LocaleId::kEn), rt.config().locale);
+    TEST_ASSERT_EQUAL_STRING("Settings", rt.topScreen()->barTitle());
+
+    // 2. Open long.txt in ReaderScreen
+    rt.commands().push(core::Command::openBook("/books/long.txt"));
+    rt.processCommands();
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::AppId::kReader),
+                            static_cast<uint8_t>(rt.topScreen()->appId()));
+    auto* rdr = static_cast<apps::ReaderScreen*>(rt.topScreen());
+    rt.render(canvas, font, panel);
+    TEST_ASSERT_EQUAL_UINT32(0u, rdr->currentPage());
+
+    // 3. ReadingRun timer + manual page turns
+    rt.tick(61000u);  // +60s active reading
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 62000u));
+    rt.render(canvas, font, panel);
+    TEST_ASSERT_EQUAL_UINT32(1u, rdr->currentPage());
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT32(60u, rt.readingRun().activeSeconds());
+    TEST_ASSERT_EQUAL_UINT32(1u, rt.readingRun().pagesTurned());
+    TEST_ASSERT_EQUAL_UINT32(1u, rt.diagnosticsSnapshot().readingRunPages);
+
+    // 4. Enable Auto Page Turn (15s) via Reader Menu -> Type (idx 3) -> Auto Turn (idx 2) -> 15s (idx 1)
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 63000u));  // Menu
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63100u));     // 1: Jump
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63200u));     // 2: Bookmark
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63300u));     // 3: Type
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 63400u));  // Open Type
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63500u));     // 1: Orientation
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63600u));     // 2: Auto Turn
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 63700u));  // Open Auto Turn
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 63800u));     // 1: 15s
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 63900u));  // Confirm 15s
+    TEST_ASSERT_EQUAL_UINT16(15u, rt.autoTurn().intervalSeconds());
+
+    // First tick enters auto-turn running state; tick +15s turns page automatically!
+    rt.tick(64000u);
+    TEST_ASSERT_TRUE(rt.autoTurn().isRunning());
+    rt.tick(79000u);
+    rt.render(canvas, font, panel);
+    TEST_ASSERT_EQUAL_UINT32(2u, rdr->currentPage());
+    TEST_ASSERT_EQUAL_UINT32(2u, rt.readingRun().pagesTurned());
+
+    // Disable auto-turn so remaining tests are deterministic
+    rt.autoTurn().setIntervalSeconds(0u, 80000u);
+
+    // 5. Percentage Jump: Menu -> Jump (idx 1) -> Progress Slider (idx 0) -> Next (+5%) -> Confirm
+    const uint32_t beforeJumpOff = rdr->currentOffset();
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 81000u));  // Menu
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 81100u));     // 1: Jump
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 81200u));  // Open Jump
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 81300u));  // 0: Progress Slider
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 81400u));     // +5%
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 81500u));     // +10%
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 81600u));     // +15%
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 81700u));     // +20%
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 81800u));  // Apply
+    rt.render(canvas, font, panel);
+    TEST_ASSERT_GREATER_THAN_UINT32(beforeJumpOff, rdr->currentOffset());
+
+    // Catch up PageIndex to currentOffset so Page Jump can jump back to Page 1
+    for (int t = 0; t < 20; ++t) {
+        rt.tick(82000u + static_cast<uint32_t>(t) * 100u);
+    }
+
+    // 6. Page Number Jump: Menu -> Jump (idx 1) -> Jump to Page (idx 1) -> Prev back to P.1 -> Confirm
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 85000u));  // Menu
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 85100u));     // 1: Jump
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 85200u));  // Open Jump
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 85300u));     // 1: Page Number
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 85400u));  // Open Page Stepper
+    for (int k = 0; k < 20; ++k) {
+        rt.dispatchEvent(core::Event::makeAction(core::Action::kPrev, 85500u + static_cast<uint32_t>(k) * 10u));
+    }
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 86000u));  // Jump to P.1
+    rt.render(canvas, font, panel);
+    TEST_ASSERT_EQUAL_UINT32(0u, rdr->currentPage());
+    TEST_ASSERT_EQUAL_UINT32(0u, rdr->currentOffset());
+
+    // 7. Manual Encoding Switch: Menu -> Type (idx 3) -> Encoding (idx 3) -> UTF-16LE (idx 2) -> Confirm
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 87000u));  // Menu
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87100u));     // 1
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87200u));     // 2
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87300u));     // 3: Type
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 87400u));  // Open Type
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87500u));     // 1: Orientation
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87600u));     // 2: Auto Turn
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87700u));     // 3: Encoding
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 87800u));  // Open Encoding Picker
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 87900u));     // 1: UTF-8
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 88000u));     // 2: UTF-16LE
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 88100u));  // Apply UTF-16LE
+    rt.render(canvas, font, panel);
+
+    // Verify BookState persisted the encoding preference
+    reader::BookRepository repo(vfs);
+    reader::TxtDocument checkDoc;
+    reader::BookState checkState;
+    TEST_ASSERT_TRUE(repo.openBook("/books/long.txt", checkDoc, checkState));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(reader::EncodingPreference::kUtf16LE),
+                            static_cast<uint8_t>(checkState.preference()));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(reader::TextEncoding::kUtf16LE),
+                            static_cast<uint8_t>(checkDoc.encoding()));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_all_7_apps_navigation_and_standby_on_dual_viewports);
+    RUN_TEST(test_i18n_ui_switching_and_reader_experience_features);
     return UNITY_END();
 }

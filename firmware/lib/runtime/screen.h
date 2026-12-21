@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include "auto_turn.h"
 #include "command_queue.h"
 #include "compositor.h"
 #include "config_generated.h"
@@ -9,6 +10,7 @@
 #include "layer.h"
 #include "mount_table.h"
 #include "overlay_slot.h"
+#include "reading_run.h"
 #include "telemetry.h"
 #include "types.h"
 #include "weather_cache.h"
@@ -32,6 +34,10 @@ struct AppState {
     bool indoorValid = false;
     bool sdMounted = false;
     bool transferActive = false;
+    uint16_t autoTurnSeconds = 0u;
+    bool autoTurnActive = false;
+    uint32_t readingRunSeconds = 0u;
+    uint32_t readingRunPages = 0u;
     char pendingBookPath[128]{};
     services::WeatherSnapshot weather{};
 };
@@ -48,6 +54,8 @@ struct ScreenContext {
     WorkArena& arena;
     const AppRegistry& registry;
     core::TaskRunner& tasks;
+    services::ReadingRun& readingRun;
+    services::AutoTurnController& autoTurn;
     uint32_t screenGeneration;
 };
 

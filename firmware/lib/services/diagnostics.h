@@ -42,6 +42,8 @@ struct DiagnosticsSnapshot {
     uint32_t partialRefreshes = 0u;
     uint32_t fullRefreshes = 0u;
     uint32_t panelFailures = 0u;
+    uint32_t readingRunSeconds = 0u;
+    uint32_t readingRunPages = 0u;
 };
 
 }  // namespace services

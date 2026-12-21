@@ -18,6 +18,8 @@ jobs:
         run: pip install -U platformio pillow
       - name: Validate single-source schema and generated bindings
         run: python tools/gen_schema.py --check
+      - name: Validate localization catalogs and generated bindings
+        run: python tools/gen_i18n.py --check
       - name: Verify Emergency Font and standalone 12px RFNT generation
         run: python tools/gen_builtin_fonts.py --force --rfnt-out tools/fonts/fusion12.rfnt
       - name: Run native unit tests

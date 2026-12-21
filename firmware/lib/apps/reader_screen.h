@@ -32,6 +32,14 @@ private:
     static constexpr uint16_t kDlgMenu = 301u;
     static constexpr uint16_t kDlgFontSize = 302u;
     static constexpr uint16_t kDlgChapters = 303u;
+    static constexpr uint16_t kDlgJumpMenu = 304u;
+    static constexpr uint16_t kDlgJumpPercent = 305u;
+    static constexpr uint16_t kDlgJumpPage = 306u;
+    static constexpr uint16_t kDlgBookmarks = 307u;
+    static constexpr uint16_t kDlgTypeMenu = 308u;
+    static constexpr uint16_t kDlgAutoTurn = 309u;
+    static constexpr uint16_t kDlgEncoding = 310u;
+    static constexpr uint16_t kDlgBookInfo = 311u;
 
     runtime::ReaderWorkspace* workspace() const;
     void mountWorkspaceAndBook(runtime::ScreenContext& ctx, const char* bookPath, bool preserveOffset);
@@ -44,6 +52,9 @@ private:
     void openPageIndexForLayout(runtime::ReaderWorkspace& ws, uint32_t idxHash);
     void reflowCurrentPage(const gfx::FontRenderer& font, core::Rect viewport);
     bool persistProgress(runtime::ScreenContext& ctx);
+    bool advanceToNextPage(runtime::ScreenContext& ctx, bool showEofToast);
+    void applyEncodingPreference(runtime::ScreenContext& ctx, runtime::ReaderWorkspace& ws,
+                                 reader::EncodingPreference pref);
 
     class ChapterScanTask final : public core::ICooperativeTask {
     public:
@@ -72,14 +83,18 @@ private:
     runtime::ArenaHandle<runtime::ReaderWorkspace> wsHandle_{};
     ChapterScanTask chapterTask_{};
     const services::Config* cfgRef_ = nullptr;
+    const services::ReadingRun* readingRunRef_ = nullptr;
+    const services::AutoTurnController* autoTurnRef_ = nullptr;
     reader::BookIdentity identity_{};
     char bookPath_[128]{};
     bool showSystemBar_ = true;
     bool portrait_ = false;
     bool layoutDirty_ = true;
     bool progressDirty_ = false;
+    bool notifiedAutoTurnCap_ = false;
     uint32_t currentOffset_ = 0u;
     uint32_t currentPage_ = 0u;
+    uint32_t lastFooterMinute_ = 0u;
     uint8_t unsavedTurns_ = 0u;
     core::Rect lastViewport_{};
     reader::PageLayout page_{};
