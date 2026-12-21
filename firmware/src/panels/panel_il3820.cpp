@@ -44,10 +44,15 @@ bool PanelIl3820::resetHardware() {
 bool PanelIl3820::waitBusy(uint32_t timeoutMs) {
     const uint32_t start = platform::millisNow();
     while (digitalRead(board::kPinEpdBusy) == HIGH) {
-        if ((platform::millisNow() - start) >= timeoutMs) return false;
+        if ((platform::millisNow() - start) >= timeoutMs) {
+            busyMs_ = platform::millisNow() - start;
+            ++timeouts_;
+            return false;
+        }
         platform::delayMs(1u);
         platform::yieldCpu();
     }
+    busyMs_ = platform::millisNow() - start;
     return true;
 }
 
@@ -194,6 +199,7 @@ bool PanelIl3820::triggerUpdate(bool partial) {
     sendCommand(0x22u);  // Display Update Control 2
     sendData(partial ? 0xC4u : 0xC7u);
     sendCommand(0x20u);  // Master Activation
+    refreshHeap_ = platform::freeHeapBytes();
     return waitBusy(4000u);
 }
 
@@ -209,6 +215,7 @@ bool PanelIl3820::flush(const uint8_t* framebuffer, uint16_t width, uint16_t hei
     drivers::BusGuard guard(bus_, drivers::BusMode::kSpiEpd);
     if (!guard.acquired()) return false;
 
+    const uint32_t start = platform::millisNow();
     const bool partial = (mode != core::RefreshMode::kFullClean);
     if (!initController(partial)) return false;
 
@@ -243,12 +250,13 @@ bool PanelIl3820::flush(const uint8_t* framebuffer, uint16_t width, uint16_t hei
     }
     // IL3820 ping-pong dual-RAM sync: mirror the written region into the second RAM bank.
     writeRegion(framebuffer, width, height, portrait, px, py, pw, ph);
+    lastFlushMs_ = platform::millisNow() - start;
     return true;
 }
 
 void PanelIl3820::powerOff() {
     drivers::BusGuard guard(bus_, drivers::BusMode::kSpiEpd);
-    if (!initialized_) return;
+    if (!guard.acquired() || !initialized_) return;
     sendCommand(0x22u);
     sendData(0x83u);
     sendCommand(0x20u);
@@ -257,7 +265,7 @@ void PanelIl3820::powerOff() {
 
 void PanelIl3820::hibernate() {
     drivers::BusGuard guard(bus_, drivers::BusMode::kSpiEpd);
-    if (!initialized_) return;
+    if (!guard.acquired() || !initialized_) return;
     sendCommand(0x10u);  // Enter Deep Sleep mode
     sendData(0x01u);
     initialized_ = false;

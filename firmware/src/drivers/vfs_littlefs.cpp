@@ -12,13 +12,10 @@ namespace drivers {
 
 bool VfsLittleFs::begin() {
 #if INKSLIP_TARGET_ESP32_FAMILY
-    mounted_ = LittleFS.begin(true);
+    mounted_ = LittleFS.begin(false);
 #else
-    mounted_ = LittleFS.begin();
-    if (!mounted_) {
-        LittleFS.format();
-        mounted_ = LittleFS.begin();
-    }
+    // The Core also defaults to auto-format. Only explicit provisioning may erase.
+    mounted_ = LittleFS.setConfig(LittleFSConfig(false)) && LittleFS.begin();
 #endif
     if (mounted_) {
         // Ensure canonical Linux FHS directories exist (ADR-0009).
@@ -27,7 +24,11 @@ bool VfsLittleFs::begin() {
             "/var/state/books", "/var/cache", "/var/cache/idx", "/books", "/fonts"
         };
         for (const char* d : dirs) {
-            if (!LittleFS.exists(d)) LittleFS.mkdir(d);
+            if (!LittleFS.exists(d) && !LittleFS.mkdir(d)) {
+                LittleFS.end();
+                mounted_ = false;
+                break;
+            }
         }
     }
     return mounted_;
@@ -45,6 +46,13 @@ core::VfsStat VfsLittleFs::stat(const char* relPath) const {
 
 size_t VfsLittleFs::readAt(const char* relPath, uint32_t offset, uint8_t* dst, size_t len) const {
     if (!mounted_ || !relPath || !dst || len == 0u) return 0u;
+    if (std::strcmp(relPath, vfs::kSystemDefaultFont) == 0) {
+        // RFNT binary searches perform many tiny seeks. Reuse the read handle
+        // only for this immutable resource and only within a single loop.
+        if (!systemFont_) systemFont_ = LittleFS.open(relPath, "r");
+        if (!systemFont_ || !systemFont_.seek(offset, SeekSet)) return 0u;
+        return systemFont_.read(dst, len);
+    }
     File f = LittleFS.open(relPath, "r");
     if (!f || f.isDirectory()) return 0u;
     if (offset > 0u && !f.seek(offset, SeekSet)) {

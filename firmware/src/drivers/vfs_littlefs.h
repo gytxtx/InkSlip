@@ -13,6 +13,8 @@ namespace drivers {
 class VfsLittleFs final : public core::IVfsBackend {
 public:
     bool begin();
+    // The platform owns the read-only system font handle for at most one iteration.
+    void finishReads() { if (systemFont_) systemFont_.close(); }
 
     bool isMounted() const override { return mounted_; }
     bool isReadOnly() const override { return false; }
@@ -28,6 +30,7 @@ public:
 
 private:
 #if INKSLIP_TARGET_EMBEDDED
+    mutable File systemFont_;
     class StreamWriter final : public core::IStreamWriter {
     public:
         bool open(const char* path);

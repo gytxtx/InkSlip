@@ -11,6 +11,10 @@ class PanelIl3820 final : public core::IPanel {
 public:
     explicit PanelIl3820(drivers::BusManager& bus) : bus_(bus) {}
 
+    uint32_t refreshHeap() const { return refreshHeap_; }
+    uint32_t lastFlushMs() const { return lastFlushMs_; }
+    uint32_t busyMs() const { return busyMs_; }
+    uint32_t timeouts() const { return timeouts_; }
     bool init() override;
     bool flush(const uint8_t* framebuffer, uint16_t width, uint16_t height,
                bool portrait, core::RefreshMode mode, core::Rect dirty) override;
@@ -32,6 +36,10 @@ private:
     bool triggerUpdate(bool partial);
 
     drivers::BusManager& bus_;
+    uint32_t refreshHeap_ = 0;
+    uint32_t lastFlushMs_ = 0;
+    uint32_t busyMs_ = 0;
+    uint32_t timeouts_ = 0;
     bool initialized_ = false;
     bool inverted_ = false;
     bool lastPartial_ = false;

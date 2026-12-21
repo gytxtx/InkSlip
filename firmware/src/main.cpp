@@ -350,30 +350,13 @@ int main(int argc, char** argv) {
 #include "drivers/vfs_sd.h"
 #include "panels/panel_il3820.h"
 #include "platform/platform_hal.h"
+#include "platform/runtime_telemetry.h"
+#include "config_store.h"
+#if defined(INKSLIP_BRINGUP) && defined(FIRMWARE_TARGET_ESP8266)
+#include "platform/bringup_esp8266.h"
+#endif
 
 namespace {
-
-class PlatformTelemetry final : public core::IResourceTelemetry {
-public:
-    core::RuntimeMemoryTelemetry sample(core::RuntimePhase phase) const override {
-        const uint32_t freeHeap = platform::freeHeapBytes();
-        if (minFreeHeap_ == 0u || freeHeap < minFreeHeap_) {
-            minFreeHeap_ = freeHeap;
-        }
-        core::RuntimeMemoryTelemetry t{};
-        t.phase = phase;
-        t.heapValid = true;
-        t.stackValid = true;
-        t.freeHeapBytes = freeHeap;
-        t.largestFreeBlockBytes = platform::maxFreeBlockBytes();
-        t.minFreeHeapBytes = minFreeHeap_;
-        t.stackHeadroomBytes = platform::freeStackBytes();
-        return t;
-    }
-
-private:
-    mutable uint32_t minFreeHeap_ = 0u;
-};
 
 // All large buffers zero-initialized in .bss (ADR-0011).
 gfx::StaticFramebuffer<board::kDisplayWidth, board::kDisplayHeight> gFb;
@@ -385,7 +368,7 @@ drivers::InputDriver gInput(gBus);
 panels::PanelIl3820 gPanel(gBus);
 vfs::MountTable gVfs;
 runtime::AppRuntime gRuntime;
-PlatformTelemetry gTelemetry;
+platform::RuntimeTelemetry gTelemetry;
 gfx::EmergencyFont gEmergencyFont;
 telemetry::Clock gClock;
 telemetry::BatteryFilter gBatFilter;
@@ -398,11 +381,14 @@ inline uint8_t batteryPercentFromVolts(float v) {
 
 uint32_t gLastBatMs = 0;
 uint32_t gLastSensorMs = 0;
+#if !defined(FIRMWARE_TARGET_ESP8266)
 bool gLowPowerActive = false;
+#endif
 
 void handleSleep(void*, core::SleepReason reason) {
     // Hardware deep-sleep teardown sequence (ADR-0019):
     // 1. Stop any active network activity
+    gLittleFs.finishReads();
     platform::stopNetwork();
     // 2. Render StandbyScreen while VFS is still readable (e.g. MemoSlip/Wallpaper)
     gfx::Canvas canvas = gFb.makeCanvas();
@@ -411,20 +397,29 @@ void handleSleep(void*, core::SleepReason reason) {
     // 3. Release MicroSD handles before panel hibernate & deep sleep
     gSd.end();
     // 4. Flush panel with bounded BUSY timeout, then hibernate panel and return bus to kIdle
-    (void)gPanel.flush(canvas.data(), canvas.physWidth(), canvas.physHeight(), false,
-                       core::RefreshMode::kFullClean, canvas.bounds());
+    if (!gPanel.flush(canvas.data(), canvas.physWidth(), canvas.physHeight(), false,
+                      core::RefreshMode::kFullClean, canvas.bounds())) {
+        Serial.println(F("standby flush failed"));
+    }
+    gTelemetry.report(gRuntime, gPanel, gSd, millis(), true);
+    Serial.flush();
     gPanel.hibernate();
     gBus.release();
     platform::deepSleepForever();
 }
 
 void handleStorageClear(void*) {
+    gLittleFs.finishReads();
     platform::stopNetwork();
     gSd.end();
     gfx::Canvas canvas = gFb.makeCanvas();
     canvas.clear(true);
-    (void)gPanel.flush(canvas.data(), canvas.physWidth(), canvas.physHeight(), false,
-                       core::RefreshMode::kFullClean, canvas.bounds());
+    if (!gPanel.flush(canvas.data(), canvas.physWidth(), canvas.physHeight(), false,
+                      core::RefreshMode::kFullClean, canvas.bounds())) {
+        Serial.println(F("standby flush failed"));
+    }
+    gTelemetry.report(gRuntime, gPanel, gSd, millis(), true);
+    Serial.flush();
     gPanel.hibernate();
     gBus.release();
     platform::deepSleepForever();
@@ -437,18 +432,34 @@ void handleReboot(void*) { platform::reboot(); }
 void setup() {
     platform::earlyInit();
     platform::initSerial(board::kSerialTxOnly ? 74880u : 115200u, board::kSerialTxOnly);
+#if defined(FIRMWARE_TARGET_ESP8266)
+    Serial.printf_P(PSTR("InkSlip reset=%s flashHz=%u mode=%u sketch=%u ota=%u\n"),
+                    services::resetReasonTag(static_cast<services::ResetReason>(platform::resetReasonCode())),
+                    ESP.getFlashChipSpeed(), ESP.getFlashChipMode(), ESP.getSketchSize(), ESP.getFreeSketchSpace());
+#endif
     gBus.init(0u);
 
     if (gLittleFs.begin()) gVfs.mount("/", &gLittleFs, false);
+    const uint32_t sdStart = millis();
     if (gSd.begin()) gVfs.mount(vfs::kSdMountPoint, &gSd, true);
 
+    const uint32_t sdMs = millis() - sdStart;
     runtime::RuntimeHooks hooks{};
+    hooks.microsNow = []() -> uint32_t { return micros(); };
     hooks.onSleep = handleSleep;
     hooks.onStorageClear = handleStorageClear;
     hooks.onReboot = handleReboot;
 
     gRuntime.init(&gVfs, board::kBoardCaps, hooks);
     gRuntime.setTelemetry(&gTelemetry);
+    const bool fresh = gLittleFs.isMounted() && !gVfs.exists(vfs::kConfigPath) &&
+                       !gVfs.exists("/etc/config.cfg.bak");
+    const bool configOk = fresh ? services::ConfigStore::save(gVfs, gRuntime.config())
+                                : gRuntime.loadedConfig();
+    Serial.printf("fs=%u new=%u config=%u sd=%u sdInitMs=%u fontBytes=%u\n",
+                  gLittleFs.isMounted(), fresh, configOk, gSd.isMounted(), unsigned(sdMs),
+                  unsigned(gVfs.stat(vfs::kSystemDefaultFont).size));
+    gTelemetry.report(gRuntime, gPanel, gSd, millis(), true);
     gRuntime.setResetReason(static_cast<services::ResetReason>(platform::resetReasonCode()));
     apps::registerAllApps(gRuntime);
     gInput.setRightKeyMode(gRuntime.config().rightKeyPin);
@@ -459,19 +470,27 @@ void setup() {
         gClock.sync(rtcUtc, true, nowMs);
     }
 
-    gPanel.init();
+    const bool panelOk = gPanel.init();
+    Serial.printf("rtc=%u panelInit=%u\n", gClock.onRtc(), panelOk);
     gfx::Canvas canvas = gFb.makeCanvas();
     canvas.clear(true);
     gRuntime.start(canvas.bounds(), nowMs);
+    if (!configOk) gRuntime.compositor().showToast("Check LittleFS / config", nowMs, 4000u);
     gfx::FontRenderer font(&gEmergencyFont);
     gRuntime.render(canvas, font, gPanel);
+    gLittleFs.finishReads();
+    gTelemetry.report(gRuntime, gPanel, gSd, millis(), true);
 }
 
 void loop() {
     const uint32_t nowMs = platform::millisNow();
+#if defined(INKSLIP_BRINGUP) && defined(FIRMWARE_TARGET_ESP8266)
+    platform::runBringupStep(gRuntime, nowMs);
+#endif
     bool keyDown = false;
     const core::Action act = gInput.poll(nowMs, keyDown);
     if (act != core::Action::kNone) {
+        Serial.printf("action=%u rightPin=%u\n", unsigned(act), gBus.rightKeyPin());
         gRuntime.dispatchEvent(core::Event::makeAction(act, nowMs));
     }
 
@@ -509,12 +528,36 @@ void loop() {
     gRuntime.tick(nowMs);
     gfx::Canvas canvas = gFb.makeCanvas();
     gfx::FontRenderer font(&gEmergencyFont);
-    gRuntime.render(canvas, font, gPanel);
-
+    // A failed BUSY wait must not trigger back-to-back reset/refresh cycles.
+    static uint32_t failedAt = 0;
+    static bool retryPending = false;
+    core::RefreshMode refresh = core::RefreshMode::kNone;
+    if (!keyDown && (!retryPending || nowMs - failedAt >= 5000u)) {
+        const auto failures = gRuntime.compositor().flushFailureCount();
+        refresh = gRuntime.render(canvas, font, gPanel);
+        retryPending = failures != gRuntime.compositor().flushFailureCount();
+        if (retryPending) failedAt = millis();
+    }
+    const bool changed = refresh != core::RefreshMode::kNone || act != core::Action::kNone;
+#if defined(INKSLIP_BRINGUP) && defined(FIRMWARE_TARGET_ESP8266)
+    if (changed && gRuntime.currentPhase() == core::RuntimePhase::kReading) {
+        auto* reader = static_cast<apps::ReaderScreen*>(gRuntime.topScreen());
+        Serial.printf_P(PSTR("offset=%u readError=%u ext=%u\n"), reader->currentOffset(),
+                        reader->hasReadError(), gRuntime.arena().reader()->externalFont.isOpen());
+    }
+#endif
+    gLittleFs.finishReads();
+#if defined(FIRMWARE_TARGET_ESP8266)
+    // Core 3.1.2 restores F_CPU before every loop(). Slow only the idle wait,
+    // after all timing-sensitive SPI, I2C and filesystem work is done.
+    if (plan.cpuLowPower) platform::setCpuLowPower(true);
+#else
     if (plan.cpuLowPower != gLowPowerActive) {
         gLowPowerActive = plan.cpuLowPower;
         platform::setCpuLowPower(gLowPowerActive);
     }
+#endif
+    gTelemetry.report(gRuntime, gPanel, gSd, nowMs, changed);
     platform::delayMs(plan.pollDelayMs);
 }
 #endif
