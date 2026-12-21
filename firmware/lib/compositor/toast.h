@@ -1,0 +1,31 @@
+#pragma once
+
+#include <cstdint>
+#include "layer.h"
+
+namespace compositor {
+
+// L3 non-blocking Toast strip anchored near bottom-center of the viewport (GLOSSARY: Toast).
+class Toast final : public ILayer {
+public:
+    static constexpr int16_t kHeight = 20;
+    static constexpr int16_t kBottomMargin = 6;
+
+    void show(const char* message, uint32_t nowMs, uint16_t durationMs = 2000u);
+    void clear();
+
+    // Returns true if toast expired on this tick (caller should invalidate previous bounds).
+    bool tick(uint32_t nowMs);
+
+    bool visible() const override { return active_; }
+    core::Rect bounds(core::Rect viewport) const override;
+    void render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
+                core::Rect viewport, core::Rect damage) override;
+
+private:
+    bool active_ = false;
+    uint32_t expireAtMs_ = 0;
+    char message_[64]{};
+};
+
+}  // namespace compositor

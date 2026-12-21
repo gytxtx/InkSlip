@@ -1,0 +1,180 @@
+#include <unity.h>
+
+#include <cstring>
+
+#include "canvas.h"
+#include "emergency_font.h"
+#include "font_renderer.h"
+#include "icons.h"
+#include "qr_code.h"
+#include "stream_rfnt_font.h"
+#include "utf8.h"
+
+namespace {
+
+class MemoryReadStream final : public core::IReadStream {
+public:
+    MemoryReadStream(const uint8_t* data, size_t len) : data_(data), len_(len) {}
+    uint32_t size() const override { return static_cast<uint32_t>(len_); }
+    size_t readAt(uint32_t offset, uint8_t* dst, size_t len) const override {
+        if (!data_ || !dst || offset >= len_) return 0u;
+        const size_t avail = len_ - offset;
+        const size_t n = len < avail ? len : avail;
+        std::memcpy(dst, data_ + offset, n);
+        return n;
+    }
+
+private:
+    const uint8_t* data_;
+    size_t len_;
+};
+
+// Build a valid minimal .rfnt v1 binary buffer with two glyphs ('A' and U+9FA0 rare Han).
+size_t buildTestRfnt(uint8_t* out, size_t cap) {
+    gfx::RfntHeader hdr{};
+    std::memcpy(hdr.magic, "RFNT", 4);
+    hdr.version = 1;
+    hdr.pixelSize = 16;
+    hdr.lineHeight = 18;
+    hdr.ascent = 14;
+    hdr.glyphCount = 2;
+
+    const uint32_t baseOff = sizeof(gfx::RfntHeader) + 2u * sizeof(gfx::RfntGlyphEntry);
+    const uint8_t bmpA[16] = {0x18, 0x24, 0x42, 0x7E, 0x42, 0x42, 0x42, 0x00,
+                              0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    const uint8_t bmpHan[32] = {
+        0xFF, 0xFF, 0x80, 0x01, 0x80, 0x01, 0x80, 0x01,
+        0x80, 0x01, 0x80, 0x01, 0x80, 0x01, 0x80, 0x01,
+        0x80, 0x01, 0x80, 0x01, 0x80, 0x01, 0x80, 0x01,
+        0x80, 0x01, 0x80, 0x01, 0x80, 0x01, 0xFF, 0xFF,
+    };
+
+    gfx::RfntGlyphEntry entries[2]{};
+    entries[0] = {0x41u, baseOff, 8, 8, 8, 2};
+    entries[1] = {0x9FA0u, baseOff + 8u, 16, 16, 16, 0};
+
+    const size_t total = baseOff + 8u + sizeof(bmpHan);
+    if (total > cap) return 0u;
+    std::memcpy(out, &hdr, sizeof(hdr));
+    std::memcpy(out + sizeof(hdr), entries, sizeof(entries));
+    std::memcpy(out + baseOff, bmpA, 8u);
+    std::memcpy(out + baseOff + 8u, bmpHan, sizeof(bmpHan));
+    return total;
+}
+
+}  // namespace
+
+void setUp() {}
+void tearDown() {}
+
+void test_canvas_dual_viewports_and_clipping() {
+    // 2.9" viewport (296x128)
+    static gfx::StaticFramebuffer<296, 128> fb29;
+    gfx::Canvas c29 = fb29.makeCanvas();
+    c29.clear(true);
+    TEST_ASSERT_EQUAL_UINT16(296u, c29.width());
+    TEST_ASSERT_EQUAL_UINT16(128u, c29.height());
+
+    // Clip rect strictly confines drawing
+    c29.setClip({10, 10, 20, 20});
+    c29.fillRect(0, 0, 50, 50, true);
+    TEST_ASSERT_FALSE(c29.getPixel(9, 10));
+    TEST_ASSERT_FALSE(c29.getPixel(30, 10));
+    TEST_ASSERT_TRUE(c29.getPixel(10, 10));
+    TEST_ASSERT_TRUE(c29.getPixel(29, 29));
+
+    // Portrait mode swaps logical width and height cleanly
+    c29.setPortrait(true);
+    TEST_ASSERT_EQUAL_UINT16(128u, c29.width());
+    TEST_ASSERT_EQUAL_UINT16(296u, c29.height());
+    c29.clear(true);
+    c29.setPixel(5, 290, true);
+    TEST_ASSERT_TRUE(c29.getPixel(5, 290));
+    TEST_ASSERT_FALSE(c29.getPixel(6, 290));
+
+    // 4.2" viewport (400x300)
+    static gfx::StaticFramebuffer<400, 300> fb42;
+    gfx::Canvas c42 = fb42.makeCanvas();
+    c42.clear(true);
+    TEST_ASSERT_EQUAL_UINT16(400u, c42.width());
+    TEST_ASSERT_EQUAL_UINT16(300u, c42.height());
+    c42.fillHalftone({0, 0, 16, 16}, 8);  // 50% Bayer halftone
+    int dark = 0;
+    for (int y = 0; y < 16; ++y) {
+        for (int x = 0; x < 16; ++x) {
+            if (c42.getPixel(x, y)) ++dark;
+        }
+    }
+    TEST_ASSERT_EQUAL_INT(128, dark);
+}
+
+void test_stream_rfnt_and_font_renderer_fallback() {
+    uint8_t rfntBuf[256] = {};
+    const size_t rfntLen = buildTestRfnt(rfntBuf, sizeof(rfntBuf));
+    TEST_ASSERT_GREATER_THAN_UINT(0u, rfntLen);
+
+    MemoryReadStream stream(rfntBuf, rfntLen);
+    gfx::StreamRfntFont extFont;
+    TEST_ASSERT_TRUE(extFont.open(&stream));
+    TEST_ASSERT_EQUAL_UINT8(16u, extFont.pixelSize());
+    TEST_ASSERT_EQUAL_UINT32(2u, extFont.glyphCount());
+
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer renderer(&extFont, &emergency);
+
+    static gfx::StaticFramebuffer<296, 128> fb;
+    gfx::Canvas canvas = fb.makeCanvas();
+    canvas.clear(true);
+
+    // Draws 'A' (from extFont), '配' (fallback to emergency, scaled 12->16), and U+9FA0 (from extFont)
+    const char* sample = "A\xE9\x85\x8D\xE9\xBE\xA0";
+    const uint16_t drawnW = renderer.drawText(canvas, 4, 4, sample, true);
+    TEST_ASSERT_EQUAL_UINT16(8u + 16u + 16u, drawnW);
+
+    // Second render of U+9FA0 hits LRU cache
+    const uint32_t hitsBefore = extFont.cacheHits();
+    uint8_t scratch[72] = {};
+    gfx::GlyphMetrics gm{};
+    TEST_ASSERT_TRUE(extFont.loadGlyph(0x9FA0u, gm, scratch, sizeof(scratch)));
+    TEST_ASSERT_GREATER_THAN_UINT32(hitsBefore, extFont.cacheHits());
+}
+
+void test_lucide_icons_and_qr_and_utf8() {
+    static gfx::StaticFramebuffer<296, 128> fb;
+    gfx::Canvas canvas = fb.makeCanvas();
+    canvas.clear(true);
+    canvas.drawBitmap1BppProgmem(8, 8, gfx::icons::kBookOpen24, 24, 24, true);
+    int ink = 0;
+    for (int y = 8; y < 32; ++y) {
+        for (int x = 8; x < 32; ++x) {
+            if (canvas.getPixel(x, y)) ++ink;
+        }
+    }
+    TEST_ASSERT_GREATER_THAN_INT(20, ink);
+
+    // QR Code Wi-Fi formatting & encoding
+    char payload[96] = {};
+    TEST_ASSERT_TRUE(gfx::QrCode::formatWifiPayload("InkSlip", "12345678", payload, sizeof(payload)));
+    TEST_ASSERT_EQUAL_STRING("WIFI:T:WPA;S:InkSlip;P:12345678;;", payload);
+    gfx::QrCode qr;
+    TEST_ASSERT_TRUE(qr.encode(payload));
+    TEST_ASSERT_TRUE(qr.valid());
+    TEST_ASSERT_TRUE(qr.module(0, 0));  // Top-left finder corner is always dark
+
+    // UTF-8 valid & truncated detection
+    const char utf8Str[] = "\xE5\xA2\xA8";  // '墨' U+58A8
+    const auto full = gfx::decodeUtf8(utf8Str, 3);
+    TEST_ASSERT_TRUE(full.valid);
+    TEST_ASSERT_EQUAL_UINT32(0x58A8u, full.codepoint);
+    const auto trunc = gfx::decodeUtf8(utf8Str, 2);
+    TEST_ASSERT_FALSE(trunc.valid);
+    TEST_ASSERT_TRUE(trunc.truncated);
+}
+
+int main() {
+    UNITY_BEGIN();
+    RUN_TEST(test_canvas_dual_viewports_and_clipping);
+    RUN_TEST(test_stream_rfnt_and_font_renderer_fallback);
+    RUN_TEST(test_lucide_icons_and_qr_and_utf8);
+    return UNITY_END();
+}

@@ -1,0 +1,119 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include "canvas.h"
+#include "font_renderer.h"
+#include "types.h"
+
+namespace uikit {
+
+// Focus change result from ListView::moveFocus, carrying exact row-level damage rect (ADR-0008).
+struct FocusDelta {
+    core::Rect damage{};
+    bool changed = false;
+    bool scrolled = false;
+};
+
+struct ListItemView {
+    const char* primary = nullptr;
+    const char* secondary = nullptr;
+    const uint8_t* icon16Pgm = nullptr;  // Optional 16x16 PROGMEM Lucide icon
+};
+
+// Scrollable viewport-agnostic list widget with focus-row local dirty rects and auto scrollbar.
+class ListView {
+public:
+    void configure(core::Rect area, uint16_t itemCount, int16_t rowHeight = 20);
+
+    uint16_t count() const { return count_; }
+    uint16_t selected() const { return selected_; }
+    uint16_t scrollTop() const { return scrollTop_; }
+    uint16_t visibleRows() const { return visibleRows_; }
+    core::Rect area() const { return area_; }
+
+    core::Rect rowRect(uint16_t itemIndex) const;
+    FocusDelta setSelected(uint16_t index);
+    FocusDelta moveFocus(int16_t delta, bool wrap = true);
+
+    template <typename FetchFn>
+    void render(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect damage,
+                FetchFn&& fetchItem) const {
+        if (area_.empty() || !area_.intersects(damage)) return;
+        const bool showScroll = count_ > visibleRows_;
+        const int16_t contentW = showScroll ? static_cast<int16_t>(area_.w - 6) : area_.w;
+
+        for (uint16_t row = 0; row < visibleRows_; ++row) {
+            const uint16_t idx = static_cast<uint16_t>(scrollTop_ + row);
+            if (idx >= count_) break;
+            const core::Rect rr{area_.x, static_cast<int16_t>(area_.y + row * rowHeight_),
+                                contentW, rowHeight_};
+            if (!rr.intersects(damage)) continue;
+            const ListItemView item = fetchItem(idx);
+            drawRow(canvas, font, rr, item, idx == selected_);
+        }
+
+        if (showScroll) {
+            drawScrollbar(canvas, {static_cast<int16_t>(area_.right() - 4), area_.y, 4, area_.h});
+        }
+    }
+
+private:
+    void drawRow(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect rr,
+                 const ListItemView& item, bool focused) const;
+    void drawScrollbar(gfx::Canvas& canvas, core::Rect track) const;
+
+    core::Rect area_{};
+    uint16_t count_ = 0;
+    uint16_t selected_ = 0;
+    uint16_t scrollTop_ = 0;
+    uint16_t visibleRows_ = 1;
+    int16_t rowHeight_ = 20;
+};
+
+struct TileItem {
+    const char* label = nullptr;
+    const uint8_t* icon24Pgm = nullptr;  // 24x24 PROGMEM Lucide icon
+};
+
+// Viewport-responsive icon grid (computes cols/rows dynamically from viewport Rect).
+class TileGrid {
+public:
+    void configure(core::Rect area, uint16_t itemCount, int16_t minTileW = 54, int16_t minTileH = 44);
+
+    uint16_t cols() const { return cols_; }
+    uint16_t rows() const { return rows_; }
+    uint16_t selected() const { return selected_; }
+    core::Rect tileRect(uint16_t index) const;
+    FocusDelta moveFocus(int16_t delta);
+
+    void render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
+                const TileItem* items, uint16_t count, core::Rect damage) const;
+
+private:
+    core::Rect area_{};
+    uint16_t count_ = 0;
+    uint16_t selected_ = 0;
+    uint16_t cols_ = 1;
+    uint16_t rows_ = 1;
+    int16_t tileW_ = 54;
+    int16_t tileH_ = 44;
+    int16_t gap_ = 4;
+};
+
+// 4x4 Bayer halftone progress bar.
+void drawProgressBar(gfx::Canvas& canvas, core::Rect rect, uint32_t current, uint32_t total);
+
+// Crisp QR card with auto-scaled integer modules and optional caption inside any Rect.
+void drawQrCard(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect area,
+                const char* payload, const char* caption = nullptr);
+
+// Bottom key-hint bar using ASCII spacing.
+void drawKeyHintBar(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect bar,
+                    const char* hintText);
+
+// Wrapped multi-line UTF-8 text block inside any Rect. Returns number of drawn lines.
+uint16_t drawTextBlock(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect area,
+                       const char* utf8, bool black = true, uint16_t maxLines = 16u);
+
+}  // namespace uikit

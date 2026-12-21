@@ -1,0 +1,258 @@
+#include "canvas.h"
+#include "progmem.h"
+
+#include <cstring>
+
+namespace gfx {
+
+namespace {
+
+// 4x4 ordered Bayer threshold matrix (values 0..15).
+static const uint8_t kBayer4x4[4][4] INKSLIP_PROGMEM = {
+    { 0u,  8u,  2u, 10u},
+    {12u,  4u, 14u,  6u},
+    { 3u, 11u,  1u,  9u},
+    {15u,  7u, 13u,  5u},
+};
+
+}  // namespace
+
+void Canvas::attach(uint8_t* buffer, uint16_t physWidth, uint16_t physHeight) {
+    buf_ = buffer;
+    physW_ = physWidth;
+    physH_ = physHeight;
+    rowBytes_ = static_cast<uint16_t>((physWidth + 7u) / 8u);
+    portrait_ = false;
+    resetClip();
+}
+
+void Canvas::setPortrait(bool portrait) {
+    if (portrait_ != portrait) {
+        portrait_ = portrait;
+        resetClip();
+    }
+}
+
+void Canvas::setClip(core::Rect clip) {
+    clip_ = clip.clampTo(static_cast<int16_t>(width()), static_cast<int16_t>(height()));
+}
+
+void Canvas::resetClip() {
+    clip_ = bounds();
+}
+
+void Canvas::clear(bool white) {
+    if (!buf_ || bufferBytes() == 0u) return;
+    std::memset(buf_, white ? 0xFF : 0x00, bufferBytes());
+}
+
+bool Canvas::mapToPhysical(int16_t lx, int16_t ly, uint16_t& px, uint16_t& py) const {
+    if (!buf_ || lx < 0 || ly < 0) return false;
+    const uint16_t lw = width();
+    const uint16_t lh = height();
+    if (static_cast<uint16_t>(lx) >= lw || static_cast<uint16_t>(ly) >= lh) return false;
+    if (!portrait_) {
+        px = static_cast<uint16_t>(lx);
+        py = static_cast<uint16_t>(ly);
+    } else {
+        // Logical portrait (physH x physW) rotates 90 deg CCW into physical landscape RAM.
+        px = static_cast<uint16_t>(ly);
+        py = static_cast<uint16_t>(physH_ - 1u - static_cast<uint16_t>(lx));
+    }
+    return px < physW_ && py < physH_;
+}
+
+void Canvas::setPixel(int16_t x, int16_t y, bool black) {
+    if (x < clip_.x || x >= clip_.right() || y < clip_.y || y >= clip_.bottom()) return;
+    uint16_t px = 0, py = 0;
+    if (!mapToPhysical(x, y, px, py)) return;
+    const size_t idx = static_cast<size_t>(py) * rowBytes_ + (px >> 3);
+    const uint8_t mask = static_cast<uint8_t>(0x80u >> (px & 7u));
+    if (black) {
+        buf_[idx] &= static_cast<uint8_t>(~mask);
+    } else {
+        buf_[idx] |= mask;
+    }
+}
+
+bool Canvas::getPixel(int16_t x, int16_t y) const {
+    uint16_t px = 0, py = 0;
+    if (!mapToPhysical(x, y, px, py)) return false;
+    const size_t idx = static_cast<size_t>(py) * rowBytes_ + (px >> 3);
+    const uint8_t mask = static_cast<uint8_t>(0x80u >> (px & 7u));
+    return (buf_[idx] & mask) == 0u;  // true = black ink
+}
+
+void Canvas::drawHLine(int16_t x, int16_t y, int16_t len, bool black) {
+    if (len <= 0 || y < clip_.y || y >= clip_.bottom()) return;
+    const int16_t x0 = x > clip_.x ? x : clip_.x;
+    const int16_t x1 = static_cast<int16_t>(x + len) < clip_.right()
+                           ? static_cast<int16_t>(x + len)
+                           : clip_.right();
+    for (int16_t cx = x0; cx < x1; ++cx) {
+        setPixel(cx, y, black);
+    }
+}
+
+void Canvas::drawVLine(int16_t x, int16_t y, int16_t len, bool black) {
+    if (len <= 0 || x < clip_.x || x >= clip_.right()) return;
+    const int16_t y0 = y > clip_.y ? y : clip_.y;
+    const int16_t y1 = static_cast<int16_t>(y + len) < clip_.bottom()
+                           ? static_cast<int16_t>(y + len)
+                           : clip_.bottom();
+    for (int16_t cy = y0; cy < y1; ++cy) {
+        setPixel(x, cy, black);
+    }
+}
+
+void Canvas::drawRect(int16_t x, int16_t y, int16_t w, int16_t h, bool black) {
+    if (w <= 0 || h <= 0) return;
+    drawHLine(x, y, w, black);
+    if (h > 1) drawHLine(x, static_cast<int16_t>(y + h - 1), w, black);
+    if (h > 2) {
+        drawVLine(x, static_cast<int16_t>(y + 1), static_cast<int16_t>(h - 2), black);
+        if (w > 1) {
+            drawVLine(static_cast<int16_t>(x + w - 1), static_cast<int16_t>(y + 1),
+                      static_cast<int16_t>(h - 2), black);
+        }
+    }
+}
+
+void Canvas::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, bool black) {
+    const core::Rect r = core::Rect{x, y, w, h}.intersect(clip_);
+    if (r.empty()) return;
+    for (int16_t cy = r.y; cy < r.bottom(); ++cy) {
+        for (int16_t cx = r.x; cx < r.right(); ++cx) {
+            setPixel(cx, cy, black);
+        }
+    }
+}
+
+void Canvas::invertRect(int16_t x, int16_t y, int16_t w, int16_t h) {
+    const core::Rect r = core::Rect{x, y, w, h}.intersect(clip_);
+    if (r.empty()) return;
+    for (int16_t cy = r.y; cy < r.bottom(); ++cy) {
+        for (int16_t cx = r.x; cx < r.right(); ++cx) {
+            setPixel(cx, cy, !getPixel(cx, cy));
+        }
+    }
+}
+
+void Canvas::drawRoundRect(int16_t x, int16_t y, int16_t w, int16_t h, int16_t r, bool black) {
+    if (w <= 0 || h <= 0) return;
+    if (r <= 0 || w < 4 || h < 4) {
+        drawRect(x, y, w, h, black);
+        return;
+    }
+    const int16_t c = r > 2 ? 2 : r;
+    drawHLine(static_cast<int16_t>(x + c), y, static_cast<int16_t>(w - 2 * c), black);
+    drawHLine(static_cast<int16_t>(x + c), static_cast<int16_t>(y + h - 1),
+              static_cast<int16_t>(w - 2 * c), black);
+    drawVLine(x, static_cast<int16_t>(y + c), static_cast<int16_t>(h - 2 * c), black);
+    drawVLine(static_cast<int16_t>(x + w - 1), static_cast<int16_t>(y + c),
+              static_cast<int16_t>(h - 2 * c), black);
+    if (c == 1) {
+        setPixel(static_cast<int16_t>(x + 1), static_cast<int16_t>(y + 1), black);
+        setPixel(static_cast<int16_t>(x + w - 2), static_cast<int16_t>(y + 1), black);
+        setPixel(static_cast<int16_t>(x + 1), static_cast<int16_t>(y + h - 2), black);
+        setPixel(static_cast<int16_t>(x + w - 2), static_cast<int16_t>(y + h - 2), black);
+    } else {
+        // Crisp 2px pixel-art corner bevels
+        setPixel(static_cast<int16_t>(x + 1), static_cast<int16_t>(y + 1), black);
+        setPixel(static_cast<int16_t>(x + w - 2), static_cast<int16_t>(y + 1), black);
+        setPixel(static_cast<int16_t>(x + 1), static_cast<int16_t>(y + h - 2), black);
+        setPixel(static_cast<int16_t>(x + w - 2), static_cast<int16_t>(y + h - 2), black);
+    }
+}
+
+void Canvas::fillRoundRect(int16_t x, int16_t y, int16_t w, int16_t h, int16_t r, bool black) {
+    if (w <= 0 || h <= 0) return;
+    if (r <= 0 || w < 4 || h < 4) {
+        fillRect(x, y, w, h, black);
+        return;
+    }
+    const int16_t c = r > 2 ? 2 : r;
+    fillRect(static_cast<int16_t>(x + c), y, static_cast<int16_t>(w - 2 * c), h, black);
+    fillRect(x, static_cast<int16_t>(y + c), c, static_cast<int16_t>(h - 2 * c), black);
+    fillRect(static_cast<int16_t>(x + w - c), static_cast<int16_t>(y + c), c,
+             static_cast<int16_t>(h - 2 * c), black);
+    if (c == 2) {
+        setPixel(static_cast<int16_t>(x + 1), static_cast<int16_t>(y + 1), black);
+        setPixel(static_cast<int16_t>(x + w - 2), static_cast<int16_t>(y + 1), black);
+        setPixel(static_cast<int16_t>(x + 1), static_cast<int16_t>(y + h - 2), black);
+        setPixel(static_cast<int16_t>(x + w - 2), static_cast<int16_t>(y + h - 2), black);
+    }
+}
+
+void Canvas::fillHalftone(int16_t x, int16_t y, int16_t w, int16_t h, uint8_t density) {
+    const core::Rect r = core::Rect{x, y, w, h}.intersect(clip_);
+    if (r.empty()) return;
+    for (int16_t cy = r.y; cy < r.bottom(); ++cy) {
+        const uint8_t row = static_cast<uint8_t>(cy & 3);
+        for (int16_t cx = r.x; cx < r.right(); ++cx) {
+            const uint8_t thresh = INKSLIP_PGM_READ_U8(&kBayer4x4[row][cx & 3]);
+            setPixel(cx, cy, density > thresh);
+        }
+    }
+}
+
+void Canvas::drawBitmap1Bpp(int16_t x, int16_t y, const uint8_t* bitmap,
+                            uint16_t bw, uint16_t bh, bool black) {
+    if (!bitmap || bw == 0u || bh == 0u) return;
+    if (!core::Rect{x, y, static_cast<int16_t>(bw), static_cast<int16_t>(bh)}.intersects(clip_)) {
+        return;
+    }
+    const uint16_t rb = static_cast<uint16_t>((bw + 7u) / 8u);
+    for (uint16_t row = 0; row < bh; ++row) {
+        const int16_t dy = static_cast<int16_t>(y + static_cast<int16_t>(row));
+        if (dy < clip_.y || dy >= clip_.bottom()) continue;
+        const uint8_t* src = bitmap + static_cast<size_t>(row) * rb;
+        for (uint16_t col = 0; col < bw; ++col) {
+            if (src[col >> 3] & (0x80u >> (col & 7u))) {
+                setPixel(static_cast<int16_t>(x + static_cast<int16_t>(col)), dy, black);
+            }
+        }
+    }
+}
+
+void Canvas::drawBitmap1BppProgmem(int16_t x, int16_t y, const uint8_t* bitmap,
+                                   uint16_t bw, uint16_t bh, bool black) {
+    if (!bitmap || bw == 0u || bh == 0u) return;
+    if (!core::Rect{x, y, static_cast<int16_t>(bw), static_cast<int16_t>(bh)}.intersects(clip_)) {
+        return;
+    }
+    const uint16_t rb = static_cast<uint16_t>((bw + 7u) / 8u);
+    for (uint16_t row = 0; row < bh; ++row) {
+        const int16_t dy = static_cast<int16_t>(y + static_cast<int16_t>(row));
+        if (dy < clip_.y || dy >= clip_.bottom()) continue;
+        const uint8_t* src = bitmap + static_cast<size_t>(row) * rb;
+        for (uint16_t col = 0; col < bw; ++col) {
+            const uint8_t byte = INKSLIP_PGM_READ_U8(src + (col >> 3));
+            if (byte & (0x80u >> (col & 7u))) {
+                setPixel(static_cast<int16_t>(x + static_cast<int16_t>(col)), dy, black);
+            }
+        }
+    }
+}
+
+void Canvas::drawBitmap1BppScaled(int16_t x, int16_t y, const uint8_t* bitmap,
+                                  uint16_t srcW, uint16_t srcH,
+                                  int16_t dstW, int16_t dstH, bool black) {
+    if (!bitmap || srcW == 0u || srcH == 0u || dstW <= 0 || dstH <= 0) return;
+    if (!core::Rect{x, y, dstW, dstH}.intersects(clip_)) return;
+    const uint16_t rb = static_cast<uint16_t>((srcW + 7u) / 8u);
+    for (int16_t dy = 0; dy < dstH; ++dy) {
+        const int16_t py = static_cast<int16_t>(y + dy);
+        if (py < clip_.y || py >= clip_.bottom()) continue;
+        const uint16_t sy = static_cast<uint16_t>((static_cast<uint32_t>(dy) * srcH) / static_cast<uint32_t>(dstH));
+        const uint8_t* src = bitmap + static_cast<size_t>(sy) * rb;
+        for (int16_t dx = 0; dx < dstW; ++dx) {
+            const uint16_t sx = static_cast<uint16_t>((static_cast<uint32_t>(dx) * srcW) / static_cast<uint32_t>(dstW));
+            if (src[sx >> 3] & (0x80u >> (sx & 7u))) {
+                setPixel(static_cast<int16_t>(x + dx), py, black);
+            }
+        }
+    }
+}
+
+}  // namespace gfx

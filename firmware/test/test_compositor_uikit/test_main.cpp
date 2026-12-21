@@ -1,0 +1,214 @@
+#include <unity.h>
+
+#include <cstdio>
+#include "canvas.h"
+#include "compositor.h"
+#include "emergency_font.h"
+#include "font_renderer.h"
+#include "icons.h"
+#include "overlay_slot.h"
+#include "widgets.h"
+
+namespace {
+
+class SpyPanel final : public core::IPanel {
+public:
+    bool init() override { return true; }
+    bool flush(const uint8_t* /*fb*/, uint16_t /*w*/, uint16_t /*h*/, bool /*portrait*/,
+               core::RefreshMode mode, core::Rect dirty) override {
+        ++flushCount;
+        lastMode = mode;
+        lastDirty = dirty;
+        return true;
+    }
+    void setInverted(bool inv) override { inverted = inv; }
+    void powerOff() override {}
+    void hibernate() override {}
+
+    uint32_t flushCount = 0;
+    core::RefreshMode lastMode = core::RefreshMode::kNone;
+    core::Rect lastDirty{};
+    bool inverted = false;
+};
+
+// Simple solid-pattern Screen layer that counts render calls and records last damage rect.
+class PatternScreen final : public compositor::ILayer {
+public:
+    core::Rect bounds(core::Rect viewport) const override { return viewport; }
+    void render(gfx::Canvas& canvas, const gfx::FontRenderer& /*font*/,
+                core::Rect viewport, core::Rect damage) override {
+        ++renderCount;
+        lastDamage = damage;
+        // Draw a deterministic checkerboard border inside content area so we can verify recovery
+        canvas.fillRect({0, 16, viewport.w, static_cast<int16_t>(viewport.h - 16)}, false);
+        canvas.drawRect({4, 20, static_cast<int16_t>(viewport.w - 8),
+                         static_cast<int16_t>(viewport.h - 24)}, true);
+        // Solid black marker at center of screen
+        const int16_t cx = static_cast<int16_t>(viewport.w / 2);
+        const int16_t cy = static_cast<int16_t>(viewport.h / 2);
+        canvas.fillRect({static_cast<int16_t>(cx - 4), static_cast<int16_t>(cy - 4), 8, 8}, true);
+    }
+
+    uint32_t renderCount = 0;
+    core::Rect lastDamage{};
+};
+
+}  // namespace
+
+void setUp() {}
+void tearDown() {}
+
+void test_compositor_4layer_damage_and_overlay_recovery() {
+    static gfx::StaticFramebuffer<296, 128> fb;
+    gfx::Canvas canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    SpyPanel panel;
+    PatternScreen screen;
+    compositor::Compositor comp;
+    uikit::OverlaySlot slot;
+
+    comp.setViewport(canvas.bounds());
+    comp.setScreen(&screen, true);
+    compositor::SystemBarState bar{};
+    std::snprintf(bar.title, sizeof(bar.title), "InkSlip");
+    std::snprintf(bar.clockText, sizeof(bar.clockText), "21:15");
+    bar.batteryPct = 88;
+    bar.batteryValid = true;
+    bar.sdMounted = true;
+    comp.updateSystemBar(bar);
+
+    // 1. Initial full-clean commit
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kFullClean),
+                            static_cast<uint8_t>(comp.commit(canvas, font, panel)));
+    TEST_ASSERT_EQUAL_UINT32(1u, panel.flushCount);
+    TEST_ASSERT_TRUE(canvas.getPixel(148, 64));  // Center marker rendered by L0 Screen
+
+    // No-op commit when nothing is dirty
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kNone),
+                            static_cast<uint8_t>(comp.commit(canvas, font, panel)));
+    TEST_ASSERT_EQUAL_UINT32(1u, panel.flushCount);
+
+    // 2. Show ConfirmDialog in L2 OverlaySlot -> partial rect commit covering dialog
+    auto* dlg = slot.emplace<uikit::ConfirmDialog>(42u, "Sleep", "Save progress and sleep?",
+                                                   "Cancel", "Sleep", true);
+    const core::Rect dlgBounds = dlg->bounds(canvas.bounds());
+    comp.setOverlay(dlg);
+    const core::RefreshMode dlgMode = comp.commit(canvas, font, panel);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kPartialRect),
+                            static_cast<uint8_t>(dlgMode));
+    TEST_ASSERT_EQUAL_UINT32(2u, panel.flushCount);
+    TEST_ASSERT_TRUE(panel.lastDirty.intersects(dlgBounds));
+    TEST_ASSERT_EQUAL_INT16(0, panel.lastDirty.x % 8);
+
+    // 3. Dismiss dialog -> Compositor automatically recovers underlying L0 Screen center marker
+    core::DialogResultData res{};
+    bool dismissed = false;
+    TEST_ASSERT_TRUE(dlg->onAction(core::Action::kConfirm, res, dismissed));
+    TEST_ASSERT_TRUE(dismissed);
+    TEST_ASSERT_TRUE(res.accepted);
+    TEST_ASSERT_EQUAL_UINT16(42u, res.requestId);
+
+    comp.setOverlay(nullptr);
+    slot.dismiss();
+    comp.commit(canvas, font, panel);
+    TEST_ASSERT_EQUAL_UINT32(3u, panel.flushCount);
+    TEST_ASSERT_TRUE(canvas.getPixel(148, 64));  // Underlying center marker restored!
+
+    // 4. L3 Toast auto-expires and restores underlying pixels
+    comp.showToast("Saved", 1000u, 1500u);
+    comp.commit(canvas, font, panel);
+    TEST_ASSERT_EQUAL_UINT32(4u, panel.flushCount);
+    comp.tick(2000u);  // Not yet expired
+    TEST_ASSERT_FALSE(comp.hasDamage());
+    comp.tick(2600u);  // Expired -> schedules redraw of toast rect
+    TEST_ASSERT_TRUE(comp.hasDamage());
+    comp.commit(canvas, font, panel);
+    TEST_ASSERT_EQUAL_UINT32(5u, panel.flushCount);
+}
+
+void test_listview_focus_only_damages_two_rows() {
+    uikit::ListView list;
+    list.configure({0, 16, 296, 100}, 10, 20);  // 5 visible rows
+    TEST_ASSERT_EQUAL_UINT16(5u, list.visibleRows());
+    TEST_ASSERT_EQUAL_UINT16(0u, list.selected());
+
+    // Moving focus 0 -> 1 without scrolling damages ONLY rows 0 and 1 (height = 40, not 100)
+    const auto d1 = list.moveFocus(1);
+    TEST_ASSERT_TRUE(d1.changed);
+    TEST_ASSERT_FALSE(d1.scrolled);
+    TEST_ASSERT_EQUAL_INT16(16, d1.damage.y);
+    TEST_ASSERT_EQUAL_INT16(40, d1.damage.h);
+
+    // Jumping past visible window scrolls and damages full list area
+    const auto d2 = list.setSelected(7);
+    TEST_ASSERT_TRUE(d2.changed);
+    TEST_ASSERT_TRUE(d2.scrolled);
+    TEST_ASSERT_EQUAL_UINT16(3u, list.scrollTop());
+    TEST_ASSERT_EQUAL_INT16(100, d2.damage.h);
+}
+
+void test_tilegrid_adapts_to_both_viewports() {
+    uikit::TileGrid g29;
+    g29.configure({4, 20, 288, 104}, 5);
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT16(3u, g29.cols());
+
+    uikit::TileGrid g42;
+    g42.configure({8, 24, 384, 268}, 6);
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT16(3u, g42.cols());
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT16(2u, g42.rows());
+
+    const auto d = g42.moveFocus(1);
+    TEST_ASSERT_TRUE(d.changed);
+    TEST_ASSERT_FALSE(d.damage.empty());
+}
+
+void test_standard_dialogs_and_overlay_slot_budget() {
+    // ADR-0008: OverlaySlot constant RAM <= 512 B
+    TEST_ASSERT_LESS_OR_EQUAL_UINT(512u, uikit::OverlaySlot::kStorageBytes);
+
+    uikit::OverlaySlot slot;
+    core::DialogResultData res{};
+    bool dismissed = false;
+
+    // ActionSheet
+    const char* actions[] = {"Open", "Rename", "Delete"};
+    auto* sheet = slot.emplace<uikit::ActionSheet>(10u, "File", actions, 3u, 0u);
+    TEST_ASSERT_TRUE(sheet->onAction(core::Action::kNext, res, dismissed));
+    TEST_ASSERT_FALSE(dismissed);
+    TEST_ASSERT_TRUE(sheet->onAction(core::Action::kConfirm, res, dismissed));
+    TEST_ASSERT_TRUE(dismissed);
+    TEST_ASSERT_TRUE(res.accepted);
+    TEST_ASSERT_EQUAL_INT16(1, res.value);
+
+    // StepperDialog
+    auto* step = slot.emplace<uikit::StepperDialog>(20u, "Auto Sleep", 10, 0, 60, 5, "min");
+    TEST_ASSERT_TRUE(step->onAction(core::Action::kNext, res, dismissed));
+    TEST_ASSERT_TRUE(step->onAction(core::Action::kNext, res, dismissed));
+    TEST_ASSERT_TRUE(step->onAction(core::Action::kConfirm, res, dismissed));
+    TEST_ASSERT_TRUE(dismissed);
+    TEST_ASSERT_EQUAL_INT16(20, res.value);
+
+    // OptionPicker
+    const char* opts[] = {"Landscape", "Portrait"};
+    auto* picker = slot.emplace<uikit::OptionPicker>(30u, "Orientation", opts, 2u, 0u);
+    TEST_ASSERT_TRUE(picker->onAction(core::Action::kPrev, res, dismissed));  // wraps to 1
+    TEST_ASSERT_TRUE(picker->onAction(core::Action::kConfirm, res, dismissed));
+    TEST_ASSERT_TRUE(dismissed);
+    TEST_ASSERT_EQUAL_INT16(1, res.value);
+
+    // MessageBox
+    auto* msg = slot.emplace<uikit::MessageBox>(40u, "Info", "Upload fusion12.rfnt via Web Console.");
+    TEST_ASSERT_TRUE(msg->onAction(core::Action::kBack, res, dismissed));
+    TEST_ASSERT_TRUE(dismissed);
+    TEST_ASSERT_FALSE(res.accepted);
+}
+
+int main() {
+    UNITY_BEGIN();
+    RUN_TEST(test_compositor_4layer_damage_and_overlay_recovery);
+    RUN_TEST(test_listview_focus_only_damages_two_rows);
+    RUN_TEST(test_tilegrid_adapts_to_both_viewports);
+    RUN_TEST(test_standard_dialogs_and_overlay_slot_budget);
+    return UNITY_END();
+}

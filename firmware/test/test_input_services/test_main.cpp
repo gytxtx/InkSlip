@@ -1,0 +1,319 @@
+#include <unity.h>
+
+#include <cstdio>
+#include <cstring>
+
+#include "config_store.h"
+#include "fhs_paths.h"
+#include "key_state_machine.h"
+#include "keymap.h"
+#include "lunar_calendar.h"
+#include "memo_slip.h"
+#include "mount_table.h"
+#include "power_policy.h"
+#include "record_store.h"
+#include "telemetry.h"
+#include "weather_cache.h"
+
+namespace {
+
+// Reusable zero-heap in-memory VFS backend for streaming ConfigStore & RecordStore tests.
+class MemVfs final : public core::IVfsBackend {
+public:
+    static constexpr size_t kMaxNodes = 16;
+    static constexpr size_t kMaxBytes = 1024;
+
+    bool isMounted() const override { return true; }
+    bool isReadOnly() const override { return false; }
+
+    core::VfsStat stat(const char* relPath) const override {
+        const int idx = find(relPath);
+        if (idx < 0) return {};
+        return {nodes_[idx].size, true, false, false};
+    }
+
+    size_t readAt(const char* relPath, uint32_t offset, uint8_t* dst, size_t len) const override {
+        const int idx = find(relPath);
+        if (idx < 0 || offset >= nodes_[idx].size) return 0u;
+        const size_t avail = nodes_[idx].size - offset;
+        const size_t n = len < avail ? len : avail;
+        std::memcpy(dst, nodes_[idx].data + offset, n);
+        return n;
+    }
+
+    bool writeAll(const char* relPath, const uint8_t* data, size_t len) override {
+        if (len > kMaxBytes) return false;
+        int idx = find(relPath);
+        if (idx < 0) {
+            idx = alloc();
+            if (idx < 0) return false;
+            std::snprintf(nodes_[idx].path, sizeof(nodes_[idx].path), "%s", relPath);
+        }
+        nodes_[idx].used = true;
+        nodes_[idx].size = static_cast<uint32_t>(len);
+        if (len > 0u) std::memcpy(nodes_[idx].data, data, len);
+        return true;
+    }
+
+    core::IStreamWriter* openWriteStream(const char* relPath) override {
+        writer_.begin(this, relPath);
+        return &writer_;
+    }
+
+    bool mkdir(const char*) override { return true; }
+    bool remove(const char* relPath) override {
+        const int idx = find(relPath);
+        if (idx < 0) return false;
+        nodes_[idx] = {};
+        return true;
+    }
+
+    bool rename(const char* oldRelPath, const char* newRelPath) override {
+        const int idx = find(oldRelPath);
+        if (idx < 0) return false;
+        const int dst = find(newRelPath);
+        if (dst >= 0 && dst != idx) nodes_[dst] = {};
+        std::snprintf(nodes_[idx].path, sizeof(nodes_[idx].path), "%s", newRelPath);
+        return true;
+    }
+
+    size_t listDir(const char*, core::VfsDirEntry*, size_t) const override { return 0u; }
+    core::StorageStats storageStats() const override { return {kMaxNodes * kMaxBytes, 0u, true, false}; }
+
+private:
+    struct Node {
+        bool used = false;
+        uint32_t size = 0;
+        char path[96]{};
+        uint8_t data[kMaxBytes]{};
+    };
+
+    class Writer final : public core::IStreamWriter {
+    public:
+        void begin(MemVfs* owner, const char* path) {
+            owner_ = owner;
+            len_ = 0;
+            active_ = true;
+            std::snprintf(path_, sizeof(path_), "%s", path);
+        }
+        bool write(const uint8_t* data, size_t len) override {
+            if (!active_ || len_ + len > kMaxBytes) return false;
+            std::memcpy(buf_ + len_, data, len);
+            len_ += len;
+            return true;
+        }
+        bool commit() override {
+            if (!active_ || !owner_) return false;
+            active_ = false;
+            return owner_->writeAll(path_, buf_, len_);
+        }
+        void abort() override {
+            active_ = false;
+            len_ = 0;
+        }
+
+    private:
+        MemVfs* owner_ = nullptr;
+        char path_[96]{};
+        uint8_t buf_[kMaxBytes]{};
+        size_t len_ = 0;
+        bool active_ = false;
+    };
+
+    int find(const char* p) const {
+        for (size_t i = 0; i < kMaxNodes; ++i) {
+            if (nodes_[i].used && std::strcmp(nodes_[i].path, p) == 0) return static_cast<int>(i);
+        }
+        return -1;
+    }
+
+    int alloc() const {
+        for (size_t i = 0; i < kMaxNodes; ++i) {
+            if (!nodes_[i].used) return static_cast<int>(i);
+        }
+        return -1;
+    }
+
+    Node nodes_[kMaxNodes]{};
+    Writer writer_{};
+};
+
+}  // namespace
+
+void setUp() {}
+void tearDown() {}
+
+void test_input_state_machine_and_keymaps() {
+    input::KeyStateMachine sm;
+    const input::Keymap dual = input::Keymap::dualKeyBoard();
+
+    // 1. Short bounce (< 25ms) is ignored
+    TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kMid, true, 100u).valid());
+    TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kMid, false, 115u).valid());
+    TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kMid, false, 150u).valid());
+
+    // 2. Short press (100ms) -> dualKeyBoard translates to Action::kNext
+    TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kMid, true, 200u).valid());
+    TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kMid, true, 230u).valid());  // debounced down
+    TEST_ASSERT_TRUE(sm.isKeyDown(input::RawKeyId::kMid));
+    TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kMid, false, 330u).valid());
+    const auto evShort = sm.update(input::RawKeyId::kMid, false, 360u);  // debounced up
+    TEST_ASSERT_TRUE(evShort.valid());
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(input::RawPressKind::kShort),
+                            static_cast<uint8_t>(evShort.kind));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::Action::kNext),
+                            static_cast<uint8_t>(dual.translate(evShort)));
+
+    // 3. Long press (900ms) -> Action::kBack on Right key
+    TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kRight, true, 1000u).valid());
+    TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kRight, true, 1030u).valid());
+    TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kRight, false, 1900u).valid());
+    const auto evLong = sm.update(input::RawKeyId::kRight, false, 1930u);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(input::RawPressKind::kLong),
+                            static_cast<uint8_t>(evLong.kind));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::Action::kBack),
+                            static_cast<uint8_t>(dual.translate(evLong)));
+
+    // 4. Hold2s fires immediately at >= 2000ms without re-firing on release
+    TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kRight, true, 3000u).valid());
+    TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kRight, true, 3030u).valid());
+    const auto evHold = sm.update(input::RawKeyId::kRight, true, 5040u);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(input::RawPressKind::kHold2s),
+                            static_cast<uint8_t>(evHold.kind));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::Action::kQuickHold),
+                            static_cast<uint8_t>(dual.translate(evHold)));
+    TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kRight, false, 5100u).valid());
+    TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kRight, false, 5140u).valid());
+
+    // 5. Four-key board maps Aux1 Short -> kConfirm
+    const input::Keymap four = input::Keymap::fourKeyBoard();
+    TEST_ASSERT_EQUAL_UINT8(
+        static_cast<uint8_t>(core::Action::kConfirm),
+        static_cast<uint8_t>(four.translate({input::RawKeyId::kAux1, input::RawPressKind::kShort, 0u})));
+}
+
+void test_streaming_config_store_roundtrip_and_backup_recovery() {
+    MemVfs backend;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &backend, false));
+
+    services::Config cfg{};
+    services::configInitDefaults(cfg);
+    cfg.fontPixelSize = 18;
+    cfg.orientation = static_cast<uint8_t>(services::Orientation::kPortrait);
+    cfg.utcOffsetMinutes = 480;
+    std::snprintf(cfg.wifiSsid, sizeof(cfg.wifiSsid), "HomeWiFi");
+    std::snprintf(cfg.lastBookPath, sizeof(cfg.lastBookPath), "/mnt/sd/books/three-body.txt");
+    cfg.lastBookOffset = 12345u;
+
+    // Save v1, then save v2 so .bak holds v1
+    TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, cfg));
+
+    services::Config loaded{};
+    TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, loaded));
+    TEST_ASSERT_EQUAL_UINT8(18u, loaded.fontPixelSize);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::Orientation::kPortrait), loaded.orientation);
+    TEST_ASSERT_EQUAL_INT16(480, loaded.utcOffsetMinutes);
+    TEST_ASSERT_EQUAL_STRING("HomeWiFi", loaded.wifiSsid);
+    TEST_ASSERT_EQUAL_STRING("/mnt/sd/books/three-body.txt", loaded.lastBookPath);
+    TEST_ASSERT_EQUAL_UINT32(12345u, loaded.lastBookOffset);
+
+    // Save modified copy so previous valid copy moves to /etc/config.cfg.bak
+    cfg.fontPixelSize = 20;
+    TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, cfg));
+
+    // Corrupt primary /etc/config.cfg -> must transparently recover fontPixelSize=18 from .bak
+    const uint8_t junk[] = "# version=2\nfontPixelSize=24\n# crc=deadbeef\n";
+    TEST_ASSERT_TRUE(vfs.writeAll(vfs::kConfigPath, junk, sizeof(junk) - 1u));
+
+    services::Config recovered{};
+    TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, recovered));
+    TEST_ASSERT_EQUAL_UINT8(18u, recovered.fontPixelSize);
+}
+
+void test_weather_and_memo_slip_dual_copy_stores() {
+    MemVfs backend;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &backend, false));
+
+    // WeatherStore
+    vfs::VfsRecordStore weatherRec(vfs, vfs::kWeatherStatePath);
+    services::WeatherSnapshot snap{};
+    snap.tempTenths = 235;
+    snap.minTenths = 180;
+    snap.maxTenths = 260;
+    snap.humidityPct = 62;
+    snap.condCode = static_cast<uint8_t>(services::WeatherCondCode::kClear);
+    std::snprintf(snap.city, sizeof(snap.city), "Shanghai");
+    std::snprintf(snap.condition, sizeof(snap.condition), "Clear");
+    TEST_ASSERT_TRUE(services::WeatherStore::save(weatherRec, snap));
+
+    services::WeatherSnapshot loadedSnap{};
+    TEST_ASSERT_TRUE(services::WeatherStore::load(weatherRec, loadedSnap));
+    TEST_ASSERT_EQUAL_INT16(235, loadedSnap.tempTenths);
+    TEST_ASSERT_EQUAL_STRING("Shanghai", loadedSnap.city);
+
+    // MemoSlipStore
+    vfs::VfsRecordStore memoRec(vfs, vfs::kMemoSlipStatePath);
+    services::MemoSlip slip{};
+    std::snprintf(slip.title, sizeof(slip.title), "Desk Note");
+    std::snprintf(slip.body, sizeof(slip.body), "Back at 14:30");
+    std::snprintf(slip.qrPayload, sizeof(slip.qrPayload), "https://example.com");
+    TEST_ASSERT_TRUE(services::MemoSlipStore::save(memoRec, slip));
+
+    services::MemoSlip loadedSlip{};
+    TEST_ASSERT_TRUE(services::MemoSlipStore::load(memoRec, loadedSlip));
+    TEST_ASSERT_EQUAL_STRING("Desk Note", loadedSlip.title);
+    TEST_ASSERT_EQUAL_STRING("Back at 14:30", loadedSlip.body);
+    TEST_ASSERT_EQUAL_STRING("https://example.com", loadedSlip.qrPayload);
+}
+
+void test_lunar_telemetry_and_power_policy() {
+    // Chinese Spring Festival 2026-02-17 (Lunar 2026-01-01)
+    telemetry::DateTime cny{};
+    cny.year = 2026;
+    cny.month = 2;
+    cny.day = 17;
+    const services::LunarDate lunar = services::gregorianToLunar(cny);
+    TEST_ASSERT_TRUE(lunar.valid);
+    TEST_ASSERT_EQUAL_UINT8(1u, lunar.month);
+    TEST_ASSERT_EQUAL_UINT8(1u, lunar.day);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LunarFestivalId::kSpring),
+                            static_cast<uint8_t>(services::lunarFestivalOf(lunar)));
+
+    // SHT30 CRC + decoding
+    const uint16_t rawT = 0x6666u;  // ~25 C
+    const uint16_t rawH = 0x8000u;  // 50 %RH
+    const uint8_t frame[6] = {
+        static_cast<uint8_t>(rawT >> 8), static_cast<uint8_t>(rawT & 0xFF),
+        telemetry::shtCrc(static_cast<uint8_t>(rawT >> 8), static_cast<uint8_t>(rawT & 0xFF)),
+        static_cast<uint8_t>(rawH >> 8), static_cast<uint8_t>(rawH & 0xFF),
+        telemetry::shtCrc(static_cast<uint8_t>(rawH >> 8), static_cast<uint8_t>(rawH & 0xFF)),
+    };
+    const auto env = telemetry::decodeSht(frame);
+    TEST_ASSERT_TRUE(env.valid);
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, 25.0f, env.tempC);
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, 50.0f, env.humiPct);
+
+    // PowerPolicy timeout & idle plan
+    TEST_ASSERT_EQUAL_UINT32(0u, services::idleTimeoutMs(core::SleepPolicy::kDesk, 10u));
+    TEST_ASSERT_EQUAL_UINT32(0u, services::idleTimeoutMs(core::SleepPolicy::kTransfer, 10u));
+    TEST_ASSERT_EQUAL_UINT32(600000u, services::idleTimeoutMs(core::SleepPolicy::kReader, 10u));
+    TEST_ASSERT_EQUAL_UINT32(300000u, services::idleTimeoutMs(core::SleepPolicy::kFiles, 10u));
+    TEST_ASSERT_EQUAL_UINT32(180000u, services::idleTimeoutMs(core::SleepPolicy::kMenu, 10u));
+
+    const auto plan = services::computeIdlePowerPlan(core::SleepPolicy::kDesk, 65000u,
+                                                     true, false, false, false);
+    TEST_ASSERT_TRUE(plan.cpuLowPower);
+    TEST_ASSERT_EQUAL_UINT16(25u, plan.pollDelayMs);
+    TEST_ASSERT_EQUAL_UINT32(60000u, plan.sensorIntervalMs);
+}
+
+int main() {
+    UNITY_BEGIN();
+    RUN_TEST(test_input_state_machine_and_keymaps);
+    RUN_TEST(test_streaming_config_store_roundtrip_and_backup_recovery);
+    RUN_TEST(test_weather_and_memo_slip_dual_copy_stores);
+    RUN_TEST(test_lunar_telemetry_and_power_policy);
+    return UNITY_END();
+}

@@ -1,0 +1,32 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include "mount_table.h"
+
+namespace vfs {
+
+// User-facing file browser strictly restricted to /books, /fonts, and /mnt/sd (ADR-0009).
+// System directories (/etc, /usr, /var) are never visible or modifiable through FileBrowser.
+class FileBrowser {
+public:
+    explicit FileBrowser(MountTable& vfs) : vfs_(vfs) {}
+
+    // List directory entries into caller-owned buffer (WorkArena-friendly, zero heap).
+    // At "/", returns virtual user roots (/books, /fonts, and /mnt/sd if mounted).
+    // Optional extFilter (e.g. ".txt" or ".rfnt") keeps directories + matching files.
+    size_t list(const char* vfsPath, core::VfsDirEntry* out, size_t maxEntries,
+                const char* extFilter = nullptr) const;
+
+    bool mkdir(const char* vfsPath);
+    bool rename(const char* oldVfsPath, const char* newVfsPath);
+    bool remove(const char* vfsPath);
+
+private:
+    static bool isProtectedRootItself(const char* norm);
+    static void sortEntries(core::VfsDirEntry* entries, size_t count);
+
+    MountTable& vfs_;
+};
+
+}  // namespace vfs
