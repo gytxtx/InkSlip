@@ -63,7 +63,7 @@ void drawSubViewHeader(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
     const int16_t h = compositor::SystemBar::heightFor(vp);
     canvas.fillRect(0, 0, vp.w, h, false);
     const int16_t marginX = 6;
-    const int16_t textY = static_cast<int16_t>((h - 1 - 12) / 2);
+    const int16_t textY = static_cast<int16_t>((h - 2 - 12) / 2);
 
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
@@ -81,7 +81,7 @@ void drawSubViewHeader(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
                               static_cast<uint16_t>(rightEdge - marginX), title, true);
     }
     if (vp.w > marginX * 2) {
-        canvas.drawHLine(marginX, static_cast<int16_t>(h - 1),
+        canvas.drawHLine(marginX, static_cast<int16_t>(h - 2),
                          static_cast<int16_t>(vp.w - marginX * 2), true);
     }
     font.setTargetPixelSize(prevPx);

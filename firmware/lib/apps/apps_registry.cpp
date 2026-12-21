@@ -39,7 +39,7 @@ void drawStandbyHeader(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
                        const char* title, const runtime::AppState& state) {
     const int16_t h = vp.h >= 200 ? 22 : 18;
     const int16_t marginX = 6;
-    const int16_t textY = static_cast<int16_t>((h - 1 - 12) / 2);
+    const int16_t textY = static_cast<int16_t>((h - 2 - 12) / 2);
     int16_t rightEdge = static_cast<int16_t>(vp.w - marginX);
 
     if (state.batteryValid) {
@@ -51,7 +51,7 @@ void drawStandbyHeader(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
         const int16_t batX = static_cast<int16_t>(px - 3 - 18);
         if (batX > marginX + 24) {
             font.drawText(canvas, px, textY, pctBuf, true);
-            uikit::drawBatteryIcon(canvas, batX, static_cast<int16_t>((h - 1 - 9) / 2), pct, true);
+            uikit::drawBatteryIcon(canvas, batX, static_cast<int16_t>((h - 2 - 9) / 2), pct, true);
             rightEdge = static_cast<int16_t>(batX - 6);
         }
     }
@@ -60,7 +60,7 @@ void drawStandbyHeader(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
                               static_cast<uint16_t>(rightEdge - marginX), title, true);
     }
     if (vp.w > marginX * 2) {
-        canvas.drawHLine(marginX, static_cast<int16_t>(h - 1),
+        canvas.drawHLine(marginX, static_cast<int16_t>(h - 2),
                          static_cast<int16_t>(vp.w - marginX * 2), true);
     }
 }

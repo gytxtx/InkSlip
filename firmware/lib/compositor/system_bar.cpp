@@ -25,7 +25,7 @@ void SystemBar::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     canvas.fillRect(bar, false);
 
     const int16_t marginX = 6;
-    const int16_t contentH = static_cast<int16_t>(bar.h - 1);
+    const int16_t contentH = static_cast<int16_t>(bar.h - 2);
     const int16_t textY = static_cast<int16_t>((contentH - 12) / 2);
 
     const uint8_t prevPx = font.pixelSize();
@@ -84,12 +84,12 @@ void SystemBar::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         }
     }
 
-    // Inset 1px divider line matching 0px editorial hierarchy (ADR-0022).
+    // Inset 1px divider line with 1px white gap below it so focused content never fuses into the rule.
+    const int16_t divY = static_cast<int16_t>(bar.bottom() - 2);
     if (bar.w > marginX * 2) {
-        canvas.drawHLine(marginX, static_cast<int16_t>(bar.bottom() - 1),
-                         static_cast<int16_t>(bar.w - marginX * 2), true);
+        canvas.drawHLine(marginX, divY, static_cast<int16_t>(bar.w - marginX * 2), true);
     } else {
-        canvas.drawHLine(bar.x, static_cast<int16_t>(bar.bottom() - 1), bar.w, true);
+        canvas.drawHLine(bar.x, divY, bar.w, true);
     }
     font.setTargetPixelSize(prevPx);
 }
