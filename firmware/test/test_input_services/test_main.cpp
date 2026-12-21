@@ -153,7 +153,7 @@ void test_input_state_machine_and_keymaps() {
     TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kMid, false, 115u).valid());
     TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kMid, false, 150u).valid());
 
-    // 2. Short press (100ms) -> dualKeyBoard translates to Action::kNext
+    // 2. Short press (100ms) -> dualKeyBoard translates to Action::kPrev
     TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kMid, true, 200u).valid());
     TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kMid, true, 230u).valid());  // debounced down
     TEST_ASSERT_TRUE(sm.isKeyDown(input::RawKeyId::kMid));
@@ -162,17 +162,17 @@ void test_input_state_machine_and_keymaps() {
     TEST_ASSERT_TRUE(evShort.valid());
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(input::RawPressKind::kShort),
                             static_cast<uint8_t>(evShort.kind));
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::Action::kNext),
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::Action::kPrev),
                             static_cast<uint8_t>(dual.translate(evShort)));
 
-    // 3. Long press (900ms) -> Action::kBack on Right key
+    // 3. Long press (900ms) -> Action::kConfirm on Right key
     TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kRight, true, 1000u).valid());
     TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kRight, true, 1030u).valid());
     TEST_ASSERT_FALSE(sm.update(input::RawKeyId::kRight, false, 1900u).valid());
     const auto evLong = sm.update(input::RawKeyId::kRight, false, 1930u);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(input::RawPressKind::kLong),
                             static_cast<uint8_t>(evLong.kind));
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::Action::kBack),
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::Action::kConfirm),
                             static_cast<uint8_t>(dual.translate(evLong)));
 
     // 4. Hold2s fires immediately at >= 2000ms without re-firing on release

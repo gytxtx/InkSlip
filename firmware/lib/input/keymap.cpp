@@ -5,11 +5,11 @@ namespace input {
 namespace {
 
 constexpr KeymapEntry kDualKeyEntries[] = {
-    {RawKeyId::kMid, RawPressKind::kShort, core::Action::kNext},
-    {RawKeyId::kMid, RawPressKind::kLong, core::Action::kConfirm},
+    {RawKeyId::kMid, RawPressKind::kShort, core::Action::kPrev},
+    {RawKeyId::kMid, RawPressKind::kLong, core::Action::kBack},
     {RawKeyId::kMid, RawPressKind::kHold2s, core::Action::kHome},
-    {RawKeyId::kRight, RawPressKind::kShort, core::Action::kPrev},
-    {RawKeyId::kRight, RawPressKind::kLong, core::Action::kBack},
+    {RawKeyId::kRight, RawPressKind::kShort, core::Action::kNext},
+    {RawKeyId::kRight, RawPressKind::kLong, core::Action::kConfirm},
     {RawKeyId::kRight, RawPressKind::kHold2s, core::Action::kQuickHold},
 };
 

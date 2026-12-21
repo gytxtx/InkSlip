@@ -27,12 +27,12 @@ struct RawKeyEvent {
     bool valid() const { return kind != RawPressKind::kNone; }
 };
 
-// Debounce + 3-tier duration key state machine (25ms debounce, 600ms long, 2000ms hold).
+// Debounce + 3-tier duration key state machine (25ms debounce, 500ms long, 2000ms hold).
 // Platform-free, zero heap, supports up to 4 hardware buttons.
 class KeyStateMachine {
 public:
     static constexpr uint32_t kDebounceMs = 25u;
-    static constexpr uint32_t kLongPressMs = 600u;
+    static constexpr uint32_t kLongPressMs = 500u;
     static constexpr uint32_t kHold2sMs = 2000u;
     static constexpr uint8_t kMaxKeys = static_cast<uint8_t>(RawKeyId::kCount);
 
