@@ -95,3 +95,6 @@ __pycache__/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Private device images, identity and serial captures
+/backups/
