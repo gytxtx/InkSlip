@@ -211,25 +211,24 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const core::Rect qrArea{4, content.y, qrW, content.h};
 
     if (const runtime::TransferWorkspace* ws = workspace()) {
-        char qrPayload[96];
+        char buf[96];
         if (showWifiQr_ && ws->isApMode) {
-            gfx::QrCode::formatWifiPayload(ws->apSsid, "", qrPayload, sizeof(qrPayload));
+            gfx::QrCode::formatWifiPayload(ws->apSsid, "", buf, sizeof(buf));
         } else {
-            std::snprintf(qrPayload, sizeof(qrPayload), "%s", ws->url);
+            std::snprintf(buf, sizeof(buf), "%s", ws->url);
         }
-        uikit::drawQrCard(canvas, font, qrArea, qrPayload);
+        uikit::drawQrCard(canvas, font, qrArea, buf);
 
         const int16_t infoX = static_cast<int16_t>(qrArea.right() + 8);
         const uint16_t infoW = static_cast<uint16_t>(viewport.w - infoX - 6);
         const uint8_t prevPx = font.pixelSize();
         font.setTargetPixelSize(12);
-        char line[64];
-        std::snprintf(line, sizeof(line), "%s: %s", ws->isApMode ? "AP" : "LAN",
+        std::snprintf(buf, sizeof(buf), "%s: %s", ws->isApMode ? "AP" : "LAN",
                       ws->isApMode ? ws->apSsid : ws->staIp);
-        font.drawTextEllipsis(canvas, infoX, static_cast<int16_t>(content.y + 8), infoW, line, true);
+        font.drawTextEllipsis(canvas, infoX, static_cast<int16_t>(content.y + 8), infoW, buf, true);
         font.drawTextEllipsis(canvas, infoX, static_cast<int16_t>(content.y + 26), infoW, ws->url, true);
-        std::snprintf(line, sizeof(line), "PIN: %s", ws->pairingPin);
-        font.drawTextEllipsis(canvas, infoX, static_cast<int16_t>(content.y + 46), infoW, line, true);
+        std::snprintf(buf, sizeof(buf), "PIN: %s", ws->pairingPin);
+        font.drawTextEllipsis(canvas, infoX, static_cast<int16_t>(content.y + 46), infoW, buf, true);
         font.setTargetPixelSize(prevPx);
     }
 

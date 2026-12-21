@@ -70,32 +70,36 @@ bool MountTable::isMounted(const char* prefix) const {
 }
 
 const MountTable::MountEntry* MountTable::resolve(const char* vfsPath, char* relOut, size_t relCap) const {
-    char norm[kMaxPathLen];
-    if (!normalizePath(vfsPath, norm, sizeof(norm))) return nullptr;
+    if (!relOut || relCap == 0u) return nullptr;
+    if (!normalizePath(vfsPath, relOut, relCap)) return nullptr;
 
     const MountEntry* best = nullptr;
     for (size_t i = 0; i < kMaxMounts; ++i) {
         const auto& m = mounts_[i];
         if (!m.backend) continue;
-        if (!pathHasPrefix(norm, m.prefix)) continue;
+        if (!pathHasPrefix(relOut, m.prefix)) continue;
         if (!best || m.prefixLen > best->prefixLen) {
             best = &m;
         }
     }
     // An absent/removed card must not redirect SD writes to the root filesystem.
     if (!best || !best->backend->isMounted() ||
-        (pathHasPrefix(norm, kSdMountPoint) && best->prefixLen == 1u)) return nullptr;
+        (pathHasPrefix(relOut, kSdMountPoint) && best->prefixLen == 1u)) {
+        return nullptr;
+    }
 
-    const char* rel = nullptr;
     if (best->prefixLen == 1u && best->prefix[0] == '/') {
-        rel = norm;
-    } else {
-        rel = norm + best->prefixLen;
-        if (rel[0] == '\0') rel = "/";
+        return best;
+    }
+    const char* rel = relOut + best->prefixLen;
+    if (rel[0] == '\0') {
+        if (relCap < 2u) return nullptr;
+        relOut[0] = '/';
+        relOut[1] = '\0';
+        return best;
     }
     const size_t rlen = std::strlen(rel);
-    if (rlen + 1u > relCap) return nullptr;
-    std::memcpy(relOut, rel, rlen + 1u);
+    std::memmove(relOut, rel, rlen + 1u);
     return best;
 }
 
@@ -177,6 +181,16 @@ core::StorageStats MountTable::storageStats(const char* prefix) const {
     return st;
 }
 
+namespace {
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+bool removeChildInDir(MountTable& vfs, const char* dir, const char* name) {
+    char child[MountTable::kMaxPathLen];
+    return joinPath(dir, name, child, sizeof(child)) && vfs.remove(child);
+}
+}  // namespace
+
 size_t MountTable::clearDirectoryFiles(const char* dirVfsPath) {
     char norm[kMaxPathLen];
     if (!normalizePath(dirVfsPath, norm, sizeof(norm))) return 0u;
@@ -189,8 +203,7 @@ size_t MountTable::clearDirectoryFiles(const char* dirVfsPath) {
         size_t passRemoved = 0;
         for (size_t i = 0; i < n; ++i) {
             if (batch[i].isDir) continue;
-            char child[kMaxPathLen];
-            if (joinPath(norm, batch[i].name, child, sizeof(child)) && remove(child)) {
+            if (removeChildInDir(*this, norm, batch[i].name)) {
                 ++removed;
                 ++passRemoved;
             }

@@ -6,22 +6,35 @@
 
 namespace reader {
 
+namespace {
+bool checksumWindow(const core::IReadStream& stream, uint32_t offset, size_t len, uint32_t& outHash) {
+    uint32_t hash = 2166136261u;
+    uint8_t chunk[64];
+    size_t done = 0;
+    while (done < len) {
+        const size_t take = (len - done) < sizeof(chunk) ? (len - done) : sizeof(chunk);
+        if (!stream.readExact(offset + static_cast<uint32_t>(done), chunk, take)) return false;
+        hash = core::checksum32Update(hash, chunk, take);
+        done += take;
+    }
+    outHash = hash;
+    return true;
+}
+}  // namespace
+
 bool computeBookIdentity(const core::IReadStream& stream, const char* path, BookIdentity& result) {
     BookIdentity id{};
     id.fileSize = stream.size();
     id.pathHash = path ? core::fnv1a32(path) : 0u;
-    uint8_t sample[256];
-    const size_t n = id.fileSize < sizeof(sample) ? id.fileSize : sizeof(sample);
-    if (n && !stream.readExact(0u, sample, n)) return false;
-    id.headHash = core::checksum32(sample, n);
+    constexpr size_t kSampleBytes = 256u;
+    const size_t n = id.fileSize < kSampleBytes ? id.fileSize : kSampleBytes;
+    if (!checksumWindow(stream, 0u, n, id.headHash)) return false;
     id.tailHash = id.headHash;
     if (id.fileSize > n) {
-        const uint32_t tail = id.fileSize - n;
-        if (!stream.readExact(tail, sample, n)) return false;
-        id.tailHash = core::checksum32(sample, n);
+        const uint32_t tail = id.fileSize - static_cast<uint32_t>(n);
+        if (!checksumWindow(stream, tail, n, id.tailHash)) return false;
         if (tail > n) {
-            if (!stream.readExact(tail / 2u, sample, n)) return false;
-            id.middleHash = core::checksum32(sample, n);
+            if (!checksumWindow(stream, tail / 2u, n, id.middleHash)) return false;
         }
     }
     result = id;

@@ -4,6 +4,25 @@
 
 namespace reader {
 
+namespace {
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+bool isValidBookPath(const char* vfsPath) {
+    char norm[vfs::MountTable::kMaxPathLen];
+    return vfs::normalizePath(vfsPath, norm, sizeof(norm));
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+bool computeIdentityForPath(const vfs::MountTable& vfs, const char* normPath, BookIdentity& outId) {
+    vfs::VfsReadStream rs;
+    if (!rs.open(vfs, normPath)) return false;
+    return computeBookIdentity(rs, normPath, outId);
+}
+}  // namespace
+
 bool BookRepository::openBook(const char* vfsPath, TxtDocument& outDoc, BookState& outState) {
     if (!outDoc.open(vfs_, vfsPath, EncodingPreference::kAuto)) return false;
 
@@ -36,8 +55,8 @@ bool BookRepository::openBook(const char* vfsPath, TxtDocument& outDoc, BookStat
 
 bool BookRepository::saveBookState(const char* vfsPath, const BookState& state,
                                    const BookIdentity& identity) {
-    char statePath[vfs::MountTable::kMaxPathLen];
-    if (!vfs::normalizePath(vfsPath, statePath, sizeof(statePath))) return false;
+    if (!isValidBookPath(vfsPath)) return false;
+    char statePath[64];
     if (!vfs::bookStatePathByIdentity(identity.contentKey(), identity.fileSize,
                                       statePath, sizeof(statePath))) {
         return false;
@@ -49,22 +68,18 @@ bool BookRepository::saveBookState(const char* vfsPath, const BookState& state,
 bool BookRepository::deleteBookState(const char* vfsPath) {
     char norm[vfs::MountTable::kMaxPathLen];
     char statePath[64];
-    char idxPath[128];
     if (!vfs::normalizePath(vfsPath, norm, sizeof(norm))) return false;
     bool removed = false;
 
     // If book file still exists, remove its identity-keyed state and PageIndex.
-    vfs::VfsReadStream rs;
-    if (rs.open(vfs_, norm)) {
-        BookIdentity id{};
-        if (!computeBookIdentity(rs, norm, id)) return false;
-        rs.close();
+    BookIdentity id{};
+    if (computeIdentityForPath(vfs_, norm, id)) {
         if (vfs::bookStatePathByIdentity(id.contentKey(), id.fileSize, statePath, sizeof(statePath))) {
             vfs::VfsRecordStore store(vfs_, statePath);
             removed = store.remove() || removed;
         }
-        if (vfs::pageIndexPathByIdentity(id.contentKey(), id.fileSize, idxPath, sizeof(idxPath))) {
-            removed = vfs_.remove(idxPath) || removed;
+        if (vfs::pageIndexPathByIdentity(id.contentKey(), id.fileSize, statePath, sizeof(statePath))) {
+            removed = vfs_.remove(statePath) || removed;
         }
     }
 
@@ -73,8 +88,8 @@ bool BookRepository::deleteBookState(const char* vfsPath) {
         vfs::VfsRecordStore store(vfs_, statePath);
         removed = store.remove() || removed;
     }
-    if (vfs::pageIndexPath(norm, idxPath, sizeof(idxPath))) {
-        removed = vfs_.remove(idxPath) || removed;
+    if (vfs::pageIndexPath(norm, statePath, sizeof(statePath))) {
+        removed = vfs_.remove(statePath) || removed;
     }
     return removed;
 }
@@ -82,9 +97,8 @@ bool BookRepository::deleteBookState(const char* vfsPath) {
 bool BookRepository::openPageIndex(const char* vfsPath, PageIndex& outIndex,
                                    const BookIdentity& identity, uint32_t layoutHash,
                                    uint32_t startOffset) {
-    char norm[vfs::MountTable::kMaxPathLen];
-    char idxPath[128];
-    if (!vfs::normalizePath(vfsPath, norm, sizeof(norm))) return false;
+    if (!isValidBookPath(vfsPath)) return false;
+    char idxPath[64];
     if (!vfs::pageIndexPathByIdentity(identity.contentKey(), identity.fileSize,
                                       idxPath, sizeof(idxPath))) {
         return false;

@@ -24,7 +24,7 @@ private:
     bool readPath(const char* path, uint8_t* dst, size_t cap, size_t& outLen) const;
 
     MountTable* vfs_ = nullptr;
-    char primary_[128]{};
+    char primary_[80]{};
 };
 
 // Try loading and validating from primary copy, falling back to backup copy automatically.

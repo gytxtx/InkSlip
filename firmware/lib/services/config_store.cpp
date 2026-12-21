@@ -121,27 +121,10 @@ bool writeText(core::IStreamWriter* w, uint32_t* crc, const char* s) {
     return true;
 }
 
-}  // namespace
-
-bool ConfigStore::load(const vfs::MountTable& vfs, Config& out) {
-    if (loadSingleFile(vfs, vfs::kConfigPath, &out)) {
-        return true;
-    }
-    char bakPath[48];
-    std::snprintf(bakPath, sizeof(bakPath), "%s.bak", vfs::kConfigPath);
-    if (loadSingleFile(vfs, bakPath, &out)) {
-        return true;
-    }
-    configInitDefaults(out, false);
-    return false;
-}
-
-bool ConfigStore::save(vfs::MountTable& vfs, const Config& cfg) {
-    char tmpPath[48];
-    char bakPath[48];
-    std::snprintf(tmpPath, sizeof(tmpPath), "%s.tmp", vfs::kConfigPath);
-    std::snprintf(bakPath, sizeof(bakPath), "%s.bak", vfs::kConfigPath);
-
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+bool writeTempConfig(vfs::MountTable& vfs, const char* tmpPath, const Config& cfg, uint32_t& outCrc) {
     core::IStreamWriter* writer = vfs.openWriteStream(tmpPath);
     if (!writer) return false;
 
@@ -173,6 +156,35 @@ bool ConfigStore::save(vfs::MountTable& vfs, const Config& cfg) {
     std::snprintf(buf, sizeof(buf), "# crc=%08lx\n", static_cast<unsigned long>(crc));
     if (!writeText(writer, nullptr, buf) || !writer->commit()) {
         writer->abort();
+        return false;
+    }
+    outCrc = crc;
+    return true;
+}
+
+}  // namespace
+
+bool ConfigStore::load(const vfs::MountTable& vfs, Config& out) {
+    if (loadSingleFile(vfs, vfs::kConfigPath, &out)) {
+        return true;
+    }
+    char bakPath[48];
+    std::snprintf(bakPath, sizeof(bakPath), "%s.bak", vfs::kConfigPath);
+    if (loadSingleFile(vfs, bakPath, &out)) {
+        return true;
+    }
+    configInitDefaults(out, false);
+    return false;
+}
+
+bool ConfigStore::save(vfs::MountTable& vfs, const Config& cfg) {
+    char tmpPath[48];
+    char bakPath[48];
+    std::snprintf(tmpPath, sizeof(tmpPath), "%s.tmp", vfs::kConfigPath);
+    std::snprintf(bakPath, sizeof(bakPath), "%s.bak", vfs::kConfigPath);
+
+    uint32_t crc = 0;
+    if (!writeTempConfig(vfs, tmpPath, cfg, crc)) {
         return false;
     }
 

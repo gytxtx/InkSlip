@@ -33,6 +33,59 @@ void registerAllApps(runtime::AppRuntime& rt) {
     rt.registerApp({core::AppId::kSettings, "Setup", gfx::icons::kSettings24, core::kCapNone, true, &gSettings});
 }
 
+namespace {
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+bool renderMemoSlipStandby(gfx::Canvas& canvas, const gfx::FontRenderer& font,
+                           vfs::MountTable& vfs, core::Rect vp) {
+    services::MemoSlipStore::Record rec{};
+    {
+        vfs::VfsRecordStore store(vfs, vfs::kMemoSlipStatePath);
+        auto decode = [&](size_t got) {
+            if (got != sizeof(rec) || rec.magic != services::MemoSlip::kMagic ||
+                rec.version != services::MemoSlip::kVersion) {
+                return false;
+            }
+            const uint32_t expected = core::checksum32(
+                reinterpret_cast<const uint8_t*>(&rec), sizeof(rec) - sizeof(rec.checksum));
+            return rec.checksum == expected;
+        };
+        if (!vfs::loadWithBackup(store, reinterpret_cast<uint8_t*>(&rec), sizeof(rec), decode)) {
+            return false;
+        }
+    }
+    auto& slip = rec.slip;
+    slip.title[sizeof(slip.title) - 1] = '\0';
+    slip.body[sizeof(slip.body) - 1] = '\0';
+    slip.qrPayload[sizeof(slip.qrPayload) - 1] = '\0';
+    if (!slip.hasData()) return false;
+
+    canvas.clear(true);
+    canvas.drawRect(vp.inset(4), true);
+    const bool hasQr = slip.qrPayload[0] != '\0';
+    const int16_t qrW = hasQr ? (vp.h - 16 < vp.w / 3 ? static_cast<int16_t>(vp.h - 16)
+                                                       : static_cast<int16_t>(vp.w / 3))
+                              : 0;
+    const core::Rect textArea{10, 10, static_cast<int16_t>(vp.w - 20 - qrW),
+                              static_cast<int16_t>(vp.h - 20)};
+    font.drawTextEllipsis(canvas, textArea.x, textArea.y,
+                          static_cast<uint16_t>(textArea.w), slip.title, true);
+    canvas.drawHLine(textArea.x, static_cast<int16_t>(textArea.y + 15), textArea.w, true);
+    uikit::drawTextBlock(canvas, font,
+                         {textArea.x, static_cast<int16_t>(textArea.y + 20),
+                          textArea.w, static_cast<int16_t>(textArea.h - 22)},
+                         slip.body, true, 6);
+    if (hasQr) {
+        uikit::drawQrCard(canvas, font,
+                          {static_cast<int16_t>(vp.w - qrW - 6), 8, qrW,
+                           static_cast<int16_t>(vp.h - 16)},
+                          slip.qrPayload);
+    }
+    return true;
+}
+}  // namespace
+
 void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                          const services::Config& cfg, const runtime::AppState& state,
                          vfs::MountTable& vfs, core::SleepReason reason) {
@@ -70,34 +123,10 @@ void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         }
     }
 
-    if (mode == services::StandbyMode::kMemoSlip) {
-        vfs::VfsRecordStore rec(vfs, vfs::kMemoSlipStatePath);
-        services::MemoSlip slip{};
-        if (services::MemoSlipStore::load(rec, slip) && slip.hasData()) {
-            canvas.clear(true);
-            canvas.drawRect(vp.inset(4), true);
-            const bool hasQr = slip.qrPayload[0] != '\0';
-            const int16_t qrW = hasQr ? (vp.h - 16 < vp.w / 3 ? static_cast<int16_t>(vp.h - 16)
-                                                               : static_cast<int16_t>(vp.w / 3))
-                                      : 0;
-            const core::Rect textArea{10, 10, static_cast<int16_t>(vp.w - 20 - qrW),
-                                      static_cast<int16_t>(vp.h - 20)};
-            font.drawTextEllipsis(canvas, textArea.x, textArea.y,
-                                  static_cast<uint16_t>(textArea.w), slip.title, true);
-            canvas.drawHLine(textArea.x, static_cast<int16_t>(textArea.y + 15), textArea.w, true);
-            uikit::drawTextBlock(canvas, font,
-                                 {textArea.x, static_cast<int16_t>(textArea.y + 20),
-                                  textArea.w, static_cast<int16_t>(textArea.h - 22)},
-                                 slip.body, true, 6);
-            if (hasQr) {
-                uikit::drawQrCard(canvas, font,
-                                  {static_cast<int16_t>(vp.w - qrW - 6), 8, qrW,
-                                   static_cast<int16_t>(vp.h - 16)},
-                                  slip.qrPayload);
-            }
-            font.setTargetPixelSize(prevPx);
-            return;
-        }
+    if (mode == services::StandbyMode::kMemoSlip &&
+        renderMemoSlipStandby(canvas, font, vfs, vp)) {
+        font.setTargetPixelSize(prevPx);
+        return;
     }
 
     // Default: ProgressCard standby screen
