@@ -17,9 +17,12 @@ public:
                 core::Rect viewport, core::Rect damage) override;
 
 private:
+    void refreshHeaderTitle();
+
     const runtime::AppState* state_ = nullptr;
     const services::Config* config_ = nullptr;
     uint32_t lastMinute_ = 0xFFFFFFFFu;
+    char headerTitle_[48]{};
 };
 
 class WeatherScreen final : public runtime::IScreen {
@@ -74,7 +77,7 @@ public:
                 core::Rect viewport, core::Rect damage) override;
 
 private:
-    static constexpr uint16_t kItemCount = 11u;
+    static constexpr uint16_t kItemCount = 12u;
     static constexpr uint16_t kDlgLanguage = 400u;
     static constexpr uint16_t kDlgFontSize = 401u;
     static constexpr uint16_t kDlgStandby = 402u;
@@ -82,6 +85,7 @@ private:
     static constexpr uint16_t kDlgReset = 404u;
     static constexpr uint16_t kDlgStorageClear = 405u;
     static constexpr uint16_t kDlgAutoTurn = 406u;
+    static constexpr uint16_t kDlgDeviceInfo = 407u;
 
     void syncList(core::Rect viewport);
 

@@ -35,10 +35,41 @@ void registerAllApps(runtime::AppRuntime& rt) {
 }
 
 namespace {
+void drawStandbyHeader(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect vp,
+                       const char* title, const runtime::AppState& state) {
+    const int16_t h = vp.h >= 200 ? 22 : 18;
+    const int16_t marginX = 6;
+    const int16_t textY = static_cast<int16_t>((h - 1 - 12) / 2);
+    int16_t rightEdge = static_cast<int16_t>(vp.w - marginX);
+
+    if (state.batteryValid) {
+        const uint8_t pct = state.batteryPct > 100u ? 100u : state.batteryPct;
+        char pctBuf[8];
+        std::snprintf(pctBuf, sizeof(pctBuf), "%u%%", static_cast<unsigned>(pct));
+        const uint16_t pw = font.measureText(pctBuf);
+        const int16_t px = static_cast<int16_t>(rightEdge - static_cast<int16_t>(pw));
+        const int16_t batX = static_cast<int16_t>(px - 3 - 18);
+        if (batX > marginX + 24) {
+            font.drawText(canvas, px, textY, pctBuf, true);
+            uikit::drawBatteryIcon(canvas, batX, static_cast<int16_t>((h - 1 - 9) / 2), pct, true);
+            rightEdge = static_cast<int16_t>(batX - 6);
+        }
+    }
+    if (title && title[0] && rightEdge > marginX + 12) {
+        font.drawTextEllipsis(canvas, marginX, textY,
+                              static_cast<uint16_t>(rightEdge - marginX), title, true);
+    }
+    if (vp.w > marginX * 2) {
+        canvas.drawHLine(marginX, static_cast<int16_t>(h - 1),
+                         static_cast<int16_t>(vp.w - marginX * 2), true);
+    }
+}
+
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((noinline))
 #endif
 bool renderMemoSlipStandby(gfx::Canvas& canvas, const gfx::FontRenderer& font,
+                           const services::Config& cfg, const runtime::AppState& state,
                            vfs::MountTable& vfs, core::Rect vp) {
     services::MemoSlipStore::Record rec{};
     {
@@ -62,26 +93,28 @@ bool renderMemoSlipStandby(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     slip.qrPayload[sizeof(slip.qrPayload) - 1] = '\0';
     if (!slip.hasData()) return false;
 
+    const auto lang = services::i18n::langFromConfig(cfg.locale);
+    const char* title = slip.title[0] ? slip.title
+                                      : services::i18n::tr(lang, services::i18n::StrId::kStandbyMemoDefaultTitle);
+
     canvas.clear(true);
-    canvas.drawRect(vp.inset(4), true);
+    drawStandbyHeader(canvas, font, vp, title, state);
+
+    const int16_t top = static_cast<int16_t>((vp.h >= 200 ? 22 : 18) + 6);
+    const int16_t contentH = static_cast<int16_t>(vp.h - top - 6);
     const bool hasQr = slip.qrPayload[0] != '\0';
-    const int16_t qrW = hasQr ? (vp.h - 16 < vp.w / 3 ? static_cast<int16_t>(vp.h - 16)
-                                                       : static_cast<int16_t>(vp.w / 3))
-                              : 0;
-    const core::Rect textArea{10, 10, static_cast<int16_t>(vp.w - 20 - qrW),
-                              static_cast<int16_t>(vp.h - 20)};
-    font.drawTextEllipsis(canvas, textArea.x, textArea.y,
-                          static_cast<uint16_t>(textArea.w), slip.title, true);
-    canvas.drawHLine(textArea.x, static_cast<int16_t>(textArea.y + 15), textArea.w, true);
+    const int16_t qrW = hasQr ? (contentH < vp.w / 3 ? contentH : static_cast<int16_t>(vp.w / 3)) : 0;
+    const int16_t textW = hasQr ? static_cast<int16_t>(vp.w - qrW - 22) : static_cast<int16_t>(vp.w - 16);
+
     uikit::drawTextBlock(canvas, font,
-                         {textArea.x, static_cast<int16_t>(textArea.y + 20),
-                          textArea.w, static_cast<int16_t>(textArea.h - 22)},
-                         slip.body, true, 6);
+                         {8, top, static_cast<int16_t>(textW > 16 ? textW : 16), contentH},
+                         slip.body, true, vp.h >= 200 ? 14u : 6u);
     if (hasQr) {
+        const int16_t divX = static_cast<int16_t>(vp.w - qrW - 10);
+        canvas.drawVLine(divX, top, contentH, true);
         uikit::drawQrCard(canvas, font,
-                          {static_cast<int16_t>(vp.w - qrW - 6), 8, qrW,
-                           static_cast<int16_t>(vp.h - 16)},
-                          slip.qrPayload);
+                          {static_cast<int16_t>(divX + 4), top, qrW, contentH},
+                          slip.qrPayload, nullptr, cfg.invertDisplay);
     }
     return true;
 }
@@ -97,15 +130,24 @@ void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     using services::i18n::StrId;
     using services::i18n::tr;
 
+    const int16_t headerH = vp.h >= 200 ? 22 : 18;
+    const int16_t bottomRuleY = static_cast<int16_t>(vp.h - (vp.h >= 200 ? 34 : 26));
+
     if (reason == core::SleepReason::kLowBattery) {
         canvas.clear(true);
-        canvas.drawBitmap1BppProgmem(static_cast<int16_t>((vp.w - 24) / 2),
-                                     static_cast<int16_t>(vp.h / 2 - 28),
+        drawStandbyHeader(canvas, font, vp, tr(lang, StrId::kStandbyLowBatTitle), state);
+        const int16_t midY = static_cast<int16_t>(headerH + (bottomRuleY - headerH) / 2);
+        canvas.drawBitmap1BppProgmem(12, static_cast<int16_t>(midY - 12),
                                      gfx::icons::kBatteryLow24, 24, 24, true);
-        font.drawTextCentered(canvas, 8, static_cast<int16_t>(vp.h / 2 + 2),
-                              static_cast<uint16_t>(vp.w - 16), tr(lang, StrId::kStandbyLowBatTitle), true);
-        font.drawTextCentered(canvas, 8, static_cast<int16_t>(vp.h / 2 + 20),
-                              static_cast<uint16_t>(vp.w - 16), tr(lang, StrId::kStandbyWakeHint), true);
+        font.drawTextEllipsis(canvas, 44, static_cast<int16_t>(midY - 6),
+                              static_cast<uint16_t>(vp.w - 52),
+                              tr(lang, StrId::kStandbyLowBatMsg), true);
+        canvas.drawDottedHLine(8, bottomRuleY, static_cast<int16_t>(vp.w - 16), 2, true);
+        canvas.drawBitmap1BppProgmem(8, static_cast<int16_t>(bottomRuleY + 5),
+                                     gfx::icons::kMoon16, 16, 16, true);
+        font.drawTextEllipsis(canvas, 28, static_cast<int16_t>(bottomRuleY + 7),
+                              static_cast<uint16_t>(vp.w - 36),
+                              tr(lang, StrId::kStandbyWakeHint), true);
         font.setTargetPixelSize(prevPx);
         return;
     }
@@ -128,20 +170,47 @@ void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     }
 
     if (mode == services::StandbyMode::kMemoSlip &&
-        renderMemoSlipStandby(canvas, font, vfs, vp)) {
+        renderMemoSlipStandby(canvas, font, cfg, state, vfs, vp)) {
         font.setTargetPixelSize(prevPx);
         return;
     }
 
-    // Default: ProgressCard standby screen
+    // Default: Divider-based desktop-bookmark ProgressCard standby screen (ADR-0022).
     canvas.clear(true);
-    canvas.drawRoundRect(6, 6, static_cast<int16_t>(vp.w - 12), static_cast<int16_t>(vp.h - 12), 2, true);
-    font.drawTextCentered(canvas, 12, 16, static_cast<uint16_t>(vp.w - 24),
-                          tr(lang, StrId::kStandbyHeader), true);
-    const char* bookName = cfg.lastBookPath[0] ? vfs::baseName(cfg.lastBookPath)
-                                               : tr(lang, StrId::kStandbyNoRecentBook);
-    font.drawTextCentered(canvas, 12, static_cast<int16_t>(vp.h / 2 - 12),
-                          static_cast<uint16_t>(vp.w - 24), bookName, true);
+    drawStandbyHeader(canvas, font, vp, tr(lang, StrId::kStandbyHeader), state);
+
+    const bool large = (vp.h >= 200);
+    const int16_t iconX = large ? 14 : 10;
+    const int16_t contentX = static_cast<int16_t>(iconX + 32);
+    const int16_t contentW = static_cast<int16_t>(vp.w - contentX - 10);
+    const int16_t bodyTop = static_cast<int16_t>(headerH + (large ? 36 : 14));
+
+    canvas.drawBitmap1BppProgmem(iconX, bodyTop, gfx::icons::kBookOpen24, 24, 24, true);
+    const bool hasBook = (cfg.lastBookPath[0] != '\0');
+    const char* bookName = hasBook ? vfs::baseName(cfg.lastBookPath)
+                                   : tr(lang, StrId::kStandbyNoRecentBook);
+    font.drawTextEllipsis(canvas, contentX, bodyTop,
+                          static_cast<uint16_t>(contentW > 12 ? contentW : 12), bookName, true);
+
+    if (hasBook) {
+        uint8_t pct = 0u;
+        const core::VfsStat st = vfs.stat(cfg.lastBookPath);
+        if (st.exists && !st.isDir && st.size > 0u) {
+            const uint32_t off = cfg.lastBookOffset > st.size ? st.size : cfg.lastBookOffset;
+            pct = static_cast<uint8_t>((static_cast<uint64_t>(off) * 100u) / st.size);
+        }
+        char pctBuf[8];
+        std::snprintf(pctBuf, sizeof(pctBuf), "%u%%", static_cast<unsigned>(pct));
+        const uint16_t pw = font.measureText(pctBuf);
+        const int16_t barY = static_cast<int16_t>(bodyTop + (large ? 28 : 20));
+        const int16_t px = static_cast<int16_t>(vp.w - 10 - static_cast<int16_t>(pw));
+        font.drawText(canvas, px, static_cast<int16_t>(barY - 2), pctBuf, true);
+        const int16_t barW = static_cast<int16_t>(px - contentX - 8);
+        if (barW > 18) {
+            uikit::drawProgressBar(canvas, {contentX, barY, barW, 8}, pct, 100u, true);
+        }
+    }
+
     if (state.readingRunSeconds >= 60u || state.readingRunPages > 0u) {
         char dur[24]{};
         const uint32_t totalMin = state.readingRunSeconds / 60u;
@@ -157,18 +226,17 @@ void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         std::snprintf(runLine, sizeof(runLine), "%s %s  %lu",
                       tr(lang, StrId::kReaderReadingTimeLabel), dur,
                       static_cast<unsigned long>(state.readingRunPages));
-        font.drawTextCentered(canvas, 12, static_cast<int16_t>(vp.h / 2 + 6),
-                              static_cast<uint16_t>(vp.w - 24), runLine, true);
+        font.drawTextEllipsis(canvas, contentX,
+                              static_cast<int16_t>(bodyTop + (large ? 54 : 38)),
+                              static_cast<uint16_t>(contentW > 12 ? contentW : 12), runLine, true);
     }
-    char status[64];
-    if (state.batteryValid) {
-        std::snprintf(status, sizeof(status), tr(lang, StrId::kStandbyBatWakeFmt),
-                      static_cast<unsigned>(state.batteryPct));
-    } else {
-        std::snprintf(status, sizeof(status), "%s", tr(lang, StrId::kStandbyWakeHint));
-    }
-    font.drawTextCentered(canvas, 12, static_cast<int16_t>(vp.h - 24),
-                          static_cast<uint16_t>(vp.w - 24), status, true);
+
+    canvas.drawDottedHLine(8, bottomRuleY, static_cast<int16_t>(vp.w - 16), 2, true);
+    canvas.drawBitmap1BppProgmem(8, static_cast<int16_t>(bottomRuleY + 5),
+                                 gfx::icons::kMoon16, 16, 16, true);
+    font.drawTextEllipsis(canvas, 28, static_cast<int16_t>(bottomRuleY + 7),
+                          static_cast<uint16_t>(vp.w - 36),
+                          tr(lang, StrId::kStandbyWakeHint), true);
     font.setTargetPixelSize(prevPx);
 }
 
