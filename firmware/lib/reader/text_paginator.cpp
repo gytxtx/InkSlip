@@ -8,7 +8,6 @@ namespace reader {
 
 namespace {
 
-constexpr uint16_t kMaxLineTokens = 80;
 constexpr uint8_t kTokFlagForbiddenEnd = 0x01u;
 constexpr uint8_t kTokFlagAsciiWord    = 0x02u;
 
@@ -27,8 +26,9 @@ size_t StreamWindow::view(uint32_t offset, const char*& ptr) {
     if (offset < winStart_ || offset >= winStart_ + winLen_ ||
         (winStart_ + winLen_ < total_ && (winStart_ + winLen_ - offset) < 16u)) {
         winStart_ = offset;
-        winLen_ = stream_.readAt(winStart_, buf_, kWindowBytes);
-        if (winLen_ == 0) {
+        winLen_ = std::min<size_t>(kWindowBytes, total_ - offset);
+        if (!stream_.readExact(offset, buf_, winLen_)) {
+            winLen_ = 0;
             readError_ = true;
             ptr = nullptr;
             return 0;
@@ -127,6 +127,10 @@ PageLayout TextPaginator::layoutPage(StreamWindow& win, uint32_t startOffset) co
     if (pos == 0 && total >= 3) {
         const char* p = nullptr;
         const size_t avail = win.view(0, p);
+        if (!avail) {
+            page.readError = true;
+            return page;
+        }
         if (gfx::hasUtf8Bom(reinterpret_cast<const uint8_t*>(p), avail)) {
             pos = 3;
         }

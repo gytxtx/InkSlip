@@ -3,73 +3,39 @@
 namespace gfx {
 
 Utf8Result decodeUtf8(const char* data, size_t len) {
-    if (!data || len == 0) {
-        return {0, 0, false};
-    }
+    if (!data || !len) return {};
 
-    const uint8_t b0 = static_cast<uint8_t>(data[0]);
-    if (b0 < 0x80u) {
-        return {b0, 1, true};
-    }
+    const auto lead = static_cast<uint8_t>(data[0]);
+    if (lead < 0x80u) return {lead, 1, true};
 
-    // 2-byte sequence: 110xxxxx 10xxxxxx (U+0080..U+07FF)
-    if ((b0 & 0xE0u) == 0xC0u) {
-        if (len < 2) {
-            return {0xFFFDu, 1, false};
-        }
-        const uint8_t b1 = static_cast<uint8_t>(data[1]);
-        if ((b1 & 0xC0u) != 0x80u) {
-            return {0xFFFDu, 1, false};
-        }
-        const uint32_t cp = ((static_cast<uint32_t>(b0 & 0x1Fu) << 6) |
-                             static_cast<uint32_t>(b1 & 0x3Fu));
-        if (cp < 0x80u) {
-            return {0xFFFDu, 1, false};  // Overlong
-        }
-        return {cp, 2, true};
-    }
+    constexpr Utf8Result invalid{0xFFFDu, 1, false};
+    if (lead < 0xC2u || lead > 0xF4u) return invalid;
 
-    // 3-byte sequence: 1110xxxx 10xxxxxx 10xxxxxx (U+0800..U+FFFF)
-    if ((b0 & 0xF0u) == 0xE0u) {
-        if (len < 3) {
-            return {0xFFFDu, 1, false};
-        }
-        const uint8_t b1 = static_cast<uint8_t>(data[1]);
-        const uint8_t b2 = static_cast<uint8_t>(data[2]);
-        if ((b1 & 0xC0u) != 0x80u || (b2 & 0xC0u) != 0x80u) {
-            return {0xFFFDu, 1, false};
-        }
-        const uint32_t cp = ((static_cast<uint32_t>(b0 & 0x0Fu) << 12) |
-                             (static_cast<uint32_t>(b1 & 0x3Fu) << 6) |
-                             static_cast<uint32_t>(b2 & 0x3Fu));
-        if (cp < 0x800u || (cp >= 0xD800u && cp <= 0xDFFFu)) {
-            return {0xFFFDu, 1, false};  // Overlong or surrogate
-        }
-        return {cp, 3, true};
+    const uint8_t width = lead < 0xE0u ? 2 : lead < 0xF0u ? 3 : 4;
+    uint32_t cp = lead & (0x7Fu >> width);
+    for (uint8_t i = 1; i < width; ++i) {
+        if (i >= len) return {0xFFFDu, 1, false, true};
+        const auto b = static_cast<uint8_t>(data[i]);
+        if ((b & 0xC0u) != 0x80u) return invalid;
+        // Reject impossible prefixes immediately, even at a sample boundary.
+        if (i == 1 && ((lead == 0xE0u && b < 0xA0u) ||  // Overlong
+                       (lead == 0xEDu && b >= 0xA0u) || // Surrogate
+                       (lead == 0xF0u && b < 0x90u) ||  // Overlong
+                       (lead == 0xF4u && b >= 0x90u)))  // Above U+10FFFF
+            return invalid;
+        cp = (cp << 6) | (b & 0x3Fu);
     }
+    return {cp, width, true};
+}
 
-    // 4-byte sequence: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx (U+10000..U+10FFFF)
-    if ((b0 & 0xF8u) == 0xF0u) {
-        if (len < 4) {
-            return {0xFFFDu, 1, false};
-        }
-        const uint8_t b1 = static_cast<uint8_t>(data[1]);
-        const uint8_t b2 = static_cast<uint8_t>(data[2]);
-        const uint8_t b3 = static_cast<uint8_t>(data[3]);
-        if ((b1 & 0xC0u) != 0x80u || (b2 & 0xC0u) != 0x80u || (b3 & 0xC0u) != 0x80u) {
-            return {0xFFFDu, 1, false};
-        }
-        const uint32_t cp = ((static_cast<uint32_t>(b0 & 0x07u) << 18) |
-                             (static_cast<uint32_t>(b1 & 0x3Fu) << 12) |
-                             (static_cast<uint32_t>(b2 & 0x3Fu) << 6) |
-                             static_cast<uint32_t>(b3 & 0x3Fu));
-        if (cp < 0x10000u || cp > 0x10FFFFu) {
-            return {0xFFFDu, 1, false};
-        }
-        return {cp, 4, true};
+bool isValidUtf8(const char* data, size_t len) {
+    if (!data) return len == 0;
+    for (size_t pos = 0; pos < len;) {
+        const auto result = decodeUtf8(data + pos, len - pos);
+        if (!result.valid) return false;
+        pos += result.bytesConsumed;
     }
-
-    return {0xFFFDu, 1, false};
+    return true;
 }
 
 }  // namespace gfx

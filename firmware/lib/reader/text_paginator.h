@@ -64,6 +64,9 @@ private:
 // Streaming UTF-8 text paginator with fixed 256-byte read window (zero heap allocation).
 class TextPaginator {
 public:
+    static constexpr uint16_t kMaxLineTokens = 80;
+    static constexpr size_t kMaxLineBytes = 4u * kMaxLineTokens;
+
     TextPaginator(const gfx::FontRenderer& font, LayoutConfig cfg = {});
 
     void setConfig(LayoutConfig cfg) { cfg_ = cfg; }

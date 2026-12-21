@@ -13,12 +13,15 @@ bool ReaderEngine::open(const hal::IReadStream* stream, hal::IIndexStore* indexS
     indexStore_ = indexStore;
     currentPageIndex_ = 0;
     currentPage_ = {};
-    if (!stream_) {
-        return false;
-    }
+    encoding_ = stream ? detectTextEncoding(*stream) : EncodingDetection{};
+    if (!stream_) return false;
 
-    index_.open(stream_->size(), paginator_.config().hash(), indexStore);
-    if (stream_->size() == 0) {
+    // A UTF-8 signature alone is an empty book. There is no page offset
+    // before EOF to persist in the index.
+    const bool bomOnly = encoding_.encoding == TextEncoding::kUtf8 && encoding_.bomBytes == stream_->size();
+    index_.open(bomOnly ? 0 : stream_->size(), paginator_.config().hash(), bomOnly ? nullptr : indexStore);
+    if (!index_.fileSize()) {
+        currentPage_.startOffset = currentPage_.nextOffset = stream_->size();
         currentPage_.reachedEof = true;
         return true;
     }
@@ -68,7 +71,7 @@ bool ReaderEngine::turnPages(int32_t delta) {
 
 bool ReaderEngine::jumpToByteOffset(uint32_t byteOffset) {
     if (!stream_) return false;
-    if (!stream_->size()) return false;
+    if (!index_.fileSize()) return false;
     const auto locate = [&]() {
         const auto page = index_.locatePageByOffset(*stream_, paginator_, byteOffset);
         return page != PageIndex::kNotFound && loadPageAtIndex(page);
@@ -87,12 +90,12 @@ uint16_t ReaderEngine::backgroundIndexStep(uint16_t maxPages) {
 void ReaderEngine::updateLayout(LayoutConfig cfg, hal::IIndexStore* indexStore) {
     const auto previous = paginator_.config();
     paginator_.setConfig(cfg);
-    if (!stream_) return;
+    if (!stream_ || !index_.fileSize()) return;
 
     // Relocate in place. Only loadPageAtIndex commits a successfully read page.
     auto* nextStore = indexStore ? indexStore : indexStore_;
     index_.open(stream_->size(), cfg.hash(), nextStore);
-    if (!stream_->size() || jumpToByteOffset(currentPage_.startOffset)) {
+    if (jumpToByteOffset(currentPage_.startOffset)) {
         indexStore_ = nextStore;
         return;
     }
@@ -115,7 +118,7 @@ uint8_t ReaderEngine::progressPercent() const {
 void ReaderEngine::renderBody(gfx::Canvas& canvas, int16_t marginX, int16_t topY) const {
     if (!stream_) return;
     StreamWindow win(*stream_);
-    uint8_t lineBuf[256];
+    uint8_t lineBuf[TextPaginator::kMaxLineBytes];
     const uint8_t step = paginator_.config().lineStepPx;
     const uint16_t maxW = paginator_.config().maxWidthPx;
 

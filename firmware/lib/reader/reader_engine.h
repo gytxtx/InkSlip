@@ -5,6 +5,7 @@
 #include "font_renderer.h"
 #include "page_index.h"
 #include "stream_if.h"
+#include "text_encoding.h"
 #include "text_paginator.h"
 
 namespace reader {
@@ -23,8 +24,10 @@ public:
         indexStore_ = nullptr;
         currentPage_ = {};
         currentPageIndex_ = 0;
+        encoding_ = {};
     }
     bool isOpen() const { return stream_ != nullptr; }
+    const EncodingDetection& encodingDetection() const { return encoding_; }
 
     // Apply page delta (supports coalesced multi-page jumps like +3 or -2).
     // Returns true if current page changed.
@@ -60,6 +63,7 @@ private:
     const hal::IReadStream* stream_ = nullptr;
     hal::IIndexStore* indexStore_ = nullptr;
     uint32_t currentPageIndex_ = 0;
+    EncodingDetection encoding_{};
     PageLayout currentPage_{};
 };
 

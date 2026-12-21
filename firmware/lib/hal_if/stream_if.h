@@ -12,6 +12,21 @@ public:
     virtual ~IReadStream() = default;
     virtual uint32_t size() const = 0;
     virtual size_t readAt(uint32_t offset, uint8_t* dst, size_t len) const = 0;
+
+    // Positive short reads are allowed. Stop on zero rather than spinning
+    // or treating a storage failure as the end of a character.
+    bool readExact(uint32_t offset, uint8_t* dst, size_t len) const {
+        const uint32_t total = size();
+        if (!dst || offset > total || len > total - offset) return false;
+        while (len) {
+            const size_t n = readAt(offset, dst, len);
+            if (!n || n > len) return false;
+            offset += static_cast<uint32_t>(n);
+            dst += n;
+            len -= n;
+        }
+        return true;
+    }
 };
 
 // Platform-independent random-access read/write byte store for binary index (.ridx).

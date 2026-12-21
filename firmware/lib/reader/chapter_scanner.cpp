@@ -287,7 +287,8 @@ bool ChapterScanner::scanStep(const hal::IReadStream& stream, uint32_t maxBytes)
     const uint32_t total = stream.size();
     if (cursor_ == 0 && total >= 3) {
         uint8_t bom[3]{};
-        if (stream.readAt(0, bom, 3) == 3 && gfx::hasUtf8Bom(bom, 3)) {
+        if (!stream.readExact(0, bom, sizeof(bom))) return false;
+        if (gfx::hasUtf8Bom(bom, sizeof(bom))) {
             cursor_ = 3;
             lineStart_ = 3;
         }
@@ -333,8 +334,10 @@ bool ChapterScanner::scanStep(const hal::IReadStream& stream, uint32_t maxBytes)
 
 void ChapterScanner::scanAll(const hal::IReadStream& stream) {
     reset();
-    while (!scanStep(stream, 32768)) {
-    }
+    uint32_t before;
+    do {
+        before = cursor_;
+    } while (!scanStep(stream, 32768) && cursor_ > before);
 }
 
 }  // namespace reader

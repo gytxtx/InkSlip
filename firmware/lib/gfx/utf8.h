@@ -9,11 +9,16 @@ struct Utf8Result {
     uint32_t codepoint = 0;
     uint8_t bytesConsumed = 0;
     bool valid = false;
+    bool truncated = false;  // A legal prefix that still needs continuation bytes.
 };
 
 // Decode one UTF-8 codepoint from [data, data + len).
-// Never returns bytesConsumed == 0 when len > 0 (advances 1 byte on invalid input).
+// For nonempty input, malformed and truncated sequences each consume one
+// byte as U+FFFD. A caller with more data may retry a truncated prefix.
 Utf8Result decodeUtf8(const char* data, size_t len);
+
+// Strict validation of a complete buffer, including any partial final character.
+bool isValidUtf8(const char* data, size_t len);
 
 inline bool isAsciiWordChar(uint32_t cp) {
     return (cp >= '0' && cp <= '9') ||
