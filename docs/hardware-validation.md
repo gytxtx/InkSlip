@@ -29,10 +29,10 @@
 
 | 编号 | 验证项 | 操作步骤 | 预期结果与观测指标 | 状态 |
 |---|---|---|---|---|
-| HW-05 | MicroSD 阶梯降频与热拔恢复 | 插入含长文本（> 1 MB UTF-8 & UTF-16LE）的 MicroSD，开书翻页后在阅读中途拔出 SD 卡 | 4M/1M/400k + `CMD16` 正常挂载；拔卡后翻页显示可恢复错误提示且 `Back`/`Home` 仍可操作，不触发 WDT 复位 | `PENDING HARDWARE VALIDATION` |
+| HW-05 | MicroSD 阶梯降频与热拔恢复 | 插入含长文本（> 1 MB UTF-8 & UTF-16LE）的 MicroSD，开书翻页后在阅读中途拔出 SD 卡 | 4M/1M/400k + `CMD16` 正常挂载；拔卡后翻页显示可恢复错误提示且 `Back`/`Home` 仍可操作，不触发 WDT 复位 | `PASS` 单板（4 MHz UTF-8 与热拔；UTF-16LE 待补测） |
 | HW-06 | 空机 `Emergency Font` 引导与外置字库切换 | 擦除 `/usr/fonts/` 后启动；随后放入 `fusion12.rfnt` | 空机状态下菜单、提示与设置完全可读；放入外置字库后正文 CJK 正常排版且无明显卡顿 | `PENDING HARDWARE VALIDATION` |
 | HW-07 | RTC / SHT30 / 电池 ADC 采样 | 观察时钟页时间、温湿度与系统栏电量，持续运行 10 分钟 | BL8025T/RX8025T `0xD7` UTC 读写一致；SHT30 CRC 校验通过；电池滤波读数稳定 | `PENDING HARDWARE VALIDATION` |
-| HW-08 | 深睡收尾与无 RAM 依赖唤醒 | 阅读中途翻至第 N 页，手动触发休眠后按键唤醒 | 休眠前展示配置 `StandbyScreen` 且面板进入 `hibernate()`；唤醒后 `ResetReason == kDeepSleepWake`，自动从 LittleFS 恢复相同书籍与字节偏移；记录深睡静态电流（目标 uA 级） | `PENDING HARDWARE VALIDATION` |
+| HW-08 | 深睡收尾与无 RAM 依赖唤醒 | 阅读中途翻至第 N 页，手动触发休眠后按键唤醒 | 休眠前展示配置 `StandbyScreen` 且面板进入 `hibernate()`；定时深睡（`GPIO16 -> EXT_RSTB`）唤醒后 `ResetReason == kDeepSleepWake`，甘草 015-03-A7-OTA 实机左键接 `CH_PD` 报 `kPowerOn` 并从 LittleFS 无 RAM 依赖恢复；记录深睡静态电流（目标 uA 级） | `PASS` 唤醒路径（静态电流待测） |
 | HW-09 | 阅读期堆/栈水位观测 | 连续翻页 50 次 + 后台协作章节扫描 + 打开菜单浮层 | 记录 `minFreeHeapBytes`、`largestFreeBlockBytes` 与 `stackHeadroomBytes`，确认无堆泄漏与栈告警 | `PENDING HARDWARE VALIDATION` |
 
 ### M3 — 传书模式、离线字库恢复与 OTA
@@ -117,8 +117,34 @@
 
 在相同样书、无 SD、无线关闭的台架复测时，以 27 KiB 空闲堆、26 KiB 最大块、768 B 栈余量作为初步排查线，任一低于该值或随循环持续下降即调查。依据为上表普通版读数向下留有采样波动，非最坏情况保证。探针 STA 的栈已低于该线，M3 前需继续压栈，另测关联、HTTP 与 OTA。先前静态门禁不变。
 
+### 补充验证：microSD、深睡复位根因、栈余量与非阻塞 BUSY（同板续测）
+
+在同一块甘草 015-03-A7-OTA 单板上插入 microSD 卡并升级至非阻塞 `PanelIl3820` + 栈优化 Release 固件（BIN **438,784 B**，SHA-256 `525c316363295b14039507c4bd9adca3ce295d0770d2937c6e0c8f56cc4b77dc`，静态 RAM **51,236 B**，IRAM **28,703 B**，`.data` **1,708 B**，OTA 候选空间 **1,654,784 B**）：
+
+1. **microSD 实机读写与热拔恢复（HW-05）**
+   - 挂载：`sd=1 sdHz=4000000`，冷启 133 ms、热启 7–15 ms，直接命中 4 MHz 最高档位。
+   - 只读读取：检测到 23 本 TXT（最大 18,778,402 B）；对 18.78 MB 文件头/中/尾各 256 B 只读测速为 22.7 ms / 46.4 ms / 73.3 ms。
+   - 实机阅读与热拔：用户在 `Files -> /mnt/sd` 打开 UTF-8 书籍正常排版与连续翻页（非 UTF-8 编码书籍按设计触发编码提示；阅读单次 `sdReadMaxUs=40,855 µs`，协作章节扫描峰值 `taskMaxUs=70,783 µs`）。阅读中途直接拔卡后翻页，`VfsSd` 经非破坏性 `CMD13` 判定卡离线并立即卸载，屏幕显示 `Read error - storage unavailable`，按右键长按正常退回，全程 0 超时、0 WDT 复位。
+2. **深睡唤醒 `power_on` 硬件根因确认（HW-08）**
+   - 诊断探针实测三种复位并校验 `ESP.rtcUserMemoryRead/Write` 魔数留存：
+     - `ESP.restart()`：`sdk=4 (software_reset)`，RTC User Memory 保留。
+     - 3 秒定时深睡 `ESP.deepSleep(3000000ULL)`：设备自动唤醒，ROM `rst cause:2, boot mode:(3,6)`，`sdk=5 (deep_sleep_wake)`，`rom=2`，RTC User Memory 保留。证明 `GPIO16` 与 `EXT_RSTB` 在该板物理连通。
+     - CH340 RTS 自动复位与人工按左键（清醒态与深睡态均实测）：ROM `rst cause:1`，`sdk=0 (power_on)`，`rom=1`，RTC User Memory 被清空。
+   - **结论**：015-03-A7-OTA 的物理左键与 CH340 RTS 接入 `CH_PD / CHIP_EN`（芯片使能脚），按下左键会彻底断电复位包括 RTC 域在内的整颗芯片，因此芯片硬件必然报告 `power_on`；ADR-0019 的“无 RAM/RTC 依赖、统一经 LittleFS 重建状态”是该板唯一可靠的唤醒恢复路径。深睡静态电流仍待仪表测量。
+3. **栈余量优化与 Wi-Fi 隔离实测**
+   - 通过 `-fstack-usage` 与 `ESP.resetFreeContStack()` 发现此前探针 `stack=624 B` 实际来自 `goHome -> persistProgress -> BookRepository::saveBookState -> VfsRecordStore::replace -> MountTable::rename/resolve` 的多层 160 B 路径栈缓冲叠加（以及 `renderStandbyScreen` 992 B 栈帧），而非 Wi-Fi 自身。
+   - 优化 `MountTable::resolve` 原地规整（-160 B/调用）、收紧 `VfsRecordStore`（`primary_[80]`）与 `BookRepository` 路径缓冲、`computeBookIdentity` 64 B 流式分块校验、`ConfigStore::save` 与 `renderStandbyScreen` 拆分栈帧，并将 `onEnterTransfer` 网络启动延迟到 `loop()` 顶层执行。
+   - 实机复测结果：
+     - 普通启动/空闲：`stack=2,000 B`，`heap=28,344 B`（碎片 0%）。
+     - 浏览 `/mnt/sd`：`stack=1,808 B`。
+     - 打开并阅读 SD 书籍：`stack=1,344 B`；连续翻页触发第 5 页 `BookState` LittleFS 落盘后最低 **`stack=864 B`**（较前次 `624 B` 提升 **+240 B**，高于 768 B 排查线）。
+     - 顶层隔离 Wi-Fi 实测：`WiFi.mode(WIFI_STA)` 余量 **`3,072 B`**（`heap=27,944 B`，最大块 `26,752 B`）；隐藏 WPA2 `WiFi.softAP` 余量 **`2,000 B`**（`heap=26,344 B`，最大块 `25,872 B`，碎片 2%）。
+4. **非阻塞屏幕 BUSY（`PanelIl3820` + `Compositor`）**
+   - `PanelIl3820::flush()` 在发出 `0x20` 激活命令后立即释放 `BusGuard(kSpiEpd)`，使 `GPIO0`（中键）立刻恢复 `INPUT_PULLUP`；`Compositor::commit()` 轮询 `pollComplete()` 完成第二 RAM 同步与超时脏区回滚。
+   - 实机复测：启动进主循环由 `2,052 ms` 降至 **`284 ms`**；启动与空闲期 `loopMaxMs` 由 `1,877 ms` 降至 **`36 ms`**（52× 下降）；浏览 `/mnt/sd` 期间 `loopMaxMs=80–164 ms`；SD 开书（含三段指纹校验、配置保存与首屏排版）`loopMaxMs=971 ms`（此前探针为 `3,642 ms`）。本轮连续执行 **6 次全刷、32 次局刷，0 次超时、0 次失败、0 次队列溢出**。
+
 ### 主机和模拟验证
 
-- PASS 原生从 37 项增至 42 项。涵盖 10000 次有种子随机动作、1000 次交替翻页、生命周期和保存失败、Arena 容量和过期引用、2 MiB 虚拟流、编码和超长行、头尾不变的中段替换、样本外漏检、索引损坏、配置与记录轮换失败。组合故障先在旧轮换顺序复现，再通过修复验证。总线获取失败和面板超时属于故障注入。
-- PASS 双分辨率各 7 个界面及局部脏区，Schema 一致性、工具测试 2 项、Web 类型检查、四个目标的 Release 构建和预算、LittleFS 打包解包逐文件比对。ESP32 系列仅编译。
-- NOT TESTED Web 缺少 test 和 build:fw 脚本及可验收的单文件包。无长期堆追踪。当前阅读用内存索引，PageIndex 文件缓存编解码仅在主机测试验证。
+- PASS 原生增至 **43/43 项**（新增 `test_async_panel_busy_completion_and_timeout_recovery`，覆盖异步 `isBusy`/`pollComplete` 帧缓冲所有权保护、无新脏区时完成轮询与异步 BUSY 超时脏区恢复）。
+- PASS 双分辨率（`296×128` 与 `400×300`）各 7 个界面及局部脏区、Schema 一致性、工具测试 2 项、四个芯片目标（`esp8266` / `esp32` / `esp32c3` / `esp32s3`）Release 构建与预算检查。ESP32 系列仅编译。
+- NOT TESTED Web 缺少 test 和 build:fw 脚本及可验收的单文件包。无 24 小时长期堆追踪、无仪表深睡电流与电池 ADC 校准。
