@@ -479,7 +479,11 @@ private:
         while (offset < st.size) {
             const size_t want = (st.size - offset) < sizeof(ws->ioBuf) ? st.size - offset : sizeof(ws->ioBuf);
             const size_t got = rt_.vfs()->readAt(path, offset, ws->ioBuf, want);
-            if (got == 0u) break;
+            if (got == 0u || got > want) {
+                // Headers already advertised the full file. Signal a truncated response.
+                server_.client().stop();
+                return;
+            }
             server_.sendContent(reinterpret_cast<const char*>(ws->ioBuf), got);
             offset += static_cast<uint32_t>(got);
             platform::yieldCpu();
@@ -489,6 +493,7 @@ private:
     void handleFsUploadChunk() {
         HTTPUpload& upload = server_.upload();
         if (upload.status == UPLOAD_FILE_START) {
+            if (uploadWriter_) uploadWriter_->abort();
             uploadFailed_ = false;
             uploadAuthorized_ = authorize(services::AuthLevel::kToken, true);
             uploadWriter_ = nullptr;
@@ -753,7 +758,7 @@ private:
             const size_t want = (ws->bookStream.size() - offset) < sizeof(ws->ioBuf)
                                     ? ws->bookStream.size() - offset : sizeof(ws->ioBuf);
             const size_t got = ws->bookStream.readAt(offset, ws->ioBuf, want);
-            if (got == 0u || !writer->write(ws->ioBuf, got)) { ok = false; break; }
+            if (got == 0u || got > want || !writer->write(ws->ioBuf, got)) { ok = false; break; }
             offset += static_cast<uint32_t>(got);
             platform::yieldCpu();
         }

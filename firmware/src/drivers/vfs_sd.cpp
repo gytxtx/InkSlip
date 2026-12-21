@@ -19,6 +19,7 @@ namespace drivers {
 
 namespace {
 #if defined(FIRMWARE_TARGET_ESP8266)
+auto& cardFs = SDFS;
 uint8_t probeSdCmd0(int8_t csPin) {
     if (csPin < 0) return 0xFFu;
     SPI.beginTransaction(SPISettings(400000, MSBFIRST, SPI_MODE0));
@@ -93,6 +94,8 @@ void sendCmd16BlockLen512(uint8_t csPin) {
     SPI.transfer(0xFFu);
     SPI.endTransaction();
 }
+#else
+auto& cardFs = SD;
 #endif
 }  // namespace
 
@@ -144,28 +147,30 @@ bool VfsSd::begin() {
 }
 
 void VfsSd::setReadOnly(bool ro) {
-    if (ro) {
-        abortWriteStream();
+    if (ro && !readOnly_) {
+        writer_.abort();
+        // Finish a cancelled upload before reading resumes. Never drive GPIO5
+        // against a held key. A longer hold defers cleanup to the next writable
+        // session or shutdown, never to a read operation.
+        if (writer_.pendingAbort() && bus_.waitSharedKeysReleased(1500u)) writer_.abort();
     }
     readOnly_ = ro;
 }
 
-void VfsSd::abortWriteStream() {
-    writer_.abort();
+void VfsSd::retryPendingAbort() {
+    if (!readOnly_ && writer_.pendingAbort()) writer_.abort();
 }
 
-void VfsSd::end() {
-    abortWriteStream();
-    if (!mounted_) return;
+bool VfsSd::end() {
+    writer_.abort();
+    if (writer_.pendingAbort()) return false;
+    if (!mounted_) return true;
     BusGuard guard(bus_, BusMode::kSpiSd);
-    if (!guard.acquired()) return;
-#if defined(FIRMWARE_TARGET_ESP8266)
-    SDFS.end();
-#else
-    SD.end();
-#endif
+    if (!guard.acquired()) return false;
+    cardFs.end();
     mounted_ = false;
     mountHz_ = 0u;
+    return true;
 }
 
 core::VfsStat VfsSd::stat(const char* relPath) const {
@@ -214,8 +219,11 @@ size_t VfsSd::readAt(const char* relPath, uint32_t offset, uint8_t* dst, size_t 
         checkCardAliveLocked();
         return 0u;
     }
-    const size_t got = f.read(dst, len);
+    // ESP8266 File::read returns int (-1 on I/O error), ESP32 returns size_t.
+    const auto result = f.read(dst, len);
     f.close();
+    const size_t got = result > 0 && static_cast<size_t>(result) <= len
+                           ? static_cast<size_t>(result) : 0u;
     if (got == 0u && offset < fileSize) {
         checkCardAliveLocked();
     }
@@ -226,120 +234,139 @@ size_t VfsSd::readAt(const char* relPath, uint32_t offset, uint8_t* dst, size_t 
 }
 
 bool VfsSd::writeAll(const char* relPath, const uint8_t* data, size_t len) {
-    if (!mounted_ || readOnly_ || !relPath) return false;
-    BusGuard guard(bus_, BusMode::kSpiSd);
-    if (!guard.acquired()) return false;
-#if defined(FIRMWARE_TARGET_ESP8266)
-    File f = SDFS.open(relPath, "w");
-#else
-    File f = SD.open(relPath, "w");
-#endif
-    if (!f) return false;
-    const size_t wrote = len > 0u ? f.write(data, len) : 0u;
-    f.close();
-    return wrote == len;
+    auto* writer = openWriteStream(relPath);
+    if (!writer) return false;
+    if (!writer->write(data, len)) {
+        writer->abort();
+        return false;
+    }
+    return writer->commit();
 }
 
 bool VfsSd::StreamWriter::open(VfsSd* owner, const char* relPath) {
-    abort();
-    if (!owner || !owner->mounted_ || owner->readOnly_ || !relPath || !relPath[0] ||
-        std::strlen(relPath) >= sizeof(path_)) {
-        return false;
-    }
+    if (pendingAbort()) abort();
+    if (state_ != State::kIdle || !owner || !owner->mounted_ || owner->readOnly_ ||
+        !relPath || !relPath[0] || std::strlen(relPath) >= sizeof(path_)) return false;
     BusGuard guard(owner->bus_, BusMode::kSpiSd);
     if (!guard.acquired()) return false;
+    std::strcpy(path_, relPath);
+    std::snprintf(part_, sizeof(part_), "%s.part", path_);
 #if defined(FIRMWARE_TARGET_ESP8266)
-    file_ = SDFS.open(relPath, "w");
+    // SDFS mounts the only FatVolume as the current working volume.
+    const bool opened = file_.open(part_, O_WRONLY | O_CREAT | O_EXCL);
 #else
-    file_ = SD.open(relPath, "w");
+    if (cardFs.exists(part_)) return false;
+    file_ = cardFs.open(part_, "w");
+    const bool opened = static_cast<bool>(file_);
 #endif
-    if (!file_) {
+    if (!opened) {
         owner->checkCardAliveLocked();
         return false;
     }
     owner_ = owner;
-    std::snprintf(path_, sizeof(path_), "%s", relPath);
-    open_ = true;
-    failed_ = false;
-    platform::yieldCpu();
+    bytes_ = 0;
+    removeRetries_ = 2;
+    state_ = State::kWriting;
     return true;
 }
 
 bool VfsSd::StreamWriter::write(const uint8_t* data, size_t len) {
-    if (!open_ || failed_ || !owner_ || !owner_->mounted_ || owner_->readOnly_) return false;
-    if (len == 0u) return true;
-    if (!data) {
-        failed_ = true;
+    if (state_ != State::kWriting) return false;
+    if (!owner_->mounted_ || owner_->readOnly_ || (!data && len) || len > UINT32_MAX - bytes_) {
+        abort();
         return false;
     }
+    if (!len) return true;
     BusGuard guard(owner_->bus_, BusMode::kSpiSd);
     if (!guard.acquired()) {
-        failed_ = true;
+        state_ = State::kAborting;
         return false;
     }
-    const size_t wrote = file_.write(data, len);
+    if (file_.write(data, len) != len) {
+        discardLocked();
+        return false;
+    }
+    bytes_ += static_cast<uint32_t>(len);
     platform::yieldCpu();
-    if (wrote != len) {
-        failed_ = true;
-        file_.close();
-        open_ = false;
-        owner_->checkCardAliveLocked();
-        if (owner_->mounted_ && path_[0]) {
-#if defined(FIRMWARE_TARGET_ESP8266)
-            (void)SDFS.remove(path_);
-#else
-            (void)SD.remove(path_);
-#endif
-        }
-        path_[0] = '\0';
+    return true;
+}
+
+bool VfsSd::StreamWriter::publishLocked() {
+    // Check the closed file before touching the old name, including on targets
+    // where the FS API does not expose a fallible close.
+    File check = cardFs.open(part_, "r");
+    if (!check) return false;
+    const bool complete = !check.isDirectory() && check.size() == bytes_;
+    check.close();
+    if (!complete) return false;
+
+    char backup[sizeof(path_) + 4];
+    std::snprintf(backup, sizeof(backup), "%s.old", path_);
+    if (cardFs.exists(backup)) return false;
+    const bool replace = cardFs.exists(path_);
+    if (replace) {
+        File old = cardFs.open(path_, "r");
+        if (!old || old.isDirectory()) return false;
+        old.close();
+        if (!cardFs.rename(path_, backup)) return false;
+    }
+    if (!cardFs.rename(part_, path_)) {
+        // If rollback itself fails, leave the user's copy at .old.
+        if (replace) (void)cardFs.rename(backup, path_);
         return false;
     }
-    return true;
+    // A failed backup removal leaves a recoverable copy, never delete the new file.
+    return !replace || cardFs.remove(backup);
 }
 
 bool VfsSd::StreamWriter::commit() {
-    if (!open_ || !owner_) return false;
-    if (failed_ || !owner_->mounted_ || owner_->readOnly_) {
+    if (state_ != State::kWriting || !owner_->mounted_ || owner_->readOnly_) {
         abort();
         return false;
     }
     BusGuard guard(owner_->bus_, BusMode::kSpiSd);
     if (!guard.acquired()) {
-        abort();
+        state_ = State::kAborting;
         return false;
     }
+#if defined(FIRMWARE_TARGET_ESP8266)
+    const bool synced = file_.sync();
+    const bool closed = file_.close();
+#else
     file_.flush();
+    const bool synced = file_.getWriteError() == 0;
     file_.close();
-    open_ = false;
-    failed_ = false;
-    path_[0] = '\0';
+    const bool closed = true;
+#endif
+    if (!synced || !closed || !publishLocked()) {
+        discardLocked();
+        return false;
+    }
+    state_ = State::kIdle;
     platform::yieldCpu();
     return true;
 }
 
-void VfsSd::StreamWriter::abort() {
-    if (!open_ && path_[0] == '\0') {
-        failed_ = false;
-        return;
-    }
-    if (owner_ && owner_->mounted_) {
-        BusGuard guard(owner_->bus_, BusMode::kSpiSd);
-        if (guard.acquired()) {
-            if (open_) {
-                file_.close();
-            }
-            if (!owner_->readOnly_ && path_[0]) {
-#if defined(FIRMWARE_TARGET_ESP8266)
-                (void)SDFS.remove(path_);
-#else
-                (void)SD.remove(path_);
-#endif
-            }
+void VfsSd::StreamWriter::discardLocked() {
+    if (file_) file_.close();
+    if (owner_->mounted_ && !cardFs.remove(part_)) {
+        owner_->checkCardAliveLocked();
+        // Bound retries on a write-protected card. An orphaned .part is
+        // preserved and blocks same-name uploads until explicitly removed.
+        if (owner_->mounted_ && removeRetries_ && cardFs.exists(part_)) {
+            --removeRetries_;
+            state_ = State::kAborting;
+            return;
         }
     }
-    open_ = false;
-    failed_ = false;
-    path_[0] = '\0';
+    state_ = State::kIdle;
+}
+
+void VfsSd::StreamWriter::abort() {
+    if (state_ == State::kIdle) return;
+    state_ = State::kAborting;
+    BusGuard guard(owner_->bus_, BusMode::kSpiSd);
+    if (guard.acquired()) discardLocked();
 }
 
 core::IStreamWriter* VfsSd::openWriteStream(const char* relPath) {

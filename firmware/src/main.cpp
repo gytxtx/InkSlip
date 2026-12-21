@@ -569,6 +569,7 @@ void loop() {
         }
         (void)net::startTransfer(gRuntime, nowMs);  // failure toasts and queues kExitTransfer
     }
+    gSd.retryPendingAbort();
     net::tickTransfer(nowMs);
 
     const bool panelBusy = gPanel.isBusy();

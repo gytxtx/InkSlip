@@ -142,7 +142,7 @@ InkSlip/
 | `/var/cache/` | 可安全删除重建缓存（`idx/<hash>.ridx`） | 可经设置或 `/api/system/cache/clear` 一键清空 |
 | `/books/` | 内部闪存用户书籍 | 用户可读可写；`FileBrowser` 与 `/api/fs` 可见 |
 | `/fonts/` | 内部闪存用户自定义 `.rfnt` 字库 | 用户可读可写；`FileBrowser` 与 `/api/fs` 可见 |
-| `/mnt/sd/` | 外部 MicroSD 挂载点（`/mnt/sd/books/`、`/mnt/sd/fonts/` 等） | 阅读期只读；`TransferMode` 允许 `/api/fs` 管理 |
+| `/mnt/sd/` | 外部 MicroSD 挂载点（`/mnt/sd/books/`、`/mnt/sd/fonts/` 等） | 阅读期只读；`TransferMode` 允许 `/api/fs` 管理，上传先写临时文件，校验后替换并保留回滚路径 |
 
 ESP8266 使用标准 4m2m 映射。正常挂载失败时保留文件系统，禁用自动格式化。SD 缺席时保留挂载路径，禁止回落到内部存储。当前提供串口安装与整片恢复，见[部署指南](deployment.md)。下列 Web 路径为 M3 设计。
 

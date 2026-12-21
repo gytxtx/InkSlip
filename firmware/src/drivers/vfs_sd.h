@@ -6,6 +6,9 @@
 
 #if INKSLIP_TARGET_EMBEDDED
 #include <FS.h>
+#if defined(FIRMWARE_TARGET_ESP8266)
+#include <SdFat.h>
+#endif
 #endif
 
 namespace drivers {
@@ -17,14 +20,14 @@ public:
     explicit VfsSd(BusManager& bus) : bus_(bus) {}
 
     bool begin();
-    void end();
+    bool end();
 
     uint32_t maxReadUs() const { return maxReadUs_; }
     uint32_t mountHz() const { return mountHz_; }
     bool isMounted() const override { return mounted_; }
     bool isReadOnly() const override { return readOnly_; }
     void setReadOnly(bool ro);
-    void abortWriteStream();
+    void retryPendingAbort();
 
     core::VfsStat stat(const char* relPath) const override;
     size_t readAt(const char* relPath, uint32_t offset, uint8_t* dst, size_t len) const override;
@@ -46,13 +49,24 @@ private:
         bool write(const uint8_t* data, size_t len) override;
         bool commit() override;
         void abort() override;
+        bool pendingAbort() const { return state_ == State::kAborting; }
 
     private:
+        enum class State : uint8_t { kIdle, kWriting, kAborting };
+        bool publishLocked();
+        void discardLocked();
+
         VfsSd* owner_ = nullptr;
+#if defined(FIRMWARE_TARGET_ESP8266)
+        FatFile file_{};  // SDFS File::close discards the final sync result.
+#else
         File file_{};
-        char path_[128]{};
-        bool open_ = false;
-        bool failed_ = false;
+#endif
+        char path_[160]{};
+        char part_[sizeof(path_) + 5]{};
+        uint32_t bytes_ = 0;
+        State state_ = State::kIdle;
+        uint8_t removeRetries_ = 0;
     };
     StreamWriter writer_{};
 #endif
