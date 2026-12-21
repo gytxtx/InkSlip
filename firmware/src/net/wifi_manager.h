@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstddef>
 #include <cstdint>
 
 namespace net {
@@ -13,11 +14,20 @@ public:
     enum class Mode : uint8_t { kOff, kStaConnecting, kSta, kAp };
 
     static constexpr uint32_t kStaTimeoutMs = 15000u;
+    static constexpr size_t kMaxScanNetworks = 12u;
+
+    struct ScanNetwork {
+        char ssid[33]{};
+        int32_t rssi = 0;
+        uint8_t channel = 0;
+        bool encrypted = false;
+    };
 
     void start(const char* ssid, const char* pass, uint32_t nowMs);
     // Returns true when mode() changed.
     bool tick(uint32_t nowMs);
     void stop();
+    size_t scan(ScanNetwork* out, size_t maxNetworks) const;
 
     Mode mode() const { return mode_; }
     const char* apSsid() const { return apSsid_; }

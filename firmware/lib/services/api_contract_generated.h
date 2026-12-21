@@ -131,5 +131,10 @@ inline constexpr char kModelFontEntrySystem[] INKSLIP_PROGMEM = "system";
 inline constexpr char kModelFontEntryValid[] INKSLIP_PROGMEM = "valid";
 inline constexpr char kModelFontsListResponseActivePath[] INKSLIP_PROGMEM = "activePath";
 inline constexpr char kModelFontsListResponseEntries[] INKSLIP_PROGMEM = "entries";
+inline constexpr char kModelWifiNetworkSsid[] INKSLIP_PROGMEM = "ssid";
+inline constexpr char kModelWifiNetworkRssi[] INKSLIP_PROGMEM = "rssi";
+inline constexpr char kModelWifiNetworkChannel[] INKSLIP_PROGMEM = "channel";
+inline constexpr char kModelWifiNetworkEncrypted[] INKSLIP_PROGMEM = "encrypted";
+inline constexpr char kModelWifiScanResponseNetworks[] INKSLIP_PROGMEM = "networks";
 
 }  // namespace api

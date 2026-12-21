@@ -103,6 +103,7 @@ public:
         server_.on(api::kPathWallpaperPut, HTTP_PUT, []() { self().handleWallpaperRequest(); },
                    []() { self().handleWallpaperChunk(); });
         server_.on(api::kPathWallpaperDelete, HTTP_DELETE, []() { self().handleWallpaperDelete(); });
+        server_.on(api::kPathWifiScan, HTTP_GET, []() { self().handleWifiScan(); });
         server_.on(api::kPathWeatherPut, HTTP_PUT, []() { self().handleWeatherPut(); });
         server_.on(api::kPathMemoGet, HTTP_GET, []() { self().handleMemoGet(); });
         server_.on(api::kPathMemoPut, HTTP_PUT, []() { self().handleMemoPut(); });
@@ -761,6 +762,33 @@ private:
             return;
         }
         sendOk();
+    }
+
+    void handleWifiScan() {
+        if (!authorize(services::AuthLevel::kToken, false)) return;
+        WifiManager::ScanNetwork networks[WifiManager::kMaxScanNetworks]{};
+        const size_t count = wifi_.scan(networks, WifiManager::kMaxScanNetworks);
+        beginJson(200);
+        JsonWriter w;
+        w.begin(sink, &server_);
+        w.objectStart();
+        w.key(PGM_C(api::kModelWifiScanResponseNetworks));
+        w.arrayStart();
+        for (size_t i = 0; i < count; ++i) {
+            w.objectStart();
+            w.key(PGM_C(api::kModelWifiNetworkSsid));
+            w.str(networks[i].ssid);
+            w.key(PGM_C(api::kModelWifiNetworkRssi));
+            w.i32(networks[i].rssi);
+            w.key(PGM_C(api::kModelWifiNetworkChannel));
+            w.u32(networks[i].channel);
+            w.key(PGM_C(api::kModelWifiNetworkEncrypted));
+            w.boolean(networks[i].encrypted);
+            w.objectEnd();
+        }
+        w.arrayEnd();
+        w.objectEnd();
+        endJson(w);
     }
 
     void handleWallpaperDelete() {

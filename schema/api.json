@@ -104,6 +104,15 @@
     "fontsListResponse": [
       { "key": "activePath", "type": "string" },
       { "key": "entries", "type": "fontEntry[]" }
+    ],
+    "wifiNetwork": [
+      { "key": "ssid", "type": "string" },
+      { "key": "rssi", "type": "i32" },
+      { "key": "channel", "type": "u32" },
+      { "key": "encrypted", "type": "bool" }
+    ],
+    "wifiScanResponse": [
+      { "key": "networks", "type": "wifiNetwork[]" }
     ]
   },
   "endpoints": [

@@ -57,6 +57,28 @@ bool WifiManager::tick(uint32_t nowMs) {
     return false;
 }
 
+size_t WifiManager::scan(ScanNetwork* out, size_t maxNetworks) const {
+    if (!out || maxNetworks == 0u || mode_ == Mode::kOff) return 0u;
+    const size_t limit = maxNetworks < kMaxScanNetworks ? maxNetworks : kMaxScanNetworks;
+    const int found = WiFi.scanNetworks(false, true);
+    if (found <= 0) {
+        WiFi.scanDelete();
+        return 0u;
+    }
+    size_t count = 0u;
+    for (int i = 0; i < found && count < limit; ++i) {
+        const String ssid = WiFi.SSID(i);
+        if (ssid.length() == 0u) continue;
+        std::snprintf(out[count].ssid, sizeof(out[count].ssid), "%s", ssid.c_str());
+        out[count].rssi = WiFi.RSSI(i);
+        out[count].channel = static_cast<uint8_t>(WiFi.channel(i));
+        out[count].encrypted = WiFi.encryptionType(i) != ENC_TYPE_NONE;
+        ++count;
+    }
+    WiFi.scanDelete();
+    return count;
+}
+
 void WifiManager::stop() {
     mode_ = Mode::kOff;
     ip_[0] = '\0';

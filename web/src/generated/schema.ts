@@ -289,3 +289,14 @@ export interface FontsListResponse {
   activePath: string;
   entries: FontEntry[];
 }
+
+export interface WifiNetwork {
+  ssid: string;
+  rssi: number;
+  channel: number;
+  encrypted: boolean;
+}
+
+export interface WifiScanResponse {
+  networks: WifiNetwork[];
+}
