@@ -88,6 +88,8 @@ public:
         server_.on(api::kPathConfigReset, HTTP_POST, []() { self().handleConfigReset(); });
         server_.on(api::kPathFsList, HTTP_GET, []() { self().handleFsList(); });
         server_.on(api::kPathFsDownload, HTTP_GET, []() { self().handleFsDownload(); });
+        server_.on(api::kPathFsUpload, HTTP_POST, []() { self().handleFsUploadRequest(); },
+                   []() { self().handleFsUploadChunk(); });
         server_.on(api::kPathFsMkdir, HTTP_POST, []() { self().handleFsMkdir(); });
         server_.on(api::kPathFsMove, HTTP_POST, []() { self().handleFsMove(); });
         server_.on(api::kPathFsDelete, HTTP_DELETE, []() { self().handleFsDelete(); });
@@ -122,6 +124,13 @@ public:
         server_.stop();
         wifi_.stop();
         auth_.end();
+        if (uploadWriter_) {
+            uploadWriter_->abort();
+            uploadWriter_ = nullptr;
+        }
+        uploadAuthorized_ = false;
+        uploadFailed_ = false;
+        uploadPath_[0] = '\0';
         if (runtime::TransferWorkspace* ws = rt_.arena().transfer()) {
             ws->active = false;
             std::memset(ws->pairingPin, 0, sizeof(ws->pairingPin));
@@ -414,6 +423,52 @@ private:
         }
     }
 
+    void handleFsUploadChunk() {
+        HTTPUpload& upload = server_.upload();
+        if (upload.status == UPLOAD_FILE_START) {
+            uploadFailed_ = false;
+            uploadAuthorized_ = authorize(services::AuthLevel::kToken, true);
+            uploadWriter_ = nullptr;
+            uploadPath_[0] = '\0';
+            if (!uploadAuthorized_) {
+                uploadFailed_ = true;
+                return;
+            }
+            if (!normalizeUserPathArg("path", uploadPath_, sizeof(uploadPath_), false) || !rt_.vfs()) {
+                uploadFailed_ = true;
+                return;
+            }
+            uploadWriter_ = rt_.vfs()->openWriteStream(uploadPath_);
+            if (!uploadWriter_) uploadFailed_ = true;
+            return;
+        }
+        if (!uploadAuthorized_ || uploadFailed_ || !uploadWriter_) return;
+        if (upload.status == UPLOAD_FILE_WRITE) {
+            if (!uploadWriter_->write(upload.buf, upload.currentSize)) uploadFailed_ = true;
+        } else if (upload.status == UPLOAD_FILE_END) {
+            if (!uploadWriter_->commit()) uploadFailed_ = true;
+            uploadWriter_ = nullptr;
+        } else if (upload.status == UPLOAD_FILE_ABORTED) {
+            uploadWriter_->abort();
+            uploadWriter_ = nullptr;
+            uploadFailed_ = true;
+        }
+    }
+
+    void handleFsUploadRequest() {
+        if (!uploadAuthorized_) return;
+        if (uploadWriter_) {
+            uploadWriter_->abort();
+            uploadWriter_ = nullptr;
+            uploadFailed_ = true;
+        }
+        if (uploadFailed_) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        sendOk();
+    }
+
     void handleFsMkdir() {
         if (!authorize(services::AuthLevel::kToken, true)) return;
         char path[vfs::MountTable::kMaxPathLen];
@@ -624,6 +679,10 @@ private:
     HttpServer server_;
     WifiManager wifi_;
     services::AuthService auth_;
+    core::IStreamWriter* uploadWriter_ = nullptr;
+    char uploadPath_[vfs::MountTable::kMaxPathLen]{};
+    bool uploadAuthorized_ = false;
+    bool uploadFailed_ = false;
     bool publishPending_ = false;
     bool failureReported_ = false;
 };
