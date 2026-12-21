@@ -212,6 +212,20 @@ void test_book_repository_state_index_and_chapters() {
     TEST_ASSERT_TRUE(reloadedIdx.loadedFromCache());
     TEST_ASSERT_EQUAL_UINT32(index.indexedPages(), reloadedIdx.indexedPages());
 
+    // Damage only the offsets, leaving the header and file size valid.
+    char cache[128];
+    TEST_ASSERT_TRUE(vfs::pageIndexPathByIdentity(doc.identity().contentKey(), doc.size(),
+                                                 cache, sizeof(cache)));
+    uint8_t bytes[1024];
+    const size_t n = vfs.readAt(cache, 0, bytes, sizeof(bytes));
+    TEST_ASSERT_TRUE(n > sizeof(reader::PageIndex::Header) && n < sizeof(bytes));
+    bytes[n - 1] ^= 1;
+    TEST_ASSERT_TRUE(vfs.writeAll(cache, bytes, n));
+    reader::PageIndex damaged;
+    TEST_ASSERT_TRUE(repo.openPageIndex("/books/guide.txt", damaged, doc.identity(),
+                                        paginator.indexHash(), doc.bomBytes()));
+    TEST_ASSERT_FALSE(damaged.loadedFromCache());
+
     // Persist BookState (resume offset + bookmark) under /var/state/books/
     uint32_t page1Off = 0;
     TEST_ASSERT_TRUE(reloadedIdx.getPageOffset(1u, page1Off));
@@ -233,6 +247,93 @@ void test_book_repository_state_index_and_chapters() {
     TEST_ASSERT_TRUE(repo.openBook("/books/guide.txt", doc2, state3));
     TEST_ASSERT_EQUAL_UINT32(0u, state3.resumeOffset());
     TEST_ASSERT_EQUAL_UINT8(0u, state3.bookmarkCount());
+}
+
+void test_empty_legacy_and_split_multibyte_prefix() {
+    MemBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    reader::TxtDocument doc;
+    const char* path = "/books/encoding.txt";
+    uint8_t data[256]{};
+    TEST_ASSERT_TRUE(vfs.writeAll(path, data, 0));
+    TEST_ASSERT_TRUE(doc.open(vfs, path));
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    reader::TextPaginator paginator(font);
+    TEST_ASSERT_TRUE(paginator.layoutPage(*doc.stream(), 0).reachedEof);
+    data[0] = 0xd6; data[1] = 0xd0;
+    TEST_ASSERT_TRUE(vfs.writeAll(path, data, 2));
+    TEST_ASSERT_TRUE(doc.open(vfs, path));
+    TEST_ASSERT_TRUE(doc.detection().invalidUtf8);
+    std::memset(data, 'a', sizeof(data));
+    data[252] = 0xf0; data[253] = 0x9f; data[254] = 0x98; data[255] = 0x80;
+    TEST_ASSERT_TRUE(vfs.writeAll(path, data, sizeof(data)));
+    TEST_ASSERT_TRUE(doc.open(vfs, path));
+    TEST_ASSERT_FALSE(doc.detection().invalidUtf8);
+    TEST_ASSERT_TRUE(vfs.writeAll(path, data, 255));
+    TEST_ASSERT_TRUE(doc.open(vfs, path));
+    TEST_ASSERT_TRUE(doc.detection().invalidUtf8);
+}
+
+void test_large_stream_short_read_and_long_line_progress() {
+    struct LargeStream final : core::IReadStream {
+        bool failMiddle = false;
+        uint32_t size() const override { return 2u * 1024u * 1024u; }
+        size_t readAt(uint32_t off, uint8_t* dst, size_t len) const override {
+            if (off >= size()) return 0;
+            if (len > size() - off) len = size() - off;
+            if (failMiddle && off == size() / 2 - 128u) --len;
+            std::memset(dst, 'x', len);
+            return len;
+        }
+    } stream;
+    reader::BookIdentity id{};
+    stream.failMiddle = true;
+    TEST_ASSERT_FALSE(reader::computeBookIdentity(stream, "/books/long", id));
+    stream.failMiddle = false;
+    TEST_ASSERT_TRUE(reader::computeBookIdentity(stream, "/books/long", id));
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    reader::TextPaginator paginator(font);
+    uint32_t pos = 0;
+    for (unsigned i = 0; i < 20000 && pos < stream.size(); ++i) {
+        auto page = paginator.layoutPage(stream, pos);
+        TEST_ASSERT_FALSE(page.readError);
+        TEST_ASSERT_TRUE(page.nextOffset > pos);
+        pos = page.nextOffset;
+    }
+    TEST_ASSERT_EQUAL_UINT32(stream.size(), pos);
+}
+
+void test_middle_replacement_and_sampling_limit() {
+    MemBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    reader::BookRepository repo(vfs);
+    reader::TxtDocument doc;
+    reader::BookState state;
+    uint8_t line[2048];
+    std::memset(line, 'a', sizeof(line));
+    const char* path = "/books/long.txt";
+    TEST_ASSERT_TRUE(vfs.writeAll(path, line, sizeof(line)));
+    TEST_ASSERT_TRUE(repo.openBook(path, doc, state));
+    const auto old = doc.identity();
+    state.setResume(900);
+    TEST_ASSERT_TRUE(repo.saveBookState(path, state, old));
+    line[1024] = 'b';
+    TEST_ASSERT_TRUE(vfs.writeAll(path, line, sizeof(line)));
+    TEST_ASSERT_TRUE(repo.openBook(path, doc, state));
+    TEST_ASSERT_EQUAL_UINT32(old.headHash, doc.identity().headHash);
+    TEST_ASSERT_EQUAL_UINT32(old.tailHash, doc.identity().tailHash);
+    TEST_ASSERT_FALSE(old.matchesContent(doc.identity()));
+    TEST_ASSERT_NOT_EQUAL_UINT32(old.contentKey(), doc.identity().contentKey());
+    TEST_ASSERT_EQUAL_UINT32(0, state.resumeOffset());
+    const auto changed = doc.identity();
+    line[512] = 'c';  // deliberately outside all three samples
+    TEST_ASSERT_TRUE(vfs.writeAll(path, line, sizeof(line)));
+    TEST_ASSERT_TRUE(repo.openBook(path, doc, state));
+    TEST_ASSERT_TRUE(changed.matchesContent(doc.identity()));
 }
 
 void test_book_identity_move_replace_utf_boundaries_and_9_factor_index_invalidation() {
@@ -332,6 +433,9 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_txt_document_utf16le_detection_and_pagination);
     RUN_TEST(test_book_repository_state_index_and_chapters);
+    RUN_TEST(test_empty_legacy_and_split_multibyte_prefix);
+    RUN_TEST(test_large_stream_short_read_and_long_line_progress);
+    RUN_TEST(test_middle_replacement_and_sampling_limit);
     RUN_TEST(test_book_identity_move_replace_utf_boundaries_and_9_factor_index_invalidation);
     return UNITY_END();
 }

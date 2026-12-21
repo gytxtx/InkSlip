@@ -6,7 +6,7 @@
 namespace reader {
 
 EncodingDetection detectTextEncoding(const core::IReadStream& stream) {
-    constexpr size_t kSampleBytes = 256;
+    constexpr size_t kSampleBytes = 253;
     uint8_t sample[kSampleBytes + 3];
     const uint32_t total = stream.size();
     const size_t available = std::min<size_t>(total, sizeof(sample));

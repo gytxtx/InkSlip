@@ -64,19 +64,13 @@ public:
     // Layout a single page starting at startOffset. Guarantees nextOffset > startOffset when not EOF.
     PageLayout layoutPage(const core::IReadStream& stream, uint32_t startOffset) const;
     PageLayout layoutPage(StreamWindow& win, uint32_t startOffset) const;
+    void layoutInto(StreamWindow& win, uint32_t startOffset, PageLayout& page) const;
 
     static bool isForbiddenLineStart(uint32_t cp);
     static bool isForbiddenLineEnd(uint32_t cp);
     static bool isAsciiWordChar(uint32_t cp);
 
 private:
-    struct Token {
-        uint16_t relOffset;  // Byte offset relative to lineStart
-        uint8_t len;         // Source byte length (1..4)
-        uint8_t widthPx;     // Measured advance width in px
-        uint8_t flags;       // bit 0: forbiddenLineEnd, bit 1: asciiWordChar
-    };
-
     const gfx::FontRenderer& font_;
     LayoutConfig cfg_{};
     TextEncoding encoding_ = TextEncoding::kUtf8;

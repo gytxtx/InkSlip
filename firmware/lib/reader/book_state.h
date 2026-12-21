@@ -6,27 +6,27 @@
 
 namespace reader {
 
-// Lightweight 96-bit content fingerprint computed with at most two 256 B reads (ADR-0017).
-// Avoids full-file scans on open while detecting renames, moves, same-size replacements, and hash collisions.
+// Bounded sampling (ADR-0021). Changes outside the samples can go undetected.
 struct BookIdentity {
     uint32_t fileSize = 0u;
     uint32_t headHash = 0u;  // FNV-1a over first <= 256 bytes
     uint32_t tailHash = 0u;  // FNV-1a over last <= 256 bytes
+    uint32_t middleHash = 0u;
     uint32_t pathHash = 0u;  // FNV-1a over normalized VFS path (informational / fallback)
 
     uint32_t contentKey() const {
-        return headHash ^ (tailHash * 16777619u) ^ fileSize;
+        return headHash ^ (tailHash * 16777619u) ^ (middleHash * 2654435761u) ^ fileSize;
     }
 
     bool matchesContent(const BookIdentity& other) const {
         return fileSize == other.fileSize &&
                headHash == other.headHash &&
-               tailHash == other.tailHash;
+               tailHash == other.tailHash && middleHash == other.middleHash;
     }
 };
 
-// Compute BookIdentity using at most two 256-byte reads (ESP8266 stack safe).
-BookIdentity computeBookIdentity(const core::IReadStream& stream, const char* normalizedVfsPath);
+// Compute BookIdentity using at most three 256-byte reads (ESP8266 stack safe).
+bool computeBookIdentity(const core::IReadStream& stream, const char* path, BookIdentity& result);
 
 // Align a raw byte offset to a valid UTF-8 scalar or UTF-16 codepoint / surrogate-pair boundary.
 uint32_t alignOffsetToCharBoundary(const core::IReadStream& stream, TextEncoding encoding,
@@ -37,7 +37,7 @@ uint32_t alignOffsetToCharBoundary(const core::IReadStream& stream, TextEncoding
 class BookState {
 public:
     static constexpr uint8_t kMaxBookmarks = 16;
-    static constexpr uint8_t kFormatVersion = 3;
+    static constexpr uint8_t kFormatVersion = 4;
 
     bool load(const core::IRecordStore& store, const BookIdentity& identity);
     bool save(core::IRecordStore& store, const BookIdentity& identity) const;
@@ -70,12 +70,13 @@ private:
 #pragma pack(push, 1)
     struct Header {
         char magic[4];       // "BKST"
-        uint8_t version;     // 3
+        uint8_t version;     // kFormatVersion
         uint8_t count;       // 0..16
         uint16_t preference; // EncodingPreference
         uint32_t fileSize;
         uint32_t headHash;
         uint32_t tailHash;
+        uint32_t middleHash;
     };
     struct Record {
         Header header;

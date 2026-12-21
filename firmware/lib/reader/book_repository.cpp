@@ -5,21 +5,19 @@
 namespace reader {
 
 bool BookRepository::openBook(const char* vfsPath, TxtDocument& outDoc, BookState& outState) {
-    char norm[vfs::MountTable::kMaxPathLen];
-    if (!vfs::normalizePath(vfsPath, norm, sizeof(norm))) return false;
-    if (!outDoc.open(vfs_, norm, EncodingPreference::kAuto)) return false;
+    if (!outDoc.open(vfs_, vfsPath, EncodingPreference::kAuto)) return false;
 
     const BookIdentity& id = outDoc.identity();
-    char statePath[128];
+    char statePath[64];
     bool loaded = false;
 
-    // 1. Primary lookup by lightweight 96-bit content fingerprint (survives renames & moves).
+    // 1. Primary lookup by lightweight content fingerprint (survives renames & moves).
     if (vfs::bookStatePathByIdentity(id.contentKey(), id.fileSize, statePath, sizeof(statePath))) {
         vfs::VfsRecordStore store(vfs_, statePath);
         loaded = outState.load(store, id);
     }
     // 2. Fallback lookup by legacy path-hash key (still verified against full content identity).
-    if (!loaded && vfs::bookStatePath(norm, statePath, sizeof(statePath))) {
+    if (!loaded && vfs::bookStatePath(outDoc.vfsPath(), statePath, sizeof(statePath))) {
         vfs::VfsRecordStore store(vfs_, statePath);
         loaded = outState.load(store, id);
     }
@@ -38,9 +36,8 @@ bool BookRepository::openBook(const char* vfsPath, TxtDocument& outDoc, BookStat
 
 bool BookRepository::saveBookState(const char* vfsPath, const BookState& state,
                                    const BookIdentity& identity) {
-    char norm[vfs::MountTable::kMaxPathLen];
-    char statePath[128];
-    if (!vfs::normalizePath(vfsPath, norm, sizeof(norm))) return false;
+    char statePath[vfs::MountTable::kMaxPathLen];
+    if (!vfs::normalizePath(vfsPath, statePath, sizeof(statePath))) return false;
     if (!vfs::bookStatePathByIdentity(identity.contentKey(), identity.fileSize,
                                       statePath, sizeof(statePath))) {
         return false;
@@ -51,7 +48,7 @@ bool BookRepository::saveBookState(const char* vfsPath, const BookState& state,
 
 bool BookRepository::deleteBookState(const char* vfsPath) {
     char norm[vfs::MountTable::kMaxPathLen];
-    char statePath[128];
+    char statePath[64];
     char idxPath[128];
     if (!vfs::normalizePath(vfsPath, norm, sizeof(norm))) return false;
     bool removed = false;
@@ -59,7 +56,8 @@ bool BookRepository::deleteBookState(const char* vfsPath) {
     // If book file still exists, remove its identity-keyed state and PageIndex.
     vfs::VfsReadStream rs;
     if (rs.open(vfs_, norm)) {
-        const BookIdentity id = computeBookIdentity(rs, norm);
+        BookIdentity id{};
+        if (!computeBookIdentity(rs, norm, id)) return false;
         rs.close();
         if (vfs::bookStatePathByIdentity(id.contentKey(), id.fileSize, statePath, sizeof(statePath))) {
             vfs::VfsRecordStore store(vfs_, statePath);

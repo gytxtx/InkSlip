@@ -5,7 +5,7 @@
 namespace reader {
 
 enum class TextEncoding : uint8_t { kUnknown, kUtf8, kUtf16LE, kUtf16BE, kUtf32LE, kUtf32BE };
-// Stored in RBMK v3. Keep these values stable across firmware versions.
+// Stored in RBMK v4. Keep these values stable across firmware versions.
 enum class EncodingPreference : uint8_t { kAuto = 0, kUtf8 = 1, kUtf16LE = 2, kUtf16BE = 3 };
 
 inline bool isUtf16(TextEncoding encoding) {

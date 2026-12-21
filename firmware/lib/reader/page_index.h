@@ -13,18 +13,20 @@ namespace reader {
 // without affecting durable BookState.
 class PageIndex {
 public:
-    static constexpr uint16_t kFormatVersion = 3u;
+    static constexpr uint16_t kFormatVersion = 4u;
     static constexpr uint32_t kFlagComplete = 1u;
     static constexpr uint32_t kCacheCap = 128u;  // 512 B in-memory page offset window
 
 #pragma pack(push, 1)
     struct Header {
         char magic[4];        // "RIDX"
-        uint16_t version;     // kFormatVersion (3)
+        uint16_t version;     // kFormatVersion (4)
         uint16_t flags;       // kFlagComplete
         uint32_t fileSize;
         uint32_t headHash;
         uint32_t tailHash;
+        uint32_t middleHash;
+        uint32_t offsetsCrc;
         uint32_t layoutHash;
         uint32_t indexedPages;
         uint32_t nextOffset;
@@ -38,6 +40,8 @@ public:
 
     uint16_t stepIndex(const core::IReadStream& stream, const TextPaginator& paginator,
                        uint16_t maxPages = 8u);
+    void appendPage(const PageLayout& layout);
+    uint32_t nextOffset() const { return header_.nextOffset; }
     bool ensureIndexedThrough(const core::IReadStream& stream, const TextPaginator& paginator,
                               uint32_t targetPageIndex);
     uint32_t locatePageByOffset(const core::IReadStream& stream, const TextPaginator& paginator,

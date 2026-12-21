@@ -7,10 +7,6 @@ namespace reader {
 
 namespace {
 
-constexpr uint8_t kTokFlagForbiddenEnd = 0x01u;
-constexpr uint8_t kTokFlagInvalid      = 0x04u;
-constexpr uint8_t kTokFlagAsciiWord    = 0x02u;
-
 inline void fnv1aStepU16(uint32_t& h, uint32_t v) {
     h ^= static_cast<uint8_t>(v & 0xFFu);
     h *= 16777619u;
@@ -101,29 +97,44 @@ PageLayout TextPaginator::layoutPage(const core::IReadStream& stream, uint32_t s
 
 PageLayout TextPaginator::layoutPage(StreamWindow& win, uint32_t startOffset) const {
     PageLayout page{};
+    layoutInto(win, startOffset, page);
+    return page;
+}
+
+void TextPaginator::layoutInto(StreamWindow& win, uint32_t startOffset, PageLayout& page) const {
+    page = {};
     const uint32_t total = win.totalSize();
 
     TextDecoder decoder(win, encoding_, startOffset);
     if (decoder.readError()) {
         page.readError = true;
-        return page;
+        return;
     }
     uint32_t pos = decoder.offset();
     page.startOffset = pos;
     if (pos >= total) {
         page.nextOffset = total;
         page.reachedEof = true;
-        return page;
+        return;
     }
 
     const uint8_t maxLines = std::min<uint8_t>(cfg_.maxLines, PageLayout::kMaxLinesCap);
     const uint8_t effPx = font_.pixelSize();
-    Token tokens[kMaxLineTokens];
+    // Only two characters and the beginning of the current ASCII word can
+    // be rolled back. Keep prefix snapshots instead of an 80-token stack array.
+    struct Prefix {
+        uint32_t end;
+        uint16_t width;
+        bool forbiddenEnd;
+        bool invalid;
+    };
 
     while (page.lineCount < maxLines && pos < total) {
         const uint32_t lineStart = pos;
         uint16_t tokCount = 0;
-        uint16_t lineWidth = 0;
+        Prefix line{pos, 0u, false, false};
+        Prefix previous = line, beforePrevious = line, word = line;
+        bool inWord = false;
         bool hardBreak = false;
         uint32_t nextLineStart = pos;
 
@@ -142,51 +153,26 @@ PageLayout TextPaginator::layoutPage(StreamWindow& win, uint32_t startOffset) co
 
             const uint8_t w8 = font_.measureCodepoint(r.codepoint, effPx);
 
-            if (tokCount > 0 && static_cast<uint16_t>(lineWidth + w8) > cfg_.maxWidthPx) {
-                // Soft wrap! Apply ASCII word preservation and Chinese kinsoku rules.
-                uint16_t cut = tokCount;
-
-                // 1) If current char is forbidden at line start (e.g., '。', '，'),
-                //    pull back 1 char so it doesn't strand alone on next line.
-                if (cfg_.kinsokuEnabled && isForbiddenLineStart(r.codepoint) && cut >= 2) {
-                    --cut;
+            const bool ascii = isAsciiWordChar(r.codepoint);
+            if (tokCount && line.width + w8 > cfg_.maxWidthPx) {
+                if (cfg_.kinsokuEnabled && tokCount >= 2 && isForbiddenLineStart(r.codepoint)) {
+                    line = previous;
+                    if (tokCount >= 3 && line.forbiddenEnd) line = beforePrevious;
+                } else if (cfg_.kinsokuEnabled && tokCount >= 2 && line.forbiddenEnd) {
+                    line = previous;
+                } else if (cfg_.keepAsciiWords && ascii && inWord && word.end > lineStart) {
+                    line = word;
                 }
-
-                // 2) Avoid leaving an opening bracket/quote dangling at line end.
-                if (cfg_.kinsokuEnabled && cut >= 2 && (tokens[cut - 1].flags & kTokFlagForbiddenEnd) != 0) {
-                    --cut;
-                }
-
-                // 3) Avoid splitting ASCII words mid-token if word is shorter than the line.
-                if (cfg_.keepAsciiWords && cut == tokCount &&
-                    isAsciiWordChar(r.codepoint) && (tokens[cut - 1].flags & kTokFlagAsciiWord) != 0) {
-                    uint16_t wordStart = cut;
-                    while (wordStart > 0 && (tokens[wordStart - 1].flags & kTokFlagAsciiWord) != 0) {
-                        --wordStart;
-                    }
-                    if (wordStart > 0) {
-                        cut = wordStart;
-                    }
-                }
-
-                // Guarantee forward progress (>= 1 token on line).
-                if (cut == 0) cut = 1;
-                tokCount = cut;
-                lineWidth = 0;
-                for (uint16_t i = 0; i < tokCount; ++i) {
-                    lineWidth = static_cast<uint16_t>(lineWidth + tokens[i].widthPx);
-                }
-                nextLineStart = lineStart + tokens[cut - 1].relOffset + tokens[cut - 1].len;
+                nextLineStart = line.end;
                 break;
             }
-
-            const uint8_t tokFlags = static_cast<uint8_t>(
-                (!r.valid ? kTokFlagInvalid : 0u) |
-                (isForbiddenLineEnd(r.codepoint) ? kTokFlagForbiddenEnd : 0u) |
-                (isAsciiWordChar(r.codepoint) ? kTokFlagAsciiWord : 0u));
-            tokens[tokCount++] = {static_cast<uint16_t>(r.start - lineStart),
-                                  static_cast<uint8_t>(r.end - r.start), w8, tokFlags};
-            lineWidth = static_cast<uint16_t>(lineWidth + w8);
+            if (ascii && !inWord) word = line;
+            inWord = ascii;
+            beforePrevious = previous;
+            previous = line;
+            line = {r.end, static_cast<uint16_t>(line.width + w8),
+                    isForbiddenLineEnd(r.codepoint), line.invalid || !r.valid};
+            ++tokCount;
             pos = r.end;
             nextLineStart = pos;
         }
@@ -199,17 +185,9 @@ PageLayout TextPaginator::layoutPage(StreamWindow& win, uint32_t startOffset) co
         LineSpan& span = page.lines[page.lineCount++];
         span.startOffset = lineStart;
         span.hardBreak = hardBreak || (!page.readError && nextLineStart >= total);
-        if (tokCount > 0) {
-            for (uint16_t i = 0; i < tokCount; ++i) {
-                if (tokens[i].flags & kTokFlagInvalid) page.decodeError = true;
-            }
-            const Token& last = tokens[tokCount - 1];
-            span.byteLen = static_cast<uint16_t>(last.relOffset + last.len);
-            span.pixelWidth = lineWidth;
-        } else {
-            span.byteLen = 0;
-            span.pixelWidth = 0;
-        }
+        page.decodeError |= line.invalid;
+        span.byteLen = static_cast<uint16_t>(line.end - lineStart);
+        span.pixelWidth = line.width;
 
         pos = nextLineStart;
         if (page.readError) {
@@ -219,7 +197,6 @@ PageLayout TextPaginator::layoutPage(StreamWindow& win, uint32_t startOffset) co
 
     page.nextOffset = pos;
     page.reachedEof = (!page.readError && pos >= total);
-    return page;
 }
 
 }  // namespace reader

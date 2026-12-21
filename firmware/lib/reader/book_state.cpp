@@ -6,28 +6,26 @@
 
 namespace reader {
 
-BookIdentity computeBookIdentity(const core::IReadStream& stream, const char* normalizedVfsPath) {
+bool computeBookIdentity(const core::IReadStream& stream, const char* path, BookIdentity& result) {
     BookIdentity id{};
     id.fileSize = stream.size();
-    id.pathHash = normalizedVfsPath ? core::fnv1a32(normalizedVfsPath) : 0u;
-
+    id.pathHash = path ? core::fnv1a32(path) : 0u;
     uint8_t sample[256];
-    const size_t headLen = id.fileSize < sizeof(sample) ? id.fileSize : sizeof(sample);
-    if (headLen > 0u) {
-        const size_t got = stream.readAt(0u, sample, headLen);
-        id.headHash = core::checksum32(sample, got);
-    } else {
-        id.headHash = core::checksum32(nullptr, 0u);
+    const size_t n = id.fileSize < sizeof(sample) ? id.fileSize : sizeof(sample);
+    if (n && !stream.readExact(0u, sample, n)) return false;
+    id.headHash = core::checksum32(sample, n);
+    id.tailHash = id.headHash;
+    if (id.fileSize > n) {
+        const uint32_t tail = id.fileSize - n;
+        if (!stream.readExact(tail, sample, n)) return false;
+        id.tailHash = core::checksum32(sample, n);
+        if (tail > n) {
+            if (!stream.readExact(tail / 2u, sample, n)) return false;
+            id.middleHash = core::checksum32(sample, n);
+        }
     }
-
-    if (id.fileSize <= sizeof(sample)) {
-        id.tailHash = id.headHash;
-    } else {
-        const uint32_t tailOff = id.fileSize - static_cast<uint32_t>(sizeof(sample));
-        const size_t got = stream.readAt(tailOff, sample, sizeof(sample));
-        id.tailHash = core::checksum32(sample, got);
-    }
-    return id;
+    result = id;
+    return true;
 }
 
 uint32_t alignOffsetToCharBoundary(const core::IReadStream& stream, TextEncoding encoding,
@@ -118,7 +116,8 @@ bool BookState::decode(const Record& record, size_t got, const BookIdentity& ide
     if (record.header.version != kFormatVersion || record.header.count > kMaxBookmarks) return false;
     if (record.header.fileSize != identity.fileSize ||
         record.header.headHash != identity.headHash ||
-        record.header.tailHash != identity.tailHash) {
+        record.header.tailHash != identity.tailHash ||
+        record.header.middleHash != identity.middleHash) {
         return false;
     }
     if (record.header.preference > static_cast<uint16_t>(EncodingPreference::kUtf16BE)) return false;
@@ -154,6 +153,7 @@ bool BookState::save(core::IRecordStore& store, const BookIdentity& identity) co
     rec.header.fileSize = identity.fileSize;
     rec.header.headHash = identity.headHash;
     rec.header.tailHash = identity.tailHash;
+    rec.header.middleHash = identity.middleHash;
     for (uint8_t i = 0; i < count_; ++i) {
         rec.offsets[i] = offsets_[i];
     }
