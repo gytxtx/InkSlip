@@ -33,16 +33,7 @@ void SystemBar::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 
     int16_t rightEdge = static_cast<int16_t>(bar.right() - marginX);
 
-    // Right-to-left crisp status cluster: [AP] [SD] [icon 85%] [HH:MM]
-    if (state_.clockText[0]) {
-        const uint16_t cw = font.measureText(state_.clockText);
-        const int16_t cx = static_cast<int16_t>(rightEdge - static_cast<int16_t>(cw));
-        if (cx > marginX + 24) {
-            font.drawText(canvas, cx, textY, state_.clockText, true);
-            rightEdge = static_cast<int16_t>(cx - 6);
-        }
-    }
-
+    // Right-to-left crisp status cluster: [AP] [SD] [HH:MM] [icon 85%]
     if (state_.batteryValid) {
         const uint8_t pct = state_.batteryPct > 100u ? 100u : state_.batteryPct;
         char bat[8];
@@ -61,6 +52,15 @@ void SystemBar::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                 canvas.fillRect(static_cast<int16_t>(batX + 2), static_cast<int16_t>(batY + 2), fillW, 5, true);
             }
             rightEdge = static_cast<int16_t>(batX - 6);
+        }
+    }
+
+    if (state_.clockText[0]) {
+        const uint16_t cw = font.measureText(state_.clockText);
+        const int16_t cx = static_cast<int16_t>(rightEdge - static_cast<int16_t>(cw));
+        if (cx > marginX + 24) {
+            font.drawText(canvas, cx, textY, state_.clockText, true);
+            rightEdge = static_cast<int16_t>(cx - 6);
         }
     }
 
