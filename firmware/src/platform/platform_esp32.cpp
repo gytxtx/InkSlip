@@ -23,9 +23,28 @@ void setCpuLowPower(bool lowPower) {
     setCpuFrequencyMhz(lowPower ? 80 : 160);
 }
 
-void deepSleepForever() {
+void stopNetwork() {
+    WiFi.disconnect(true, false);
     WiFi.mode(WIFI_OFF);
+}
+
+void deepSleepForever() {
+    stopNetwork();
     esp_deep_sleep_start();
+}
+
+uint8_t resetReasonCode() {
+    switch (esp_reset_reason()) {
+        case ESP_RST_POWERON: return 1u;     // kPowerOn
+        case ESP_RST_DEEPSLEEP: return 2u;   // kDeepSleepWake
+        case ESP_RST_SW: return 3u;          // kSoftwareReset
+        case ESP_RST_INT_WDT:
+        case ESP_RST_TASK_WDT:
+        case ESP_RST_WDT: return 4u;         // kWatchdog
+        case ESP_RST_PANIC: return 5u;       // kException
+        case ESP_RST_EXT: return 6u;         // kExternalReset
+        default: return 0u;
+    }
 }
 
 void spiBegin(int8_t sck, int8_t miso, int8_t mosi, int8_t ss) {

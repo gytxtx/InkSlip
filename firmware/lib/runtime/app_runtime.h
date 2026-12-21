@@ -6,6 +6,7 @@
 #include "command_queue.h"
 #include "compositor.h"
 #include "config_generated.h"
+#include "diagnostics.h"
 #include "interfaces.h"
 #include "mount_table.h"
 #include "overlay_slot.h"
@@ -58,8 +59,13 @@ public:
     const core::TaskRunner& tasks() const { return tasks_; }
     const AppRegistry& registry() const { return registry_; }
 
-    // Resource accounting & platform-independent telemetry (ADR-0013).
+    // Resource accounting, power state, & diagnostics (ADR-0013, ADR-0019).
     void setTelemetry(const core::IResourceTelemetry* telemetry) { telemetry_ = telemetry; }
+    void setResetReason(services::ResetReason reason) { resetReason_ = reason; }
+    services::ResetReason resetReason() const { return resetReason_; }
+    services::PowerState powerState() const { return powerState_; }
+    bool prepareForSleep(core::SleepReason reason);
+    services::DiagnosticsSnapshot diagnosticsSnapshot(const char* buildVersion = "2.0.0-m2") const;
     core::RuntimePhase currentPhase() const;
     core::RuntimeMemoryTelemetry sampleMemory(core::RuntimePhase phase) const;
     static core::StaticMemoryLayout staticMemoryLayout(size_t framebufferBytes);
@@ -120,6 +126,8 @@ private:
     uint32_t lastTickMs_ = 0;
     bool sleepRequested_ = false;
     core::SleepReason sleepReason_ = core::SleepReason::kManual;
+    services::PowerState powerState_ = services::PowerState::kActive;
+    services::ResetReason resetReason_ = services::ResetReason::kUnknown;
 };
 
 // Compile-time capacity and alignment checks against baseline Capability Profile (ADR-0013).

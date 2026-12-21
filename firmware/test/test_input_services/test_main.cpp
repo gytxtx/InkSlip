@@ -12,6 +12,7 @@
 #include "mount_table.h"
 #include "power_policy.h"
 #include "record_store.h"
+#include "resource_package.h"
 #include "telemetry.h"
 #include "weather_cache.h"
 
@@ -309,11 +310,68 @@ void test_lunar_telemetry_and_power_policy() {
     TEST_ASSERT_EQUAL_UINT32(60000u, plan.sensorIntervalMs);
 }
 
+void test_resource_package_validation_space_and_atomic_recovery() {
+    MemVfs backend;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &backend, false));
+
+    // Build a minimal valid 1-glyph .rfnt v1 package in RAM
+    uint8_t rfnt[sizeof(gfx::RfntHeader) + sizeof(gfx::RfntGlyphEntry) + 12u]{};
+    gfx::RfntHeader hdr{};
+    std::memcpy(hdr.magic, "RFNT", 4);
+    hdr.version = 1u;
+    hdr.pixelSize = 12u;
+    hdr.lineHeight = 14u;
+    hdr.ascent = 12u;
+    hdr.glyphCount = 1u;
+    std::memcpy(rfnt, &hdr, sizeof(hdr));
+    gfx::RfntGlyphEntry ent{};
+    ent.codepoint = 'A';
+    ent.bitmapOffset = sizeof(gfx::RfntHeader) + sizeof(gfx::RfntGlyphEntry);
+    ent.width = 6u;
+    ent.height = 12u;
+    ent.advanceX = 6u;
+    ent.offsetY = 0;
+    std::memcpy(rfnt + sizeof(hdr), &ent, sizeof(ent));
+    const uint32_t validCrc = core::checksum32(rfnt, sizeof(rfnt));
+
+    // 1. Space pre-flight check catches oversized payloads before writing
+    const core::Status tooBig = services::ResourcePackageValidator::checkUploadSpace(
+        vfs, "/", static_cast<uint32_t>(MemVfs::kMaxNodes * MemVfs::kMaxBytes));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::ErrorCode::kNoSpace),
+                            static_cast<uint8_t>(tooBig.code));
+    TEST_ASSERT_TRUE(services::ResourcePackageValidator::checkUploadSpace(vfs, "/", sizeof(rfnt)).ok());
+
+    // 2. Valid staged font validates and activates atomically
+    TEST_ASSERT_TRUE(vfs.writeAll("/usr/fonts/.fusion12.tmp", rfnt, sizeof(rfnt)));
+    TEST_ASSERT_TRUE(services::ResourcePackageValidator::installValidatedFont(
+                         vfs, "/usr/fonts/.fusion12.tmp", vfs::kSystemDefaultFont, sizeof(rfnt), validCrc)
+                         .ok());
+    TEST_ASSERT_TRUE(vfs.exists(vfs::kSystemDefaultFont));
+    TEST_ASSERT_FALSE(vfs.exists("/usr/fonts/.fusion12.tmp"));
+
+    // 3. Corrupt / wrong-CRC staged upload is rejected, cleaned up, and preserves existing font!
+    uint8_t badRfnt[sizeof(rfnt)];
+    std::memcpy(badRfnt, rfnt, sizeof(rfnt));
+    badRfnt[sizeof(rfnt) - 1u] ^= 0xFFu;
+    TEST_ASSERT_TRUE(vfs.writeAll("/usr/fonts/.fusion12.tmp", badRfnt, sizeof(badRfnt)));
+    const core::Status badSt = services::ResourcePackageValidator::installValidatedFont(
+        vfs, "/usr/fonts/.fusion12.tmp", vfs::kSystemDefaultFont, sizeof(rfnt), validCrc);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::ErrorCode::kCorrupted),
+                            static_cast<uint8_t>(badSt.code));
+    TEST_ASSERT_FALSE(vfs.exists("/usr/fonts/.fusion12.tmp"));
+    // Existing valid target font must still pass CRC validation!
+    TEST_ASSERT_TRUE(services::ResourcePackageValidator::validateRfntFile(
+                         vfs, vfs::kSystemDefaultFont, sizeof(rfnt), validCrc)
+                         .ok());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_input_state_machine_and_keymaps);
     RUN_TEST(test_streaming_config_store_roundtrip_and_backup_recovery);
     RUN_TEST(test_weather_and_memo_slip_dual_copy_stores);
     RUN_TEST(test_lunar_telemetry_and_power_policy);
+    RUN_TEST(test_resource_package_validation_space_and_atomic_recovery);
     return UNITY_END();
 }

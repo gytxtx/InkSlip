@@ -401,21 +401,32 @@ uint32_t gLastSensorMs = 0;
 bool gLowPowerActive = false;
 
 void handleSleep(void*, core::SleepReason reason) {
+    // Hardware deep-sleep teardown sequence (ADR-0019):
+    // 1. Stop any active network activity
+    platform::stopNetwork();
+    // 2. Render StandbyScreen while VFS is still readable (e.g. MemoSlip/Wallpaper)
     gfx::Canvas canvas = gFb.makeCanvas();
     gfx::FontRenderer font(&gEmergencyFont);
     apps::renderStandbyScreen(canvas, font, gRuntime.config(), gRuntime.state(), gVfs, reason);
-    gPanel.flush(canvas.data(), canvas.physWidth(), canvas.physHeight(), false,
-                 core::RefreshMode::kFullClean, canvas.bounds());
+    // 3. Release MicroSD handles before panel hibernate & deep sleep
+    gSd.end();
+    // 4. Flush panel with bounded BUSY timeout, then hibernate panel and return bus to kIdle
+    (void)gPanel.flush(canvas.data(), canvas.physWidth(), canvas.physHeight(), false,
+                       core::RefreshMode::kFullClean, canvas.bounds());
     gPanel.hibernate();
+    gBus.release();
     platform::deepSleepForever();
 }
 
 void handleStorageClear(void*) {
+    platform::stopNetwork();
+    gSd.end();
     gfx::Canvas canvas = gFb.makeCanvas();
     canvas.clear(true);
-    gPanel.flush(canvas.data(), canvas.physWidth(), canvas.physHeight(), false,
-                 core::RefreshMode::kFullClean, canvas.bounds());
+    (void)gPanel.flush(canvas.data(), canvas.physWidth(), canvas.physHeight(), false,
+                       core::RefreshMode::kFullClean, canvas.bounds());
     gPanel.hibernate();
+    gBus.release();
     platform::deepSleepForever();
 }
 
@@ -438,6 +449,7 @@ void setup() {
 
     gRuntime.init(&gVfs, board::kBoardCaps, hooks);
     gRuntime.setTelemetry(&gTelemetry);
+    gRuntime.setResetReason(static_cast<services::ResetReason>(platform::resetReasonCode()));
     apps::registerAllApps(gRuntime);
     gInput.setRightKeyMode(gRuntime.config().rightKeyPin);
 

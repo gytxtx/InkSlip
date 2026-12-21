@@ -729,6 +729,81 @@ void test_cooperative_tasks_budget_cancel_error_and_panel_busy_deferral() {
     TEST_ASSERT_FALSE(rt.tasks().hasPendingWork());
 }
 
+void test_power_state_machine_deep_sleep_wake_recovery_and_diagnostics() {
+    MemBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+
+    const char* book =
+        "Chapter 1 Deep Sleep Wake Test\n"
+        "Line two text for verifying zero-RAM-retention recovery across ESP8266 deep sleep.\n"
+        "Line three text for pagination across narrow 296x128 e-paper viewport.\n"
+        "Line four text for pagination across narrow 296x128 e-paper viewport.\n"
+        "Line five text for pagination across narrow 296x128 e-paper viewport.\n"
+        "Line six text for pagination across narrow 296x128 e-paper viewport.\n"
+        "Line seven text for pagination across narrow 296x128 e-paper viewport.\n"
+        "Line eight text for pagination across narrow 296x128 e-paper viewport.\n";
+    TEST_ASSERT_TRUE(vfs.writeAll("/books/sleep.txt", reinterpret_cast<const uint8_t*>(book),
+                                  std::strlen(book)));
+
+    static gfx::StaticFramebuffer<296, 128> fb;
+    gfx::Canvas canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    DummyPanel panel;
+
+    uint32_t savedOffset = 0u;
+    {
+        runtime::AppRuntime rt1;
+        rt1.init(&vfs, core::kCapWifi);
+        rt1.setResetReason(services::ResetReason::kPowerOn);
+        apps::registerAllApps(rt1);
+        rt1.config().startupScreen = static_cast<uint8_t>(services::StartupScreen::kReader);
+        rt1.commands().push(core::Command::simple(core::CommandType::kSaveConfig));
+        rt1.processCommands();
+
+        rt1.start(canvas.bounds(), 1000u);
+        rt1.commands().push(core::Command::openBook("/books/sleep.txt"));
+        rt1.processCommands();
+        rt1.render(canvas, font, panel);
+        rt1.dispatchEvent(core::Event::makeAction(core::Action::kNext, 1200u));
+        rt1.render(canvas, font, panel);
+        savedOffset = static_cast<apps::ReaderScreen*>(rt1.topScreen())->currentOffset();
+        TEST_ASSERT_GREATER_THAN_UINT32(0u, savedOffset);
+
+        // Diagnostics snapshot exposes reset reason, build version, and refresh stats
+        const auto diag = rt1.diagnosticsSnapshot("2.0.0-test");
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::ResetReason::kPowerOn),
+                                static_cast<uint8_t>(diag.resetReason));
+        TEST_ASSERT_EQUAL_STRING("2.0.0-test", diag.buildVersion);
+        TEST_ASSERT_GREATER_THAN_UINT32(0u, diag.fullRefreshes);
+
+        // Enter deep sleep: persists progress, cancels tasks, releases WorkArena, moves to kDeepSleep
+        TEST_ASSERT_TRUE(rt1.prepareForSleep(core::SleepReason::kManual));
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::PowerState::kDeepSleep),
+                                static_cast<uint8_t>(rt1.powerState()));
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(runtime::ArenaMode::kNone),
+                                static_cast<uint8_t>(rt1.arena().mode()));
+    }
+
+    // Simulate deep-sleep wake on ESP8266: brand-new zeroed AppRuntime (ZERO ordinary RAM retained!)
+    {
+        runtime::AppRuntime rt2;
+        rt2.init(&vfs, core::kCapWifi);
+        rt2.setResetReason(services::ResetReason::kDeepSleepWake);
+        apps::registerAllApps(rt2);
+        rt2.start(canvas.bounds(), 100u);
+        rt2.render(canvas, font, panel);
+
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::ResetReason::kDeepSleepWake),
+                                static_cast<uint8_t>(rt2.resetReason()));
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::AppId::kReader),
+                                static_cast<uint8_t>(rt2.topScreen()->appId()));
+        TEST_ASSERT_EQUAL_UINT32(savedOffset,
+                                 static_cast<apps::ReaderScreen*>(rt2.topScreen())->currentOffset());
+    }
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_runtime_screen_stack_work_arena_and_idle_sleep);
@@ -738,5 +813,6 @@ int main() {
     RUN_TEST(test_work_arena_generation_handles_stale_events_and_stack_limits);
     RUN_TEST(test_storage_failure_during_reader_to_transfer_aborts_cleanly_and_allows_retry);
     RUN_TEST(test_cooperative_tasks_budget_cancel_error_and_panel_busy_deferral);
+    RUN_TEST(test_power_state_machine_deep_sleep_wake_recovery_and_diagnostics);
     return UNITY_END();
 }

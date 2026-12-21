@@ -11,8 +11,10 @@ uint32_t millisNow();
 void delayMs(uint32_t ms);
 void yieldCpu();
 void setCpuLowPower(bool lowPower);
+void stopNetwork();
 void deepSleepForever();
 void reboot();
+uint8_t resetReasonCode();
 
 void spiBegin(int8_t sck, int8_t miso, int8_t mosi, int8_t ss);
 void spiEnd();

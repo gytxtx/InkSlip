@@ -30,6 +30,7 @@ void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeH
     dismissActiveOverlay();
     arena_.release();
     sleepRequested_ = false;
+    powerState_ = services::PowerState::kActive;
 
     services::configInitDefaults(config_, false);
     if (vfs_) {
@@ -412,6 +413,7 @@ void AppRuntime::processCommands() {
                     break;
                 }
                 state_.transferActive = true;
+                powerState_ = services::PowerState::kTransfer;
                 syncSystemBar();
                 if (hooks_.onEnterTransfer) hooks_.onEnterTransfer(hooks_.userData);
                 break;
@@ -419,6 +421,7 @@ void AppRuntime::processCommands() {
             case core::CommandType::kExitTransfer:
                 if (state_.transferActive) {
                     state_.transferActive = false;
+                    powerState_ = services::PowerState::kActive;
                     if (hooks_.onExitTransfer) hooks_.onExitTransfer(hooks_.userData);
                 }
                 if (topScreen() && topScreen()->appId() == core::AppId::kTransfer) {
@@ -427,25 +430,9 @@ void AppRuntime::processCommands() {
                     syncSystemBar();
                 }
                 break;
-            case core::CommandType::kSleep: {
-                if (IScreen* top = topScreen()) {
-                    ScreenContext ctx = makeContext();
-                    const bool saved = top->persistBeforeModeChange(ctx);
-                    if (!saved && cmd.sleepReason != core::SleepReason::kLowBattery) {
-                        ++transitionFailures_;
-                        recordError(core::Status::Fail(core::ErrorCode::kIoError));
-                        compositor_.showToast("Save failed - sleep aborted", state_.nowMs, 2500u);
-                        break;
-                    }
-                    tasks_.cancelAll();
-                    top->onSuspend(ctx);
-                    notifyModuleDeactivate(top->appId());
-                }
-                sleepRequested_ = true;
-                sleepReason_ = cmd.sleepReason;
-                if (hooks_.onSleep) hooks_.onSleep(hooks_.userData, cmd.sleepReason);
+            case core::CommandType::kSleep:
+                (void)prepareForSleep(cmd.sleepReason);
                 break;
-            }
             case core::CommandType::kStorageClear:
                 if (hooks_.onStorageClear) hooks_.onStorageClear(hooks_.userData);
                 break;
@@ -520,6 +507,52 @@ services::IdlePowerPlan AppRuntime::computePowerPlan(uint32_t nowMs, bool keyDow
     const uint32_t idleMs = nowMs >= lastInteractionMs_ ? (nowMs - lastInteractionMs_) : 0u;
     return services::computeIdlePowerPlan(policy, idleMs, config_.lowPowerIdle,
                                           state_.transferActive, tasks_.hasPendingWork(), keyDown);
+}
+
+bool AppRuntime::prepareForSleep(core::SleepReason reason) {
+    powerState_ = services::PowerState::kPreparingSleep;
+    if (IScreen* top = topScreen()) {
+        ScreenContext ctx = makeContext();
+        const bool saved = top->persistBeforeModeChange(ctx);
+        if (!saved && reason != core::SleepReason::kLowBattery) {
+            ++transitionFailures_;
+            recordError(core::Status::Fail(core::ErrorCode::kIoError));
+            powerState_ = state_.transferActive ? services::PowerState::kTransfer
+                                                : services::PowerState::kActive;
+            compositor_.showToast("Save failed - sleep aborted", state_.nowMs, 2500u);
+            return false;
+        }
+        tasks_.cancelAll();
+        top->onSuspend(ctx);
+        notifyModuleDeactivate(top->appId());
+    } else {
+        tasks_.cancelAll();
+    }
+    if (state_.transferActive) {
+        state_.transferActive = false;
+        if (hooks_.onExitTransfer) hooks_.onExitTransfer(hooks_.userData);
+    }
+    arena_.release();
+    sleepRequested_ = true;
+    sleepReason_ = reason;
+    powerState_ = services::PowerState::kDeepSleep;
+    if (hooks_.onSleep) hooks_.onSleep(hooks_.userData, reason);
+    return true;
+}
+
+services::DiagnosticsSnapshot AppRuntime::diagnosticsSnapshot(const char* buildVersion) const {
+    services::DiagnosticsSnapshot snap{};
+    snap.resetReason = resetReason_;
+    snap.buildVersion = buildVersion ? buildVersion : "2.0.0-m2";
+    snap.memory = sampleMemory(currentPhase());
+    snap.lastError = lastError_;
+    snap.lastErrorMs = lastErrorMs_;
+    snap.commandQueueOverflows = commands_.overflowCount();
+    snap.staleEventsDropped = staleEventsDropped_;
+    snap.partialRefreshes = compositor_.partialRefreshCount();
+    snap.fullRefreshes = compositor_.fullRefreshCount();
+    snap.panelFailures = compositor_.flushFailureCount();
+    return snap;
 }
 
 core::RuntimePhase AppRuntime::currentPhase() const {
