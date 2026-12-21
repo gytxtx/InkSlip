@@ -17,8 +17,12 @@ _Avoid_: Popup, Modal page, Sub-page
 _Avoid_: Renderer, ScreenManager
 
 **SystemBar（系统状态栏）**:
-由 `Compositor` 统一托管的全局状态图层，用于呈现电量、时间、存储与传书标识。
+由 `Compositor` 统一托管的全局顶栏图层，用于呈现电量、时间、存储与传书标识；阅读界面禁用该层。
 _Avoid_: Header, StatusBar（指单个界面手绘顶栏时）
+
+**ReaderStatusBar（阅读状态栏）**:
+位于阅读界面底部的单行状态条，独立于全局 `SystemBar`，用于呈现书签/自动翻页标识、页码或章节、阅读进度条、时间与电量。
+_Avoid_: Footer, SystemBar（指阅读页底部状态条时）
 
 **Toast（轻提示）**:
 叠加在合成器最顶层、短时展示后自动消失的非阻塞提示条。
