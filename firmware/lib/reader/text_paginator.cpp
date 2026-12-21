@@ -8,6 +8,7 @@ namespace reader {
 namespace {
 
 constexpr uint8_t kTokFlagForbiddenEnd = 0x01u;
+constexpr uint8_t kTokFlagInvalid      = 0x04u;
 constexpr uint8_t kTokFlagAsciiWord    = 0x02u;
 
 inline void fnv1aStepU16(hal::Fnv1a32& h, uint32_t v) {
@@ -171,6 +172,7 @@ PageLayout TextPaginator::layoutPage(StreamWindow& win, uint32_t startOffset) co
             }
 
             const uint8_t tokFlags = static_cast<uint8_t>(
+                (!r.valid ? kTokFlagInvalid : 0u) |
                 (isForbiddenLineEnd(r.codepoint) ? kTokFlagForbiddenEnd : 0u) |
                 (isAsciiWordChar(r.codepoint) ? kTokFlagAsciiWord : 0u));
             tokens[tokCount++] = {static_cast<uint16_t>(r.start - lineStart),
@@ -189,6 +191,9 @@ PageLayout TextPaginator::layoutPage(StreamWindow& win, uint32_t startOffset) co
         span.startOffset = lineStart;
         span.hardBreak = hardBreak || (!page.readError && nextLineStart >= total);
         if (tokCount > 0) {
+            for (uint16_t i = 0; i < tokCount; ++i) {
+                if (tokens[i].flags & kTokFlagInvalid) page.decodeError = true;
+            }
             const Token& last = tokens[tokCount - 1];
             span.byteLen = static_cast<uint16_t>(last.relOffset + last.len);
             span.pixelWidth = lineWidth;

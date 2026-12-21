@@ -16,6 +16,7 @@ enum class PageId : uint8_t {
     kTransfer,
     kSettings,
     kJump,
+    kBookInfo,
 };
 
 struct PageFrame {

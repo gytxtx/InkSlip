@@ -754,7 +754,7 @@ void test_library_open_persists_index_bookmarks_and_last_book() {
             return k;
         }
         bool writeAt(uint32_t off, const uint8_t* src, size_t n) override {
-            if (off + n > sizeof(buf_)) return false;
+            if (rejectWrites || off + n > sizeof(buf_)) return false;
             std::memcpy(buf_ + off, src, n);
             if (off + n > len_) len_ = static_cast<uint32_t>(off + n);
             return true;
@@ -763,6 +763,7 @@ void test_library_open_persists_index_bookmarks_and_last_book() {
             len_ = newSize;
             return true;
         }
+        bool rejectWrites = false;
         uint8_t buf_[1024]{};
         uint32_t len_ = 0;
     };
@@ -867,6 +868,28 @@ void test_library_open_persists_index_bookmarks_and_last_book() {
     TEST_ASSERT_FALSE(app.consumeConfigChanged());
     app.tickProgress(59744);
     TEST_ASSERT_TRUE(app.consumeConfigChanged());
+    // Set an explicit preference on A even when it matches the detected mode.
+    using E = input::InputEvent;
+    using Pref = reader::EncodingPreference;
+    const auto position = engine.readingPosition();
+    auto openBookInfo = [&]() {
+        app.handleEvent(E::kRightLong);
+        app.handleEvent(E::kRightShort);
+        app.handleEvent(E::kRightShort);
+        app.handleEvent(E::kRightLong);
+        app.handleEvent(E::kRightShort);
+        return app.handleEvent(E::kRightLong).activePage;
+    };
+    TEST_ASSERT_TRUE(openBookInfo() == ui::PageId::kBookInfo);
+    lib.bmk0_.rejectWrites = true;
+    app.handleEvent(E::kRightShort);
+    TEST_ASSERT_TRUE(app.handleEvent(E::kRightLong).activePage == ui::PageId::kBookInfo);
+    TEST_ASSERT_FALSE(app.saveProgress());
+    lib.bmk0_.rejectWrites = false;
+    app.handleEvent(E::kRightShort);  // Dismiss save failure. Confirm retries the write.
+    TEST_ASSERT_TRUE(app.handleEvent(E::kRightLong).activePage == ui::PageId::kReader);
+    TEST_ASSERT_TRUE(engine.preference() == Pref::kUtf8);
+    TEST_ASSERT_EQUAL_UINT32(position, cfg.lastBookOffset);
     // Return to Library, switch to BookB (index 1) via File Action Menu -> bookmarks cleared for BookB
     app.handleEvent(input::InputEvent::kMidLong);
     app.handleEvent(input::InputEvent::kRightShort);
@@ -875,6 +898,7 @@ void test_library_open_persists_index_bookmarks_and_last_book() {
     TEST_ASSERT_EQUAL_STRING("/books/BookB.txt", cfg.lastBookPath);
     TEST_ASSERT_EQUAL_UINT8(0, bookmarks.count());
 
+    TEST_ASSERT_TRUE(engine.preference() == Pref::kAuto);
     // Switch back to BookA via MidShort -> persisted bookmark reloads automatically!
     app.handleEvent(input::InputEvent::kMidLong);
     app.handleEvent(input::InputEvent::kMidShort);
@@ -883,14 +907,71 @@ void test_library_open_persists_index_bookmarks_and_last_book() {
     TEST_ASSERT_EQUAL_STRING("/books/BookA.txt", cfg.lastBookPath);
     TEST_ASSERT_EQUAL_UINT8(1, bookmarks.count());
     TEST_ASSERT_EQUAL(2, engine.currentPageNumber());
+    TEST_ASSERT_TRUE(engine.preference() == Pref::kUtf8);
+    TEST_ASSERT_EQUAL_UINT32(position, engine.readingPosition());
+    TEST_ASSERT_TRUE(openBookInfo() == ui::PageId::kBookInfo);
+    app.handleEvent(E::kMidShort);
+    app.handleEvent(E::kRightLong);
+    TEST_ASSERT_TRUE(engine.preference() == Pref::kAuto);
     cfg.lastBookOffset = 0;
     TEST_ASSERT_TRUE(app.resumeLastBook());
+    TEST_ASSERT_TRUE(engine.preference() == Pref::kAuto);
+    TEST_ASSERT_EQUAL_UINT8(1, bookmarks.count());
     TEST_ASSERT_EQUAL(2, engine.currentPageNumber());
     for (int i = 0; i < 20; ++i) {
         TEST_ASSERT_TRUE(app.handleEvent(input::InputEvent::kMidLong).activePage == ui::PageId::kLibrary);
         TEST_ASSERT_TRUE(app.handleEvent(input::InputEvent::kRightLong).activePage == ui::PageId::kLibrary);  // Action sheet
         TEST_ASSERT_TRUE(app.handleEvent(input::InputEvent::kRightLong).activePage == ui::PageId::kReader);   // Open
     }
+}
+
+void test_book_info_warning_manual_selection_and_auto_recovery() {
+    using E = input::InputEvent;
+    const char data[] = "C\0h\0a\0p\0t\0e\0r\0 \0" "1\0\n\0";
+    hal::MemoryReadStream stream(data, sizeof(data) - 1);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
+    gfx::Canvas canvas;
+    display_sched::RefreshScheduler scheduler;
+    reader::ReaderEngine engine(font);
+    reader::ChapterScanner chapters;
+    services::ReaderConfig cfg;
+    cfg.setReaderPortrait(true);
+    ui::AppController app(canvas, font, scheduler);
+    app.bindConfig(&cfg);
+    TEST_ASSERT_TRUE(engine.open(&stream));
+    app.bindReader(&engine, "No BOM");
+    app.bindChapters(&chapters);
+    app.init(ui::PageId::kReader);
+    TEST_ASSERT_FALSE(app.canQueueTurns());  // Binary warning takes the first key.
+    app.handleEvent(E::kRightShort);
+    TEST_ASSERT_TRUE(app.canQueueTurns());
+    auto info = [&]() {
+        for (auto e : {E::kRightLong, E::kRightShort, E::kRightShort, E::kRightLong,
+                       E::kRightShort, E::kRightLong}) app.handleEvent(e);
+        TEST_ASSERT_TRUE(app.router().current().page == ui::PageId::kBookInfo);
+        TEST_ASSERT_TRUE(canvas.isPortrait());
+    };
+    info();
+    app.handleEvent(E::kRightShort);
+    app.handleEvent(E::kRightShort);
+    app.handleEvent(E::kRightLong);
+    TEST_ASSERT_TRUE(engine.textEncoding() == reader::TextEncoding::kUtf16LE);
+    TEST_ASSERT_TRUE(app.canQueueTurns());
+    TEST_ASSERT_EQUAL_UINT16(1, chapters.count());
+    TEST_ASSERT_EQUAL_STRING("Chapter 1", chapters.entry(0).title);
+    info();
+    app.handleEvent(E::kMidShort);
+    app.handleEvent(E::kMidLong);  // Cancel the draft.
+    TEST_ASSERT_TRUE(engine.preference() == reader::EncodingPreference::kUtf16LE);
+    app.handleEvent(E::kRightLong);
+    app.handleEvent(E::kMidShort);
+    app.handleEvent(E::kMidShort);
+    app.handleEvent(E::kRightLong);
+    TEST_ASSERT_TRUE(engine.preference() == reader::EncodingPreference::kAuto);
+    TEST_ASSERT_TRUE(engine.textEncoding() == reader::TextEncoding::kUtf8);
+    TEST_ASSERT_FALSE(app.canQueueTurns());
+    TEST_ASSERT_EQUAL_UINT16(0, chapters.count());
 }
 
 void test_i18n_strings_and_embedded_ui_cjk_font() {
@@ -1225,6 +1306,35 @@ void test_reset_reloads_font_and_router_overflow_safe() {
     TEST_ASSERT_EQUAL_INT(static_cast<int>(ui::PageId::kSettings), static_cast<int>(router.current().page));
     router.pushOrReplace(ui::PageId::kTransfer, 0);
     TEST_ASSERT_EQUAL_INT(static_cast<int>(ui::PageId::kTransfer), static_cast<int>(router.current().page));
+}
+
+void test_next_chapter_uses_in_page_position_after_jump() {
+    using E = input::InputEvent;
+    gfx::Canvas canvas;
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
+    display_sched::RefreshScheduler scheduler;
+    reader::ReaderEngine engine(font);
+    reader::ChapterScanner chapters;
+    hal::MemoryReadStream stream("Chapter 1\nChapter 2\nChapter 3");
+    TEST_ASSERT_TRUE(engine.open(&stream));
+    chapters.scanAll(stream);
+    TEST_ASSERT_EQUAL_UINT16(3, chapters.count());
+    ui::AppController app(canvas, font, scheduler);
+    app.bindReader(&engine);
+    app.bindChapters(&chapters);
+    app.init(ui::PageId::kReader);
+    for (uint16_t chapter = 1; chapter <= 2; ++chapter) {
+        app.handleEvent(E::kRightLong);
+        app.handleEvent(E::kRightShort);
+        app.handleEvent(E::kRightLong);
+        for (uint16_t i = 0; i < chapter; ++i) app.handleEvent(E::kRightShort);
+        app.handleEvent(E::kRightLong);
+        TEST_ASSERT_EQUAL_UINT32(0, engine.currentByteOffset());
+        TEST_ASSERT_EQUAL_UINT32(chapters.entry(chapter).byteOffset, engine.readingPosition());
+    }
+    TEST_ASSERT_FALSE(engine.turnPages(1));
+    TEST_ASSERT_EQUAL_UINT32(chapters.entry(2).byteOffset, engine.readingPosition());
 }
 
 void test_chapter_jump_auto_turn_and_enhanced_telemetry_pages() {
@@ -1771,6 +1881,7 @@ int main() {
     RUN_TEST(test_qr_code_encoder_and_wifi_payload);
     RUN_TEST(test_transfer_page_qr_layout_and_toggle);
     RUN_TEST(test_reset_reloads_font_and_router_overflow_safe);
+    RUN_TEST(test_next_chapter_uses_in_page_position_after_jump);
     RUN_TEST(test_chapter_jump_auto_turn_and_enhanced_telemetry_pages);
     RUN_TEST(test_transfer_lifecycle_cancel_timeout_and_activity);
     RUN_TEST(test_library_delete_requires_explicit_opt_in);
@@ -1791,6 +1902,7 @@ int main() {
     RUN_TEST(test_app_controller_settings_edit_and_reset);
     RUN_TEST(test_right_key_auto_detector);
     RUN_TEST(test_library_open_persists_index_bookmarks_and_last_book);
+    RUN_TEST(test_book_info_warning_manual_selection_and_auto_recovery);
     RUN_TEST(test_i18n_strings_and_embedded_ui_cjk_font);
     RUN_TEST(test_fusion_font_and_external_size_selection);
     return UNITY_END();

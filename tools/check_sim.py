@@ -6,6 +6,39 @@ import sys
 import tempfile
 
 
+def check_encoding(program, book):
+    text = "Chapter 1\r\n你好，InkSlip!\n" + "Chapter 2\r\n正文\n" * 10
+
+    def run(data, commands):
+        book.write_bytes(data)
+        result = subprocess.run(
+            [program, "--book", book, "--interactive"], cwd=book.parent, check=True,
+            input="\n".join(commands + ["QUIT", ""]), timeout=20, text=True, capture_output=True,
+        )
+        frames = [json.loads(line) for line in result.stdout.splitlines()]
+        assert len(frames) == len(commands) + 1
+        return frames
+
+    open_book = ["RIGHT_LONG"]
+    info = ["RIGHT_LONG", "RIGHT_SHORT", "RIGHT_SHORT", "RIGHT_LONG", "RIGHT_SHORT", "RIGHT_LONG"]
+    toc = ["RIGHT_LONG", "RIGHT_LONG"]
+    reference = run(text.encode("utf-8"), open_book + toc)
+    assert reference[-1]["page"] == 3
+    for codec, bom, choice in (("utf-16-le", b"\xff\xfe", 2), ("utf-16-be", b"\xfe\xff", 3)):
+        data = text.encode(codec)
+        auto = run(bom + data, open_book + toc)
+        manual = run(data, open_book + ["MID_SHORT"] + info + ["RIGHT_SHORT"] * choice + ["RIGHT_LONG"] + toc)
+        assert manual[1]["fb"] != manual[2]["fb"]  # Dismiss the binary warning.
+        assert manual[8]["page"] == 11 and manual[8]["focus"] == 0
+        assert manual[-4]["focus"] == choice
+        for frames in (auto, manual):
+            assert frames[-3]["page"] == 1 and frames[-1]["page"] == 3
+            # Compare only the body. Raw byte progress in the status bar can differ.
+            assert frames[-3]["fb"][:37*100*2] == reference[1]["fb"][:37*100*2]
+            assert frames[-1]["fb"] == reference[-1]["fb"]
+    print("Validated UTF-16 LE/BE auto and manual selection, warning dismissal, body and TOC.")
+
+
 def main():
     program = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory() as work:
@@ -66,6 +99,7 @@ def main():
             assert pbm.startswith(b"P4\n296 128\n") and len(pbm.split(b"\n", 2)[2]) == 4736
             assert pbm.split(b"\n", 2)[2] == bytes(b ^ 255 for b in bytes.fromhex(frames[index]["fb"])), name
         assert frames[1]["fb"] != frames[2]["fb"]
+        check_encoding(program, book)
         print("Validated 6 PBM snapshots and 28 frames including portrait inline menu, clock/weather toggle, and scrubber jumps.")
 
 

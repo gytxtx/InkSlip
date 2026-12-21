@@ -346,6 +346,50 @@ void test_unicode_pagination_and_render_match_utf8() {
     }
 }
 
+void test_unicode_chapters_match_raw_offsets_and_jump() {
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
+    for (auto enc : {TextEncoding::kUtf16LE, TextEncoding::kUtf16BE}) {
+        const auto prefix = utf16Bytes(u"\uFEFFChapter 1\r\n\U0001F600\r", enc);
+        const auto data = prefix + utf16Bytes(u"第二章 标题\n正文", enc);
+        ShortReadStream stream(data);
+        reader::ChapterScanner chapters;
+        chapters.reset(enc);
+        size_t steps = 0;
+        while (!chapters.scanStep(stream, 1)) TEST_ASSERT_TRUE(++steps <= data.size());
+        TEST_ASSERT_EQUAL_UINT16(2, chapters.count());
+        TEST_ASSERT_EQUAL_UINT32(2, chapters.entry(0).byteOffset);
+        TEST_ASSERT_EQUAL_UINT32(prefix.size(), chapters.entry(1).byteOffset);
+        TEST_ASSERT_EQUAL_STRING(u8"第二章 标题", chapters.entry(1).title);
+        reader::ReaderEngine engine(font, {.maxLines = 1});
+        TEST_ASSERT_TRUE(engine.open(&stream));
+        TEST_ASSERT_TRUE(engine.jumpToByteOffset(chapters.entry(1).byteOffset));
+        TEST_ASSERT_EQUAL_UINT32(prefix.size(), engine.currentByteOffset());
+        TEST_ASSERT_TRUE(engine.turnPages(-1));
+        TEST_ASSERT_TRUE(engine.turnPages(1));
+        TEST_ASSERT_EQUAL_UINT32(prefix.size(), engine.currentByteOffset());
+    }
+}
+
+void test_encoding_switch_recovers_after_read_error() {
+    const auto data = utf16Bytes(std::u16string(600, 'A'), TextEncoding::kUtf16LE);
+    ShortReadStream stream(data);
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
+    reader::ReaderEngine engine(font);
+    TEST_ASSERT_TRUE(engine.open(&stream, nullptr, 900));
+    const uint32_t start = engine.currentByteOffset();
+    stream.stopAt = 300;  // Detection succeeds, indexing stalls.
+    TEST_ASSERT_FALSE(engine.changeEncoding(reader::EncodingPreference::kUtf16LE));
+    TEST_ASSERT_TRUE(engine.preference() == reader::EncodingPreference::kAuto);
+    TEST_ASSERT_EQUAL_UINT32(start, engine.currentByteOffset());
+    TEST_ASSERT_EQUAL_UINT32(900, engine.readingPosition());
+    stream.stopAt = UINT32_MAX;
+    TEST_ASSERT_TRUE(engine.changeEncoding(reader::EncodingPreference::kUtf16LE));
+    TEST_ASSERT_EQUAL_UINT32(900, engine.readingPosition());
+    TEST_ASSERT_TRUE(engine.currentByteOffset() <= 900 && engine.currentLayout().nextOffset > 900);
+}
+
 }  // namespace
 
 int main() {
@@ -362,5 +406,7 @@ int main() {
     RUN_TEST(test_invalid_utf16_keeps_following_unit_and_odd_tail);
     RUN_TEST(test_decoder_cross_window_and_short_read_failure);
     RUN_TEST(test_unicode_pagination_and_render_match_utf8);
+    RUN_TEST(test_unicode_chapters_match_raw_offsets_and_jump);
+    RUN_TEST(test_encoding_switch_recovers_after_read_error);
     return UNITY_END();
 }

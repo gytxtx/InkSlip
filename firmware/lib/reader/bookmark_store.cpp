@@ -18,7 +18,9 @@ bool BookmarkStore::decode(const Record& r, size_t n, uint32_t fileSize) {
         h.fileSize != fileSize || h.count > kMaxBookmarks) return false;
     if (h.version == 1) {
         if (n != sizeof(Header) + h.count * sizeof(uint32_t)) return false;
-    } else if (h.version == 2) {
+    } else if (h.version == 2 || h.version == 3) {
+        if (h.version == 3 && h.preference > static_cast<uint16_t>(EncodingPreference::kUtf16BE))
+            return false;
         if (n != sizeof(Record) || r.checksum != hal::checksum32(&r, offsetof(Record, checksum)) ||
             (r.resume && r.resume >= fileSize)) return false;
     } else return false;
@@ -27,14 +29,16 @@ bool BookmarkStore::decode(const Record& r, size_t n, uint32_t fileSize) {
     }
     std::memcpy(offsets_, r.offsets, h.count * sizeof(uint32_t));
     count_ = h.count;
-    if (h.version == 2) setResume(r.resume);
+    if (h.version >= 2) setResume(r.resume);
+    if (h.version == 3) preference_ = static_cast<EncodingPreference>(h.preference);
     return true;
 }
 
 bool BookmarkStore::save(hal::IIndexStore& store, uint32_t fileSize) const {
     Record r{};
     std::memcpy(r.header.magic, "RBMK", 4);
-    r.header.version = 2;
+    r.header.version = 3;
+    r.header.preference = static_cast<uint16_t>(preference_);
     r.header.count = count_;
     r.header.fileSize = fileSize;
     std::memcpy(r.offsets, offsets_, count_ * sizeof(uint32_t));

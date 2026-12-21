@@ -38,6 +38,7 @@ enum SettingsItem : uint16_t {
     kSetStorageClear,
     kSettingsCount,
     kSetAutoTurn = kSettingsCount,
+    kSetBookInfo,
 };
 
 constexpr uint8_t kSettingsGroupCount = 4;
@@ -83,9 +84,10 @@ const SettingsGroupDef kSettingsGroups[kSettingsGroupCount] = {
     {kGrpSystemItems, static_cast<uint16_t>(sizeof(kGrpSystemItems) / sizeof(kGrpSystemItems[0]))},
 };
 
-constexpr uint16_t kReaderLayoutCount = 10;
+constexpr uint16_t kReaderLayoutCount = 11;
 const SettingsItem kReaderLayoutItems[kReaderLayoutCount] = {
     kSetOrientation,
+    kSetBookInfo,
     kSetFontSize,
     kSetFont,
     kSetLayout,
@@ -295,6 +297,12 @@ RenderResult AppController::handleReaderLayout(input::InputEvent ev) {
     }
     if (ev == input::InputEvent::kRightLong) {
         const uint16_t itemIdx = cur.focusIndex % kReaderLayoutCount;
+        if (kReaderLayoutItems[itemIdx] == kSetBookInfo) {
+            if (!readerEngine_ || !readerEngine_->isOpen()) return notice(StrId::kOpenFailed);
+            flushPendingLayoutIfNeeded();
+            router_.pushOrReplace(PageId::kBookInfo, static_cast<uint16_t>(readerEngine_->preference()));
+            return forceFullRedraw();
+        }
         return activateSettingItem(kReaderLayoutItems[itemIdx]);
     }
     if (ev == input::InputEvent::kMidLong) {
@@ -339,6 +347,14 @@ void AppController::renderReaderLayoutRowAt(uint16_t visibleRow, uint16_t itemIn
     const uint16_t pageRows = canvas_.isPortrait() ? kListPageRowsPortrait : kListPageRows;
     const SettingsItem setting = kReaderLayoutItems[itemIndex];
     const int16_t y = static_cast<int16_t>(kListTopY + visibleRow * kListRowStep);
+    if (setting == kSetBookInfo) {
+        ListRowOptions opts{};
+        opts.chevron = true;
+        opts.hasScrollbar = kReaderLayoutCount > pageRows;
+        const char* value = canvas_.isPortrait() ? nullptr : text(StrId::kEncoding);
+        drawListRow(canvas_, uiFont_, y, kListRowH, text(StrId::kBookInfo), value, selected, opts);
+        return;
+    }
     char valBuf[24];
     formatSettingValue(setting, valBuf, sizeof(valBuf));
     ListRowOptions opts{};

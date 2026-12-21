@@ -20,13 +20,16 @@ public:
                 marks->load(*store, stream->size());
             if (marks->hasResume()) legacyOffset = marks->resumeOffset();
         }
-        if (chapters) chapters->reset();
-        if (!engine.open(stream, library.activeIndexStore(), legacyOffset)) {
+        const auto preference = marks ? marks->preference() : EncodingPreference::kAuto;
+        if (!engine.open(stream, library.activeIndexStore(), legacyOffset, preference)) {
             engine.close();
             library.closeActiveBook();
             return false;
         }
-        if (chapters) chapters->scanStep(*stream, 4096);
+        if (chapters) {
+            chapters->reset(engine.textEncoding());
+            chapters->scanStep(*stream, 4096);
+        }
         stream_ = stream;
         return true;
     }
@@ -47,7 +50,8 @@ public:
         if (!active() || stream_ != library.activeStream() || !engine.isOpen()) return false;
         auto* store = library.activeBookmarkStore();
         if (marks && store) {
-            marks->setResume(engine.currentByteOffset());
+            marks->setPreference(engine.preference());
+            marks->setResume(engine.readingPosition());
             if (!marks->save(*store, stream_->size())) {
                 turns_ = 5;
                 timing_ = false;

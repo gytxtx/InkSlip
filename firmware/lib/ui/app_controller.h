@@ -137,7 +137,7 @@ private:
         return config_->readerPortrait() &&
                (page == PageId::kReader || page == PageId::kReaderMenu ||
                 page == PageId::kToc || page == PageId::kJump ||
-                page == PageId::kReaderLayout);
+                page == PageId::kReaderLayout || page == PageId::kBookInfo);
     }
     bool hasLastBook() const;
     uint16_t defaultHomeFocus() const;
@@ -147,6 +147,10 @@ private:
     RenderResult handleModeSelect(input::InputEvent ev);
     RenderResult handleReader(input::InputEvent ev);
     RenderResult handleReaderMenu(input::InputEvent ev);
+    RenderResult handleBookInfo(input::InputEvent ev);
+    void renderBookInfo();
+    StrId encodingWarning() const;
+    uint32_t pageBookmark() const;
     RenderResult handleReaderLayout(input::InputEvent ev);
     RenderResult handleJump(input::InputEvent ev);
     RenderResult handleToc(input::InputEvent ev);
@@ -255,6 +259,7 @@ private:
     uint16_t readerTotalPages_ = 24;
     uint16_t lastRenderedTocCount_ = 0;
     bool quickSleepNotice_ = false;
+    bool encodingWarningShown_ = false;
     bool noticeVisible_ = false;
     bool hasPreviousPosition_ = false;
     uint32_t previousPosition_ = 0;

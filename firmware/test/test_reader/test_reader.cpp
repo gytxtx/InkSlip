@@ -587,6 +587,74 @@ void test_rfnt_rejects_32bit_overflow_headers_and_bitmaps() {
     TEST_ASSERT_FALSE(mfont.loadGlyph(0x0041u, gm, scratch, sizeof(scratch)));
 }
 
+void test_legacy_bookmarks_upgrade_without_losing_offsets() {
+    for (uint8_t version : {1, 2}) {
+        uint8_t bytes[84] = {'R','B','M','K',version,2,0,0,100,0,0,0,10,0,0,0,42};
+        bytes[76] = 29;
+        uint32_t checksum = hal::checksum32(bytes, 80);
+        std::memcpy(bytes + 80, &checksum, sizeof(checksum));
+        MemoryIndexStore store;
+        TEST_ASSERT_TRUE(store.writeAt(0, bytes, version == 1 ? 20 : 84));
+        reader::BookmarkStore marks;
+        TEST_ASSERT_TRUE(marks.load(store, 100));
+        TEST_ASSERT_TRUE(marks.preference() == reader::EncodingPreference::kAuto);
+        TEST_ASSERT_EQUAL(version == 2, marks.hasResume());
+        TEST_ASSERT_EQUAL_UINT32(version == 2 ? 29 : 0, marks.resumeOffset());
+        marks.setPreference(reader::EncodingPreference::kUtf16BE);
+        TEST_ASSERT_TRUE(marks.save(store, 100));
+        TEST_ASSERT_EQUAL_UINT32(sizeof(bytes), store.size());
+        TEST_ASSERT_EQUAL_UINT32(sizeof(bytes), store.readAt(0, bytes, sizeof(bytes)));
+        TEST_ASSERT_EQUAL_UINT8(3, bytes[4]);
+        reader::BookmarkStore restored;
+        TEST_ASSERT_TRUE(restored.load(store, 100));
+        TEST_ASSERT_TRUE(restored.preference() == reader::EncodingPreference::kUtf16BE);
+        TEST_ASSERT_EQUAL_UINT32(10, restored.offsetAt(0));
+        TEST_ASSERT_EQUAL_UINT32(42, restored.offsetAt(1));
+        TEST_ASSERT_EQUAL_UINT32(marks.resumeOffset(), restored.resumeOffset());
+        bytes[6] = 99;
+        checksum = hal::checksum32(bytes, 80);
+        std::memcpy(bytes + 80, &checksum, sizeof(checksum));
+        TEST_ASSERT_TRUE(store.writeAt(0, bytes, sizeof(bytes)));
+        TEST_ASSERT_FALSE(restored.load(store, 100));
+        TEST_ASSERT_TRUE(restored.preference() == reader::EncodingPreference::kAuto);
+    }
+}
+
+void test_encoding_switch_rebuilds_offsets_and_preserves_anchor() {
+    using Pref = reader::EncodingPreference;
+    gfx::BuiltinFusionFont source;
+    gfx::FontRenderer font(&source);
+    reader::LayoutConfig cfg;
+    cfg.maxLines = 1;
+    reader::ReaderEngine engine(font, cfg);
+    MemoryIndexStore store;
+    std::string data;
+    for (int i = 0; i < 40; ++i) data.append("A\0B\0\n\0", 6);
+    hal::MemoryReadStream stream(data.data(), data.size());
+    TEST_ASSERT_TRUE(engine.open(&stream, &store, 121));
+    TEST_ASSERT_EQUAL_UINT32(121, engine.readingPosition());
+    engine.backgroundIndexStep(64);
+    reader::RidxHeader header{};
+    TEST_ASSERT_EQUAL_UINT32(sizeof(header), store.readAt(0, reinterpret_cast<uint8_t*>(&header), sizeof(header)));
+    TEST_ASSERT_EQUAL_UINT32(cfg.hash(), header.layoutHash);
+    TEST_ASSERT_TRUE(engine.changeEncoding(Pref::kUtf16LE));
+    TEST_ASSERT_EQUAL_UINT32(120, engine.currentByteOffset());
+    TEST_ASSERT_EQUAL_UINT32(121, engine.readingPosition());
+    TEST_ASSERT_EQUAL_UINT32(21, engine.currentPageNumber());
+    TEST_ASSERT_EQUAL_UINT32(sizeof(header), store.readAt(0, reinterpret_cast<uint8_t*>(&header), sizeof(header)));
+    TEST_ASSERT_NOT_EQUAL(cfg.hash(), header.layoutHash);
+    TEST_ASSERT_TRUE(engine.turnPages(1));
+    TEST_ASSERT_EQUAL_UINT32(126, engine.readingPosition());
+    TEST_ASSERT_TRUE(engine.jumpToByteOffset(121));
+    TEST_ASSERT_TRUE(engine.changeEncoding(Pref::kUtf16BE));
+    TEST_ASSERT_EQUAL_UINT32(121, engine.readingPosition());
+    TEST_ASSERT_TRUE(engine.changeEncoding(Pref::kAuto));
+    TEST_ASSERT_TRUE(engine.textEncoding() == reader::TextEncoding::kUtf8);
+    TEST_ASSERT_EQUAL_UINT32(121, engine.readingPosition());
+    TEST_ASSERT_EQUAL_UINT32(sizeof(header), store.readAt(0, reinterpret_cast<uint8_t*>(&header), sizeof(header)));
+    TEST_ASSERT_EQUAL_UINT32(cfg.hash(), header.layoutHash);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_stream_rfnt_font_proportional_quotes_and_ascii_only_cjk);
@@ -606,5 +674,7 @@ int main() {
     RUN_TEST(test_chapter_scanner_chunk_boundary_utf8_trim_and_scene_headings);
     RUN_TEST(test_bookmark_store_sorted_toggle_and_persistence);
     RUN_TEST(test_page_index_transient_read_error_does_not_mark_complete);
+    RUN_TEST(test_legacy_bookmarks_upgrade_without_losing_offsets);
+    RUN_TEST(test_encoding_switch_rebuilds_offsets_and_preserves_anchor);
     return UNITY_END();
 }

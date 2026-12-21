@@ -8,32 +8,54 @@ ReaderEngine::ReaderEngine(const gfx::FontRenderer& font, LayoutConfig cfg)
     : font_(font), paginator_(font, cfg) {}
 
 bool ReaderEngine::open(const hal::IReadStream* stream, hal::IIndexStore* indexStore,
-                        uint32_t resumeByteOffset) {
+                        uint32_t resumeByteOffset, EncodingPreference preference) {
+    close();
+    if (!stream) return false;
     stream_ = stream;
     indexStore_ = indexStore;
-    currentPageIndex_ = 0;
-    currentPage_ = {};
-    encoding_ = stream ? detectTextEncoding(*stream) : EncodingDetection{};
-    if (!stream_) return false;
+    encoding_ = detectTextEncoding(*stream);
+    preference_ = preference;
+    if (!encoding_.readError && rebuildAt(resumeByteOffset)) return true;
+    close();
+    return false;
+}
 
-    if (encoding_.readError) {
-        close();
-        return false;
-    }
-    paginator_.setEncoding(isUtf16(encoding_.encoding) ? encoding_.encoding : TextEncoding::kUtf8);
+bool ReaderEngine::changeEncoding(EncodingPreference preference) {
+    if (!stream_) return false;
+    const auto detection = detectTextEncoding(*stream_);
+    if (detection.readError) return false;
+    const auto previous = encoding_;
+    const auto previousPref = preference_;
+    const auto previousSize = index_.fileSize();
+    encoding_ = detection;
+    preference_ = preference;
+    if (rebuildAt(position_)) return true;
+
+    // Page contents only change after a successful layout. Reconstruct the
+    // previous index lazily if the new one failed partway through a read.
+    encoding_ = previous;
+    preference_ = previousPref;
+    paginator_.setEncoding(resolveEncoding(preference_, encoding_.encoding));
+    index_.open(previousSize, paginator_.indexHash());
+    return false;
+}
+
+bool ReaderEngine::rebuildAt(uint32_t offset) {
+    paginator_.setEncoding(resolveEncoding(preference_, encoding_.encoding));
     // A signature alone is an empty book. There is no page offset
     // before EOF to persist in the index.
     const bool bomOnly = encoding_.encoding == textEncoding() && encoding_.bomBytes == stream_->size();
-    index_.open(bomOnly ? 0 : stream_->size(), paginator_.indexHash(), bomOnly ? nullptr : indexStore);
+    index_.open(bomOnly ? 0 : stream_->size(), paginator_.indexHash(), bomOnly ? nullptr : indexStore_);
     if (!index_.fileSize()) {
+        currentPage_ = {};
+        currentPageIndex_ = 0;
+        position_ = 0;
         currentPage_.startOffset = currentPage_.nextOffset = stream_->size();
         currentPage_.reachedEof = true;
         return true;
     }
 
-    if (jumpToByteOffset(resumeByteOffset)) return true;
-    close();
-    return false;
+    return jumpToByteOffset(offset);
 }
 
 bool ReaderEngine::loadPageAtIndex(uint32_t pageIdx) {
@@ -57,6 +79,7 @@ bool ReaderEngine::loadPageAtIndex(uint32_t pageIdx) {
     if (page.readError) return false;
     currentPageIndex_ = pageIdx;
     currentPage_ = page;
+    position_ = page.startOffset;
     return true;
 }
 
@@ -70,7 +93,10 @@ bool ReaderEngine::turnPages(int32_t delta) {
     if (targetIdx == currentPageIndex_) return false;
 
     const uint32_t prev = currentPageIndex_;
+    const uint32_t anchor = position_;
     loadPageAtIndex(targetIdx);
+    // An attempted turn past EOF can resolve to the same page.
+    if (currentPageIndex_ == prev) position_ = anchor;
     return currentPageIndex_ != prev;
 }
 
@@ -79,7 +105,10 @@ bool ReaderEngine::jumpToByteOffset(uint32_t byteOffset) {
     if (!index_.fileSize()) return false;
     const auto locate = [&]() {
         const auto page = index_.locatePageByOffset(*stream_, paginator_, byteOffset);
-        return page != PageIndex::kNotFound && loadPageAtIndex(page);
+        if (page == PageIndex::kNotFound || !loadPageAtIndex(page)) return false;
+        if (byteOffset >= currentPage_.startOffset && byteOffset < currentPage_.nextOffset)
+            position_ = byteOffset;
+        return true;
     };
     if (locate()) return true;
     if (!index_.persistent()) return false;
@@ -100,7 +129,7 @@ void ReaderEngine::updateLayout(LayoutConfig cfg, hal::IIndexStore* indexStore) 
     // Relocate in place. Only loadPageAtIndex commits a successfully read page.
     auto* nextStore = indexStore ? indexStore : indexStore_;
     index_.open(stream_->size(), paginator_.indexHash(), nextStore);
-    if (jumpToByteOffset(currentPage_.startOffset)) {
+    if (jumpToByteOffset(position_)) {
         indexStore_ = nextStore;
         return;
     }

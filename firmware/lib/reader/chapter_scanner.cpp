@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include "progmem.h"
-#include "utf8.h"
+#include "text_decoder.h"
 
 namespace reader {
 
@@ -253,7 +253,8 @@ bool isChapterHeadingTrimmed(const char* line, size_t len) {
 
 }  // namespace
 
-void ChapterScanner::reset() {
+void ChapterScanner::reset(TextEncoding encoding) {
+    encoding_ = encoding;
     count_ = 0;
     cursor_ = 0;
     complete_ = false;
@@ -285,42 +286,29 @@ void ChapterScanner::flushCurrentLine() {
 bool ChapterScanner::scanStep(const hal::IReadStream& stream, uint32_t maxBytes) {
     if (complete_) return true;
     const uint32_t total = stream.size();
-    if (cursor_ == 0 && total >= 3) {
-        uint8_t bom[3]{};
-        if (!stream.readExact(0, bom, sizeof(bom))) return false;
-        if (gfx::hasUtf8Bom(bom, sizeof(bom))) {
-            cursor_ = 3;
-            lineStart_ = 3;
-        }
-    }
-
-    const uint32_t stopAt = (total - cursor_ > maxBytes) ? (cursor_ + maxBytes) : total;
-    uint8_t buf[512];
-
-    while (cursor_ < stopAt && count_ < kMaxChapters) {
-        const size_t toRead = std::min<size_t>(sizeof(buf), static_cast<size_t>(stopAt - cursor_));
-        const size_t n = stream.readAt(cursor_, buf, toRead);
-        if (n == 0) break;
-
-        for (size_t i = 0; i < n; ++i) {
-            const uint8_t ch = buf[i];
-            if (ch == '\n' || ch == '\r') {
-                if (lineLen_ > 0 || lineTruncated_) {
-                    flushCurrentLine();
-                }
-                lineStart_ = cursor_ + static_cast<uint32_t>(i) + 1;
+    if (!maxBytes && cursor_ < total) return false;
+    StreamWindow window(stream);
+    TextDecoder decoder(window, encoding_, cursor_);
+    if (decoder.readError()) return false;
+    cursor_ = decoder.offset();
+    const uint32_t limit = cursor_ + std::min(maxBytes, total - cursor_);
+    while (cursor_ < limit && count_ < kMaxChapters) {
+        DecodedChar ch;
+        if (!decoder.next(ch)) return false;
+        cursor_ = ch.end;
+        if (ch.codepoint == '\n') {
+            flushCurrentLine();
+        } else if (!lineTruncated_) {
+            if (!lineLen_) lineStart_ = ch.start;
+            char bytes[4];
+            const size_t len = encodeUtf8(ch.codepoint, bytes);
+            if (!ch.codepoint || lineLen_ + len >= sizeof(lineBuf_)) {
+                lineTruncated_ = true;
             } else {
-                if (lineLen_ == 0 && !lineTruncated_) {
-                    lineStart_ = cursor_ + static_cast<uint32_t>(i);
-                }
-                if (lineLen_ < sizeof(lineBuf_) - 1) {
-                    lineBuf_[lineLen_++] = static_cast<char>(ch);
-                } else {
-                    lineTruncated_ = true;
-                }
+                std::memcpy(lineBuf_ + lineLen_, bytes, len);
+                lineLen_ += len;
             }
         }
-        cursor_ += static_cast<uint32_t>(n);
     }
 
     if (cursor_ >= total || count_ >= kMaxChapters) {
@@ -332,8 +320,8 @@ bool ChapterScanner::scanStep(const hal::IReadStream& stream, uint32_t maxBytes)
     return complete_;
 }
 
-void ChapterScanner::scanAll(const hal::IReadStream& stream) {
-    reset();
+void ChapterScanner::scanAll(const hal::IReadStream& stream, TextEncoding encoding) {
+    reset(encoding);
     uint32_t before;
     do {
         before = cursor_;

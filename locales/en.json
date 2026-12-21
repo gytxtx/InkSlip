@@ -185,7 +185,20 @@
       "kStorageClearMsg": "Clear panel pure white & sleep?",
       "kStorageClearOk": "Clear",
       "kSleepNoteDefaultTitle": "InkSlip Note",
-      "kSleepNoteEmpty": "No slip yet. Push from Web UI."
+      "kSleepNoteEmpty": "No slip yet. Push from Web UI.",
+      "kBookInfo": "Book info",
+      "kEncoding": "Encoding",
+      "kEncodingActive": "Active",
+      "kEncodingInvalid": "Invalid text",
+      "kEncodingBinary": "Likely binary",
+      "kEncodingUnsupported": "No UTF-32",
+      "kEncodingHint": "Type / Book info",
+      "kEncodingLikely": "Likely UTF-8",
+      "kEncodingAuto": "Auto detect",
+      "kEncodingApply": "Hold RIGHT to apply",
+      "kUtf8": "UTF-8",
+      "kUtf16LE": "UTF-16LE",
+      "kUtf16BE": "UTF-16BE"
     },
     "weekdays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
     "duration": {
@@ -215,7 +228,7 @@
     },
     "sampleBook": {
       "title": "Guide",
-      "body": "InkSlip - 2.9-inch E-Ink Reader\n\nThis firmware uses a streaming UTF-8 paginator with a 512-byte sliding read window, 32-bit binary page indexing (.ridx), and a fixed 4736-byte monochrome framebuffer.\n\nChapter 1: Reading Controls\nShort-press MID for previous page and RIGHT for next page. Hold MID to open Files, hold RIGHT for the reader menu (TOC, Jump, Type, Books, Bookmark). Hold MID 2s from anywhere to return Home, or hold RIGHT 2s for your shortcut.\n\nChapter 2: Web Transfer & Setup\nOpen Web Transfer to start the device hotspot or join your LAN Wi-Fi. Scan the QR code or visit the URL shown on screen and enter the 6-digit PIN to upload TXT books, bitmap fonts, and sync time or weather.\n",
+      "body": "InkSlip - 2.9-inch E-Ink Reader\n\nThis firmware uses a streaming UTF-8 / UTF-16 paginator with a 256-byte sliding read window, 32-bit binary page indexing (.ridx), and a fixed 4736-byte monochrome framebuffer.\n\nChapter 1: Reading Controls\nShort-press MID for previous page and RIGHT for next page. Hold MID to open Files, hold RIGHT for the reader menu (TOC, Jump, Type, Books, Bookmark). If text looks wrong, select an encoding under Type / Book info. Hold RIGHT to apply or choose Auto detect to restore the default. Hold MID 2s from anywhere to return Home, or hold RIGHT 2s for your shortcut.\n\nChapter 2: Web Transfer & Setup\nOpen Web Transfer to start the device hotspot or join your LAN Wi-Fi. Scan the QR code or visit the URL shown on screen and enter the 6-digit PIN to upload TXT books, bitmap fonts, and sync time or weather.\n",
       "fallbackLines": [
         "Native 296x128 monochrome E-Ink UI.",
         "Crisp 0px layout, Lucide icons.",

@@ -11,12 +11,12 @@ cd firmware
 
 pio run -e esp8266                       # 主平台（自动识别 GPIO3 / GPIO5 右键）
 pio run -e esp32 -e esp32c3 -e esp32s3   # 移植基线，引脚未分配
-pio test -e native_test                  # 73 项 PC 单元测试，需要本地 g++
+pio test -e native_test                  # 79 项 PC 单元测试，需要本地 g++
 pio run -e native_sim
 python ../tools/check_sim.py .pio/build/native_sim/program   # Windows 为 program.exe
 ```
 
-单元测试分布：`test_core` 30、`test_encoding` 12、`test_hal` 4、`test_reader` 17、`test_telemetry` 10。
+单元测试分布：`test_core` 32、`test_encoding` 14、`test_hal` 4、`test_reader` 19、`test_telemetry` 10。
 
 下表保留 `v0.1.0-alpha.1` 开发期间的历史测量（含内嵌 Fusion Pixel 12 px 字库）。归档提交的实测值见 [CHANGELOG](../CHANGELOG.md)。
 
@@ -87,9 +87,10 @@ python ../tools/check_sim.py .pio/build/native_sim/program   # Windows 为 progr
 
 - 正文支持 UTF-8 和带 BOM 的 UTF-16 LE / BE。`TextDecoder` 处理代理对，将 CRLF、CR 和 LF 统一为换行，分页位置始终按原文件字节计算。非法 UTF-8 字节、孤立代理项和不完整的末尾单元用 `U+FFFD` 替代。
 - `ReaderEngine::encodingDetection()` 返回文件开头 256 B 的检测结果，跨界字符最多多读 3 B。结果区分 BOM、纯 ASCII、可能的 UTF-8 和未知编码。UTF-32 只识别 BOM。检测到 NUL 或非文本控制字节超过 10% 时标记疑似二进制。检测结果不代表全文已校验。
+- 若看到编码异常、疑似二进制或不支持 UTF-32 的提示，按键关闭。长按右键打开阅读菜单，进入「排版 / 书籍信息」，查看书名、字节数和实际编码。短按中键或右键选择自动检测、UTF-8、UTF-16LE 或 UTF-16BE，长按右键确认，长按中键取消。无 BOM 的 UTF-16 需手动选择，自动检测在没有受支持的 BOM 时使用 UTF-8。
 - 每本书按（介质 + 路径）的 FNV-1a 哈希映射到 LittleFS 的 `/idx/<hash>.ridx` 与 `/idx/<hash>.rbmk`。
-  - `.ridx` 是二进制页索引，含字体身份哈希；写入失败安全回滚，闪存写满时退回受限内存滑窗。
-  - `.rbmk` v2 是双副本校验记录，保存进度和最多 16 个书签，兼容读取 v1。
+  - `.ridx` 是二进制页索引，根据排版、字体和实际编码校验。切换解码方式后重建索引和目录，定位到包含原始字节位置的页面；写入失败安全回滚，闪存写满时退回受限内存滑窗。
+  - `.rbmk` v3 是双副本校验记录，保存每本书的编码偏好、进度和最多 16 个书签。v1 / v2 按自动检测读取，下次保存时升级。书签保留原始字节位置，重新分页后仍可跳转。
 - SD 卡在阅读期全程只读。开机按（介质 + 完整路径）续读，拔卡不会覆盖上次书籍身份。
 - 翻页经连按合并（150 ms 静默 / 400 ms 上限）。进度每 5 页或最迟 60 秒落盘；切书、跳转、加书签、休眠前强制落盘。
 - 阅读菜单：目录、5% 步进、前后章节、书签、返回跳转前位置。

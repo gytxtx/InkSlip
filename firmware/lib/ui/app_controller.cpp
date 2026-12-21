@@ -154,7 +154,7 @@ int32_t AppController::currentChapterIndex() const {
     if (!chapters_ || chapters_->count() == 0 || !readerEngine_ || !readerEngine_->isOpen()) {
         return -1;
     }
-    const uint32_t curOff = readerEngine_->currentByteOffset();
+    const uint32_t curOff = readerEngine_->readingPosition();
     int32_t best = -1;
     const uint16_t n = chapters_->count();
     for (uint16_t i = 0; i < n; ++i) {
@@ -202,9 +202,10 @@ void AppController::flushPendingLayoutIfNeeded() {
 bool AppController::attachBook(const char* path, const char* name, bool fromSd) {
     const auto offset = config_->matchesLastBook(path, fromSd) ? config_->lastBookOffset : 0u;
     if (!session_.attach(*library_, *readerEngine_, bookmarks_, chapters_, offset)) return false;
+    encodingWarningShown_ = false;
     hasPreviousPosition_ = false;
     if (path != config_->lastBookPath) config_->setLastBook(path, fromSd);
-    config_->lastBookOffset = readerEngine_->currentByteOffset();
+    config_->lastBookOffset = readerEngine_->readingPosition();
     std::snprintf(activeBookName_, sizeof(activeBookName_), "%s", name);
     boundBookTitle_ = activeBookName_;
     return true;
@@ -225,7 +226,7 @@ bool AppController::saveProgress() {
 
 void AppController::recordReaderProgress(bool forceSave, uint32_t turns) {
     if (!readerEngine_ || !readerEngine_->isOpen() || !session_.active()) return;
-    config_->lastBookOffset = readerEngine_->currentByteOffset();
+    config_->lastBookOffset = readerEngine_->readingPosition();
     if (session_.moved(turns) || forceSave) {
         saveProgress();
         configChanged_ = true;
@@ -257,6 +258,7 @@ bool AppController::consumeStorageClearRequested() {
 }
 
 void AppController::bindReader(reader::ReaderEngine* engine, const char* bookTitle) {
+    encodingWarningShown_ = false;
     readerEngine_ = engine;
     if (bookTitle) {
         std::snprintf(activeBookName_, sizeof(activeBookName_), "%s", bookTitle);
@@ -595,6 +597,7 @@ RenderResult AppController::handleEvent(input::InputEvent ev) {
         case PageId::kReader: return handleReader(ev);
         case PageId::kReaderMenu: return handleReaderMenu(ev);
         case PageId::kReaderLayout: return handleReaderLayout(ev);
+        case PageId::kBookInfo: return handleBookInfo(ev);
         case PageId::kJump: return handleJump(ev);
         case PageId::kToc: return handleToc(ev);
         case PageId::kLibrary: return handleLibrary(ev);
@@ -772,10 +775,11 @@ RenderResult AppController::handleReaderMenu(input::InputEvent ev) {
         }
         if (item == 4 && bookmarks_ && readerEngine_ && readerEngine_->isOpen()) {  // Toggle bookmark
             if (session_.active() && !library_->activeBookmarkStore()) return notice(StrId::kSaveFailed);
-            if (!readerEngine_->currentFileSize()) return notice(StrId::kOpenFailed);
+            if (readerEngine_->currentByteOffset() >= readerEngine_->currentFileSize())
+                return notice(StrId::kOpenFailed);
             if (bookmarks_->count() == reader::BookmarkStore::kMaxBookmarks &&
-                !bookmarks_->contains(readerEngine_->currentByteOffset())) return notice(StrId::kBookmarkFull);
-            bookmarks_->toggle(readerEngine_->currentByteOffset());
+                !bookmarks_->contains(pageBookmark())) return notice(StrId::kBookmarkFull);
+            bookmarks_->toggle(pageBookmark());
             recordReaderProgress(true);
             if (session_.dirty()) return notice(StrId::kSaveFailed);
         }
@@ -798,6 +802,7 @@ void AppController::renderCurrentPageFull() {
             renderReaderMenuOverlay();
             break;
         case PageId::kReaderLayout: renderReaderLayoutFull(); break;
+        case PageId::kBookInfo:     renderBookInfo(); break;
         case PageId::kLibrary:      renderLibraryFull(); break;
         case PageId::kJump:         renderJump(); break;
         case PageId::kToc:          renderTocFull(); break;
@@ -883,6 +888,30 @@ void AppController::renderLastReadBar(bool selected) {
     }
 }
 
+// A mark may be inside the page after reflow or an encoding change.
+uint32_t AppController::pageBookmark() const {
+    const auto& page = readerEngine_->currentLayout();
+    const auto anchor = readerEngine_->readingPosition();
+    if (bookmarks_->contains(anchor)) return anchor;
+    for (uint8_t i = 0; i < bookmarks_->count(); ++i) {
+        const uint32_t mark = bookmarks_->offsetAt(i);
+        if (mark >= page.nextOffset) break;
+        if (mark >= page.startOffset || readerEngine_->currentPageNumber() == 1) return mark;
+    }
+    return anchor;
+}
+
+StrId AppController::encodingWarning() const {
+    const auto& info = readerEngine_->encodingDetection();
+    if (readerEngine_->preference() == reader::EncodingPreference::kAuto) {
+        if (info.encoding == reader::TextEncoding::kUtf32LE ||
+            info.encoding == reader::TextEncoding::kUtf32BE) return StrId::kEncodingUnsupported;
+        if (info.suspectedBinary) return StrId::kEncodingBinary;
+        if (info.invalidUtf8) return StrId::kEncodingInvalid;
+    }
+    return readerEngine_->currentLayout().decodeError ? StrId::kEncodingInvalid : StrId::kCount;
+}
+
 void AppController::renderReaderFull() {
     const bool portrait = config_->readerPortrait();
     canvas_.setPortrait(portrait);
@@ -896,7 +925,7 @@ void AppController::renderReaderFull() {
             char statusLeft[56];
             const char* chap = currentChapterTitle();
             const char* title = chap ? chap : (boundBookTitle_ ? boundBookTitle_ : text(StrId::kDefaultBookTitle));
-            const bool isBm = bookmarks_ && bookmarks_->contains(readerEngine_->currentByteOffset());
+            const bool isBm = bookmarks_ && bookmarks_->contains(pageBookmark());
             if (portrait) {
                 if (readerEngine_->isIndexComplete()) {
                     std::snprintf(statusLeft, sizeof(statusLeft), "%u/%u",
@@ -918,6 +947,14 @@ void AppController::renderReaderFull() {
             }
             drawReaderStatusBar(canvas_, uiFont_, statusLeft, readerEngine_->progressPercent(),
                                 telemetry_.timeText, telemetry_.batteryPct, isBm, autoTurnOn);
+        }
+        if (router_.current().page == PageId::kReader && !encodingWarningShown_) {
+            const StrId warning = encodingWarning();
+            if (warning != StrId::kCount) {
+                encodingWarningShown_ = noticeVisible_ = true;
+                drawNoticeDialog(canvas_, uiFont_, text(StrId::kEncoding), text(warning),
+                                 text(StrId::kEncodingHint), icons::kInfo16);
+            }
         }
         return;
     }
@@ -946,7 +983,7 @@ void AppController::renderReaderFull() {
 
 void AppController::renderReaderMenuOverlay() {
     const bool isBm = bookmarks_ && readerEngine_ && readerEngine_->isOpen() &&
-                      bookmarks_->contains(readerEngine_->currentByteOffset());
+                      bookmarks_->contains(pageBookmark());
 
     if (canvas_.isPortrait()) {
         // Portrait bottom compact action drawer (stays 128x296, 3px white breathing room above 2px divider)

@@ -35,6 +35,79 @@ bool findAdjacentChapters(const reader::ChapterScanner* chapters, uint32_t curOf
 
 }  // namespace
 
+RenderResult AppController::handleBookInfo(input::InputEvent ev) {
+    auto& focus = router_.current().focusIndex;
+    if (ev == input::InputEvent::kMidShort || ev == input::InputEvent::kRightShort) {
+        focus = (focus + (ev == input::InputEvent::kRightShort ? 1u : 3u)) % 4u;
+        renderBookInfo();
+        return commit(display_sched::RefreshHint::kRegionPartial);
+    }
+    if (ev == input::InputEvent::kMidLong) {
+        router_.pop();
+        return forceFullRedraw();
+    }
+    if (ev != input::InputEvent::kRightLong) return unchanged();
+    if (!readerEngine_ || !readerEngine_->isOpen()) return notice(StrId::kOpenFailed);
+    if (session_.active() && (!bookmarks_ || !library_->activeBookmarkStore()))
+        return notice(StrId::kSaveFailed);
+    if (!readerEngine_->changeEncoding(static_cast<reader::EncodingPreference>(focus)))
+        return notice(StrId::kOpenFailed);
+
+    if (chapters_) {
+        const auto& stream = *readerEngine_->stream();
+        if (session_.active()) {
+            chapters_->reset(readerEngine_->textEncoding());
+            chapters_->scanStep(stream, 4096);
+        } else {
+            chapters_->scanAll(stream, readerEngine_->textEncoding());
+        }
+    }
+    recordReaderProgress(true);
+    if (session_.dirty()) return notice(StrId::kSaveFailed);
+    encodingWarningShown_ = false;
+    router_.pop();  // Book info
+    router_.pop();  // Layout
+    return forceFullRedraw();
+}
+
+void AppController::renderBookInfo() {
+    if (!readerEngine_ || !readerEngine_->isOpen()) return;
+    const bool portrait = canvas_.isPortrait();
+    const auto& engine = *readerEngine_;
+    const auto encoding = engine.textEncoding();
+    const StrId active = encoding == reader::TextEncoding::kUtf16LE ? StrId::kUtf16LE :
+                         encoding == reader::TextEncoding::kUtf16BE ? StrId::kUtf16BE : StrId::kUtf8;
+    canvas_.clear(true);
+    drawHeaderBar(canvas_, uiFont_, text(StrId::kBookInfo), text(active));
+    const int16_t width = canvas_.width() - 2 * layout::kMarginX;
+    uiFont_.drawTextEllipsis(canvas_, layout::kMarginX, 22, width,
+                             boundBookTitle_ ? boundBookTitle_ : text(StrId::kDefaultBookTitle));
+    const auto& info = engine.encodingDetection();
+    const StrId warning = encodingWarning();
+    const char* state = warning != StrId::kCount ? text(warning) :
+                        info.bomBytes ? "BOM" :
+                        info.confidence == reader::EncodingConfidence::kAsciiOnly ? "ASCII" :
+                        info.confidence == reader::EncodingConfidence::kLikely ? text(StrId::kEncodingLikely) : "";
+    char size[24];
+    std::snprintf(size, sizeof(size), "%lu B", static_cast<unsigned long>(engine.currentFileSize()));
+    uiFont_.drawText(canvas_, layout::kMarginX, 36, size);
+    uiFont_.drawText(canvas_, portrait ? layout::kMarginX : 86, portrait ? 52 : 36, state);
+    if (!portrait)
+        uiFont_.drawTextCentered(canvas_, 174, 36, 116, text(StrId::kEncodingApply));
+    canvas_.drawHLine(layout::kMarginX, portrait ? 72 : 49, width);
+    const int16_t top = portrait ? 82 : 51;
+    const int16_t step = portrait ? 32 : 19;
+    for (uint16_t i = 0; i < 4; ++i) {
+        const StrId label = i == 0 ? StrId::kEncodingAuto : i == 1 ? StrId::kUtf8 :
+                            i == 2 ? StrId::kUtf16LE : StrId::kUtf16BE;
+        const bool current = i == static_cast<uint16_t>(engine.preference());
+        drawListRow(canvas_, uiFont_, top + i * step, step - 1, text(label),
+                    current ? text(StrId::kEncodingActive) : nullptr, i == router_.current().focusIndex);
+    }
+    if (portrait)
+        uiFont_.drawTextCentered(canvas_, layout::kMarginX, 260, width, text(StrId::kEncodingApply));
+}
+
 RenderResult AppController::handleJump(input::InputEvent ev) {
     auto& cur = router_.current();
 
@@ -133,7 +206,7 @@ RenderResult AppController::handleToc(input::InputEvent ev) {
 
 RenderResult AppController::jumpTo(uint32_t offset) {
     if (!readerEngine_) return unchanged();
-    const auto from = readerEngine_->currentByteOffset();
+    const auto from = readerEngine_->readingPosition();
     if (!readerEngine_->jumpToByteOffset(offset)) return notice(StrId::kOpenFailed);
     previousPosition_ = from;
     hasPreviousPosition_ = true;
@@ -146,7 +219,7 @@ uint16_t AppController::jumpCount() const {
     bool hasPrev = false, hasNext = false;
     uint32_t p = 0, n = 0;
     if (readerEngine_) {
-        findAdjacentChapters(chapters_, readerEngine_->currentByteOffset(), hasPrev, p, hasNext, n);
+        findAdjacentChapters(chapters_, readerEngine_->readingPosition(), hasPrev, p, hasNext, n);
     }
     // Item 0 = Interactive Progress Slider, followed by PrevCh, NextCh, PreviousPos, Bookmarks
     return static_cast<uint16_t>(1u + (hasPrev ? 1u : 0u) + (hasNext ? 1u : 0u) +
@@ -155,12 +228,12 @@ uint16_t AppController::jumpCount() const {
 }
 
 uint32_t AppController::jumpTarget(uint16_t item) const {
-    if (item == 0u) return readerEngine_ ? readerEngine_->currentByteOffset() : 0u;
+    if (item == 0u) return readerEngine_ ? readerEngine_->readingPosition() : 0u;
     uint16_t idx = 1u;
     bool hasPrev = false, hasNext = false;
     uint32_t prevOff = 0, nextOff = 0;
     if (readerEngine_) {
-        findAdjacentChapters(chapters_, readerEngine_->currentByteOffset(), hasPrev, prevOff, hasNext, nextOff);
+        findAdjacentChapters(chapters_, readerEngine_->readingPosition(), hasPrev, prevOff, hasNext, nextOff);
     }
     if (hasPrev) {
         if (item == idx) return prevOff;
@@ -269,7 +342,7 @@ void AppController::renderJumpRowAt(uint16_t visibleRow, uint16_t itemIndex, boo
     bool hasPrev = false, hasNext = false;
     uint32_t prevOff = 0, nextOff = 0;
     if (readerEngine_) {
-        findAdjacentChapters(chapters_, readerEngine_->currentByteOffset(), hasPrev, prevOff, hasNext, nextOff);
+        findAdjacentChapters(chapters_, readerEngine_->readingPosition(), hasPrev, prevOff, hasNext, nextOff);
     }
 
     const uint16_t prevChIdx = hasPrev ? 1u : 0xFFFFu;

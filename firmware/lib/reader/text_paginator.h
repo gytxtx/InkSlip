@@ -33,6 +33,7 @@ struct PageLayout {
     uint8_t lineCount = 0;
     bool reachedEof = false;
     bool readError = false;
+    bool decodeError = false;
     LineSpan lines[kMaxLinesCap]{};
 };
 

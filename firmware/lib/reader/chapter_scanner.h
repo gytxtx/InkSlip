@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include "stream_if.h"
+#include "text_encoding.h"
 
 namespace reader {
 
@@ -15,15 +15,15 @@ class ChapterScanner {
 public:
     static constexpr uint16_t kMaxChapters = 64;
 
-    void reset();
+    void reset(TextEncoding encoding = TextEncoding::kUtf8);
 
-    // Scan up to maxBytes of stream starting from current scan cursor.
+    // Scan a byte budget, finishing the final scalar or CRLF (up to 3 extra bytes).
     // Preserves partial lines across calls so chunk boundaries never split or fabricate headings.
     // Returns true when scan has reached EOF or kMaxChapters.
     bool scanStep(const hal::IReadStream& stream, uint32_t maxBytes = 16384);
 
     // Convenience full scan (suitable for small/medium books or tests).
-    void scanAll(const hal::IReadStream& stream);
+    void scanAll(const hal::IReadStream& stream, TextEncoding encoding = TextEncoding::kUtf8);
 
     uint16_t count() const { return count_; }
     bool isComplete() const { return complete_; }
@@ -38,6 +38,7 @@ private:
     uint16_t count_ = 0;
     uint32_t cursor_ = 0;
     bool complete_ = false;
+    TextEncoding encoding_ = TextEncoding::kUtf8;
 
     // Persistent line state across incremental scanStep() calls
     char lineBuf_[128]{};

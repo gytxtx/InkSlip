@@ -401,6 +401,32 @@ const char kS_153_0[] I18N_PROGMEM = "电子纸条";
 const char kS_153_1[] I18N_PROGMEM = "InkSlip Note";
 const char kS_154_0[] I18N_PROGMEM = "暂无纸条，可在网页管理台推送";
 const char kS_154_1[] I18N_PROGMEM = "No slip yet. Push from Web UI.";
+const char kS_155_0[] I18N_PROGMEM = "书籍信息";
+const char kS_155_1[] I18N_PROGMEM = "Book info";
+const char kS_156_0[] I18N_PROGMEM = "编码";
+const char kS_156_1[] I18N_PROGMEM = "Encoding";
+const char kS_157_0[] I18N_PROGMEM = "当前";
+const char kS_157_1[] I18N_PROGMEM = "Active";
+const char kS_158_0[] I18N_PROGMEM = "编码异常";
+const char kS_158_1[] I18N_PROGMEM = "Invalid text";
+const char kS_159_0[] I18N_PROGMEM = "疑似二进制";
+const char kS_159_1[] I18N_PROGMEM = "Likely binary";
+const char kS_160_0[] I18N_PROGMEM = "不支持 UTF-32";
+const char kS_160_1[] I18N_PROGMEM = "No UTF-32";
+const char kS_161_0[] I18N_PROGMEM = "排版 / 书籍信息";
+const char kS_161_1[] I18N_PROGMEM = "Type / Book info";
+const char kS_162_0[] I18N_PROGMEM = "疑似 UTF-8";
+const char kS_162_1[] I18N_PROGMEM = "Likely UTF-8";
+const char kS_163_0[] I18N_PROGMEM = "自动检测";
+const char kS_163_1[] I18N_PROGMEM = "Auto detect";
+const char kS_164_0[] I18N_PROGMEM = "长按右键确认";
+const char kS_164_1[] I18N_PROGMEM = "Hold RIGHT to apply";
+const char kS_165_0[] I18N_PROGMEM = "UTF-8";
+const char kS_165_1[] I18N_PROGMEM = "UTF-8";
+const char kS_166_0[] I18N_PROGMEM = "UTF-16LE";
+const char kS_166_1[] I18N_PROGMEM = "UTF-16LE";
+const char kS_167_0[] I18N_PROGMEM = "UTF-16BE";
+const char kS_167_1[] I18N_PROGMEM = "UTF-16BE";
 const char* const kStrings[kStrCount][kLangCount] I18N_PROGMEM = {
     {kS_0_0, kS_0_1},
     {kS_1_0, kS_1_1},
@@ -557,6 +583,19 @@ const char* const kStrings[kStrCount][kLangCount] I18N_PROGMEM = {
     {kS_152_0, kS_152_1},
     {kS_153_0, kS_153_1},
     {kS_154_0, kS_154_1},
+    {kS_155_0, kS_155_1},
+    {kS_156_0, kS_156_1},
+    {kS_157_0, kS_157_1},
+    {kS_158_0, kS_158_1},
+    {kS_159_0, kS_159_1},
+    {kS_160_0, kS_160_1},
+    {kS_161_0, kS_161_1},
+    {kS_162_0, kS_162_1},
+    {kS_163_0, kS_163_1},
+    {kS_164_0, kS_164_1},
+    {kS_165_0, kS_165_1},
+    {kS_166_0, kS_166_1},
+    {kS_167_0, kS_167_1},
 };
 
 const char kWd_0_0[] I18N_PROGMEM = "周日";
@@ -824,10 +863,10 @@ const char* const kSampleFallbackLines[5][kLangCount] I18N_PROGMEM = {
     {kSbFb_4_0, kSbFb_4_1},
 };
 
-const char kSbBody_0[] I18N_PROGMEM = "InkSlip - 2.9 寸墨水屏阅读器\n\n本固件采用流式 UTF-8 分页引擎与 512 字节滑动窗口，配合 32 位二进制页索引（.ridx）及固定 4736 字节黑白帧缓冲，在 ESP8266 有限内存中稳定阅读长篇文本。\n\n第1章 阅读操作\n短按中键上一页，短按右键下一页；长按中键进入文件管理，长按右键打开阅读菜单（目录、跳转、排版、书库、书签）。长按中键 2 秒可随时返回主页，长按右键 2 秒触发快捷操作。\n\n第2章 传书与设置\n进入「无线传书」后，手机或电脑连接设备热点或同一局域网，扫码或访问屏幕上显示的地址并输入 6 位 PIN 即可上传 TXT 书籍、外部点阵字库，或同步时间与天气。\n";
-const char kSbBody_1[] I18N_PROGMEM = "InkSlip - 2.9-inch E-Ink Reader\n\nThis firmware uses a streaming UTF-8 paginator with a 512-byte sliding read window, 32-bit binary page indexing (.ridx), and a fixed 4736-byte monochrome framebuffer.\n\nChapter 1: Reading Controls\nShort-press MID for previous page and RIGHT for next page. Hold MID to open Files, hold RIGHT for the reader menu (TOC, Jump, Type, Books, Bookmark). Hold MID 2s from anywhere to return Home, or hold RIGHT 2s for your shortcut.\n\nChapter 2: Web Transfer & Setup\nOpen Web Transfer to start the device hotspot or join your LAN Wi-Fi. Scan the QR code or visit the URL shown on screen and enter the 6-digit PIN to upload TXT books, bitmap fonts, and sync time or weather.\n";
+const char kSbBody_0[] I18N_PROGMEM = "InkSlip - 2.9 寸墨水屏阅读器\n\n本固件采用流式 UTF-8 / UTF-16 分页引擎与 256 字节滑动窗口，配合 32 位二进制页索引（.ridx）及固定 4736 字节黑白帧缓冲，在 ESP8266 有限内存中稳定阅读长篇文本。\n\n第1章 阅读操作\n短按中键上一页，短按右键下一页；长按中键进入文件管理，长按右键打开阅读菜单（目录、跳转、排版、书库、书签）。文字乱码时，在「排版 / 书籍信息」选择编码，长按右键确认。选择「自动检测」可恢复默认。长按中键 2 秒可随时返回主页，长按右键 2 秒触发快捷操作。\n\n第2章 传书与设置\n进入「无线传书」后，手机或电脑连接设备热点或同一局域网，扫码或访问屏幕上显示的地址并输入 6 位 PIN 即可上传 TXT 书籍、外部点阵字库，或同步时间与天气。\n";
+const char kSbBody_1[] I18N_PROGMEM = "InkSlip - 2.9-inch E-Ink Reader\n\nThis firmware uses a streaming UTF-8 / UTF-16 paginator with a 256-byte sliding read window, 32-bit binary page indexing (.ridx), and a fixed 4736-byte monochrome framebuffer.\n\nChapter 1: Reading Controls\nShort-press MID for previous page and RIGHT for next page. Hold MID to open Files, hold RIGHT for the reader menu (TOC, Jump, Type, Books, Bookmark). If text looks wrong, select an encoding under Type / Book info. Hold RIGHT to apply or choose Auto detect to restore the default. Hold MID 2s from anywhere to return Home, or hold RIGHT 2s for your shortcut.\n\nChapter 2: Web Transfer & Setup\nOpen Web Transfer to start the device hotspot or join your LAN Wi-Fi. Scan the QR code or visit the URL shown on screen and enter the 6-digit PIN to upload TXT books, bitmap fonts, and sync time or weather.\n";
 const char* const kSampleBodies[kLangCount] = {kSbBody_0, kSbBody_1};
-const size_t kSampleBodyLens[kLangCount] = {751u, 697u};
+const size_t kSampleBodyLens[kLangCount] = {886u, 836u};
 
 }  // namespace
 

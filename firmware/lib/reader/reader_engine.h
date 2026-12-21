@@ -16,7 +16,13 @@ public:
     ReaderEngine(const gfx::FontRenderer& font, LayoutConfig cfg = {});
 
     bool open(const hal::IReadStream* stream, hal::IIndexStore* indexStore = nullptr,
-              uint32_t resumeByteOffset = 0);
+              uint32_t resumeByteOffset = 0, EncodingPreference preference = EncodingPreference::kAuto);
+
+    bool changeEncoding(EncodingPreference preference);
+    EncodingPreference preference() const { return preference_; }
+    // Original byte chosen by resume/jump, retained across reflow until the next page turn.
+    uint32_t readingPosition() const { return position_; }
+    const hal::IReadStream* stream() const { return stream_; }
 
     void setYieldHook(void (*hook)()) { index_.setYieldHook(hook); }
     void close() {
@@ -25,6 +31,9 @@ public:
         currentPage_ = {};
         currentPageIndex_ = 0;
         encoding_ = {};
+        position_ = 0;
+        preference_ = EncodingPreference::kAuto;
+        paginator_.setEncoding(TextEncoding::kUtf8);
     }
     bool isOpen() const { return stream_ != nullptr; }
     TextEncoding textEncoding() const { return paginator_.encoding(); }
@@ -56,6 +65,7 @@ public:
     const LayoutConfig& layoutConfig() const { return paginator_.config(); }
 
 private:
+    bool rebuildAt(uint32_t offset);
     bool loadPageAtIndex(uint32_t pageIdx);
 
     const gfx::FontRenderer& font_;
@@ -64,6 +74,8 @@ private:
     const hal::IReadStream* stream_ = nullptr;
     hal::IIndexStore* indexStore_ = nullptr;
     uint32_t currentPageIndex_ = 0;
+    uint32_t position_ = 0;
+    EncodingPreference preference_ = EncodingPreference::kAuto;
     EncodingDetection encoding_{};
     PageLayout currentPage_{};
 };

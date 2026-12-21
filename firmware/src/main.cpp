@@ -1001,7 +1001,7 @@ int main(int argc, char** argv) {
 
     if (bookPath && fileStream.open(bookPath)) {
         engine.open(&fileStream, nullptr, 0);
-        chapters.scanAll(fileStream);
+        chapters.scanAll(fileStream, engine.textEncoding());
     } else {
         engine.open(&sampleStream, nullptr, 0);
         chapters.scanAll(sampleStream);
@@ -1009,7 +1009,9 @@ int main(int argc, char** argv) {
 
     ui::AppController app(canvas, font, scheduler, &g_uiFont);
     app.bindConfig(&simCfg);
-    app.bindReader(&engine, bookPath ? bookPath : ui::sampleBookTitle(simLang));
+    const char* title = services::PathUtil::baseName(bookPath);
+    if (const char* slash = std::strrchr(title, '\\')) title = slash + 1;
+    app.bindReader(&engine, bookPath ? title : ui::sampleBookTitle(simLang));
     app.bindChapters(&chapters);
     app.bindBookmarks(&bookmarks);
 
