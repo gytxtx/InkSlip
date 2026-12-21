@@ -2,7 +2,7 @@
 
 > [项目主页](../README.md) | [固件说明](../firmware/README.md)
 
-InkSlip 的离线无线传书与设备管理控制台，使用 Preact + TypeScript + Vite 构建。产物打包成单个无外链的 HTML，经 gzip 压缩后导出为 `PROGMEM` 头文件 [firmware/src/drivers/web_ui_html.h](../firmware/src/drivers/web_ui_html.h)（约 47 KiB gzip），由设备在 AP 或局域网 STA 模式下直接提供，全程无需联网。
+InkSlip 的离线无线传书与设备管理控制台，使用 Preact + TypeScript + Vite 构建。产物打包成单个无外链的 HTML，经 gzip 压缩后导出为 `PROGMEM` 头文件 [firmware/src/drivers/web_ui_html.h](../firmware/src/drivers/web_ui_html.h)（约 49 KiB gzip），由设备在 AP 或局域网 STA 模式下直接提供，全程无需联网。
 
 ## 功能
 
@@ -11,6 +11,12 @@ InkSlip 的离线无线传书与设备管理控制台，使用 Preact + TypeScri
 - **文件**：浏览 SD 卡与内置闪存，新建文件夹、上传、下载、预览、重命名、软删除与恢复。
 - **字库**：在「点阵字库」选择存储位置，上传 `.rfnt` 到 `/fonts/` 并启用。只有正文字体会切换，书名与城市名等界面文字固定使用 Fusion Pixel 12 px。
 - **设置**：Wi-Fi 扫描与连接、显示时区、排版与阅读参数、右键引脚模式、恢复默认、网页 OTA（`/api/ota`）。
+
+## TXT 编码与预览
+
+概览、书库和文件页默认在上传前预览 TXT。浏览器在本地检查前 64 KiB，优先识别 BOM，再尝试无 BOM 的 UTF-16、UTF-8 和 GB18030。推测可能出错，请核对预览，必要时手动选 GBK、Big5、Shift_JIS 或 Windows-1252。可逐本选择原样上传，也可取消勾选预览以跳过整批转换。
+
+确认时按 64 KiB 分块严格解码，保留跨块字符，去掉开头的 Unicode BOM，将 CRLF 和 CR 统一为 LF，输出同名 UTF-8 文件。浏览器暂存本批输出 Blob，空间不足时请分批上传。文件尾损坏时可改选编码或原样上传。预览阶段取消不会发送本批文件。上传开始后沿用原有顺序写入规则，冲突会停止队列，已写入文件保留。
 
 ## 设置接口与备份
 
@@ -41,6 +47,7 @@ ESP_HOST=http://192.168.1.36 npm run dev
 
 ```bash
 npm run typecheck
+npm test
 npm run build:fw
 cd ..
 node tools/check_web.mjs

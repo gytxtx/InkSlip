@@ -1,3 +1,4 @@
+import { useTextReview } from './TextReview';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { uploadBookFile } from '../api';
 import type { Messages } from '../i18n';
@@ -112,6 +113,7 @@ export function OverviewTab({
   const screenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [autoUtf8, setAutoUtf8] = useState(true);
+  const review = useTextReview(t);
   const [dragging, setDragging] = useState(false);
   const [uploadState, setUploadState] = useState<{ cur: number; total: number; pct: number } | null>(null);
   const [actionBusy, setActionBusy] = useState<DeviceActionName | null>(null);
@@ -129,7 +131,7 @@ export function OverviewTab({
   }, [status?.weatherData, wxModalOpen, lang]);
 
   function addFiles(list: FileList | null) {
-    if (!list || !list.length) return;
+    if (!list || !list.length || uploadState) return;
     const incoming = Array.from(list).filter((f) => {
       const lower = f.name.toLowerCase();
       return lower.endsWith('.txt') || lower.endsWith('.rfnt');
@@ -154,11 +156,11 @@ export function OverviewTab({
         files,
         (file, onPct) => uploadBookFile(file, onPct),
         {
-          autoUtf8,
+          prepare: autoUtf8 ? review.prepare : undefined,
           onProgress: (cur, total, pct) => setUploadState({ cur, total, pct }),
         },
       );
-      if (res.unauthorized) return;
+      if (res.cancelled || res.unauthorized) return;
       if (res.ok) {
         onNotify(
           res.transcodedEnc
@@ -600,6 +602,7 @@ export function OverviewTab({
                 <button
                   type="button"
                   class="btn-link"
+                  disabled={!!uploadState}
                   onClick={() => {
                     setFiles([]);
                     if (fileRef.current) fileRef.current.value = '';
@@ -665,6 +668,7 @@ export function OverviewTab({
                     <button
                       type="button"
                       class="btn-icon btn-subtle"
+                      disabled={!!uploadState}
                       aria-label={t.ariaRemoveFile}
                       onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
                     >
@@ -710,6 +714,7 @@ export function OverviewTab({
         </div>
       </div>
 
+      {review.dialog}
       {/* Weather Edit Modal */}
       <Modal
         open={wxModalOpen}

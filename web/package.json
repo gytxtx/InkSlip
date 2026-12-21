@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
+    "test": "node --test tests/textEncode.test.mjs",
     "build": "vite build",
     "build:fw": "vite build && node scripts/export-header.mjs",
     "preview": "vite preview"

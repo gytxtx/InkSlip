@@ -96,6 +96,19 @@ export interface Messages {
   readonly dropHint: string;
   readonly dropSub: string;
   readonly autoUtf8Label: string;
+  readonly txtTitle: string;
+  readonly txtSource: string;
+  readonly txtAuto: string;
+  readonly txtLikely: string;
+  readonly txtPreview: string;
+  readonly txtOriginal: string;
+  readonly txtFailed: string;
+  readonly txtInvalid: string;
+  readonly txtBinary: string;
+  readonly txtUnsupported: string;
+  readonly txtConverting: string;
+  readonly txtNext: string;
+  readonly txtEmpty: string;
   readonly clearFiles: string;
   readonly uploadBtn: string;
   readonly libTitle: string;
@@ -418,6 +431,19 @@ const _STR_KEYS = [
   "dropHint",
   "dropSub",
   "autoUtf8Label",
+  "txtTitle",
+  "txtSource",
+  "txtAuto",
+  "txtLikely",
+  "txtPreview",
+  "txtOriginal",
+  "txtFailed",
+  "txtInvalid",
+  "txtBinary",
+  "txtUnsupported",
+  "txtConverting",
+  "txtNext",
+  "txtEmpty",
   "clearFiles",
   "uploadBtn",
   "libTitle",
@@ -736,7 +762,20 @@ export const I18N: Record<LocaleCode, Messages> = {
       "TXT 写入 SD /books/（无卡存闪存根目录），.rfnt 写入 /fonts/。",
       "点击选择或拖拽 .txt / .rfnt 文件",
       "支持多选，顺序原子写入，绝不覆盖同名文件",
-      "自动将 GBK / UTF-16 文本转为 UTF-8",
+      "上传前预览 TXT 并转为 UTF-8",
+      "文本编码",
+      "原文件编码",
+      "自动检测",
+      "推测",
+      "开头预览  /  输出 UTF-8，无 BOM，LF 换行",
+      "原样上传，不转换",
+      "读取或转换失败。请核对编码，或选择原样上传。",
+      "无法按此编码读取。请选择其他编码或原样上传。",
+      "可能是二进制文件。请确认编码或原样上传。",
+      "不支持 UTF-32。请选择原样上传或先在本地转码。",
+      "转换中...",
+      "确认并继续",
+      "空文件",
       "清空",
       "上传到阅读器",
       "书库与字库",
@@ -1063,7 +1102,20 @@ export const I18N: Record<LocaleCode, Messages> = {
       "TXT goes to SD /books/ (or Flash /), .rfnt goes to /fonts/.",
       "Click or drop .txt / .rfnt files here",
       "Sequential atomic upload; existing files are never overwritten",
-      "Auto-convert GBK / UTF-16 TXT to UTF-8",
+      "Preview TXT and convert to UTF-8 before upload",
+      "Text encoding",
+      "Source encoding",
+      "Auto detect",
+      "likely",
+      "Opening preview  /  UTF-8 output, no BOM, LF line endings",
+      "Upload original bytes",
+      "Read or conversion failed. Check the encoding or upload the original.",
+      "Cannot decode this text. Choose another encoding or upload the original.",
+      "Possible binary file. Check the encoding or upload the original.",
+      "UTF-32 is unsupported. Upload the original or convert it locally first.",
+      "Converting...",
+      "Confirm and continue",
+      "Empty file",
       "Clear",
       "Upload to Reader",
       "Library & Fonts",

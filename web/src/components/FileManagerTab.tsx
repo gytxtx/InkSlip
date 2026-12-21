@@ -1,3 +1,4 @@
+import { useTextReview } from './TextReview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   AuthRequiredError,
@@ -93,6 +94,7 @@ export function FileManagerTab({
   const [filter, setFilter] = useState<TypeFilter>('all');
   const [sortMode, setSortMode] = useState<SortMode>('name');
   const [autoUtf8, setAutoUtf8] = useState(true);
+  const review = useTextReview(t);
   const [dragging, setDragging] = useState(false);
   const [uploadState, setUploadState] = useState<{ cur: number; total: number; pct: number } | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
@@ -179,17 +181,18 @@ export function FileManagerTab({
     if (!list || !list.length || uploadState) return;
     const files = Array.from(list);
     const hasFonts = files.some((f) => f.name.toLowerCase().endsWith('.rfnt'));
+    setUploadState({ cur: 1, total: files.length, pct: 0 });
     const res = await uploadFilesSequential(
       files,
       (file, onPct) => uploadFsFile(useSd, dir, file, onPct),
       {
-        autoUtf8,
+        prepare: autoUtf8 ? review.prepare : undefined,
         onProgress: (cur, total, pct) => setUploadState({ cur, total, pct }),
       },
     );
     setUploadState(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
-    if (res.unauthorized) return;
+    if (res.cancelled || res.unauthorized) return;
     onNotify(
       res.ok
         ? res.transcodedEnc
@@ -645,6 +648,7 @@ export function FileManagerTab({
         )}
       </section>
 
+      {review.dialog}
       <Modal open={mkdirOpen} title={t.fmMkdirTitle} onClose={() => setMkdirOpen(false)}>
         <form onSubmit={handleMkdirSubmit}>
           <div class="field">

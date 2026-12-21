@@ -1,3 +1,4 @@
+import { useTextReview } from './TextReview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   AuthRequiredError,
@@ -79,6 +80,7 @@ export function LibraryTab({
   const [preferSd, setPreferSd] = useState(true);
   const fontToSd = sdAvailable && preferSd;
   const [autoUtf8, setAutoUtf8] = useState(true);
+  const review = useTextReview(t);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
@@ -139,14 +141,15 @@ export function LibraryTab({
       onNotify(t.pickFile);
       return;
     }
+    setUploadPct(0);
     const res = await uploadFilesSequential(
       files,
       (file, onPct) => uploadBookFile(file, onPct),
-      { autoUtf8, onProgress: (_cur, _total, pct) => setUploadPct(pct) },
+      { prepare: autoUtf8 ? review.prepare : undefined, onProgress: (_cur, _total, pct) => setUploadPct(pct) },
     );
     setUploadPct(null);
     if (bookInputRef.current) bookInputRef.current.value = '';
-    if (res.unauthorized) return;
+    if (res.cancelled || res.unauthorized) return;
     onNotify(
       res.ok
         ? res.transcodedEnc
@@ -727,6 +730,7 @@ export function LibraryTab({
         </section>
       )}
 
+      {review.dialog}
       {/* Bookmarks & Progress Modal */}
       <Modal
         open={Boolean(bmkTarget)}

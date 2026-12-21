@@ -1562,6 +1562,32 @@ button:disabled {
   line-height: 1.55;
 }
 
+.txt-review select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1.5px solid var(--border-strong);
+  color: var(--fg);
+  background: var(--surface);
+  font: inherit;
+}
+
+.txt-review .preview-box {
+  margin: 0;
+  min-height: 7em;
+  max-height: 32vh;
+}
+
+.txt-review .mono {
+  flex-shrink: 0;
+}
+
+.txt-warning {
+  padding: 10px;
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
 /* PIN Unlock Screen */
 .pin-stage {
   max-width: 400px;

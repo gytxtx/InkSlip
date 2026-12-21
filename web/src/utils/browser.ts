@@ -1,5 +1,3 @@
-import { maybeConvertTxtToUtf8 } from './textEncode';
-
 const encoder = new TextEncoder();
 
 export function utf8ByteLength(str: string): number {
@@ -33,7 +31,13 @@ export function triggerBrowserDownload(source: Blob | string, filename: string):
   if (isBlob) window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export interface PreparedFile {
+  file: File;
+  source: string;
+}
+
 export interface SequentialUploadResult {
+  cancelled?: boolean;
   ok: boolean;
   conflict: boolean;
   unauthorized: boolean;
@@ -44,18 +48,29 @@ export async function uploadFilesSequential(
   files: File[],
   uploader: (file: File, onProgress: (pct: number) => void) => Promise<{ ok: boolean; status: number }>,
   opts: {
-    autoUtf8?: boolean;
+    prepare?: (file: File, index: number, total: number) => Promise<PreparedFile | null>;
     onProgress?: (cur: number, total: number, pct: number) => void;
   } = {},
 ): Promise<SequentialUploadResult> {
-  let transcodedEnc = '';
-  for (let i = 0; i < files.length; i++) {
-    let target = files[i];
-    if (opts.autoUtf8 && target.name.toLowerCase().endsWith('.txt')) {
-      const conv = await maybeConvertTxtToUtf8(target);
-      target = conv.file;
-      if (conv.converted) transcodedEnc = conv.sourceEncoding;
+  const queue = files.slice();
+  const sources = new Set<string>();
+  if (opts.prepare) {
+    const texts = queue.filter((file) => /\.txt$/i.test(file.name));
+    let index = 0;
+    // Review the entire batch before sending anything, including non-TXT files.
+    for (let i = 0; i < queue.length; i++) {
+      if (!/\.txt$/i.test(queue[i].name)) continue;
+      const prepared = await opts.prepare(queue[i], ++index, texts.length);
+      if (!prepared) {
+        return { cancelled: true, ok: false, conflict: false, unauthorized: false, transcodedEnc: '' };
+      }
+      queue[i] = prepared.file;
+      if (prepared.source) sources.add(prepared.source);
     }
+  }
+  const transcodedEnc = Array.from(sources).join(' / ');
+  for (let i = 0; i < queue.length; i++) {
+    const target = queue[i];
     opts.onProgress?.(i + 1, files.length, 0);
     const res = await uploader(target, (pct) => opts.onProgress?.(i + 1, files.length, pct));
     if (!res.ok) {

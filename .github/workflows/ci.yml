@@ -23,6 +23,7 @@ jobs:
         run: |
           npm ci
           npm run typecheck
+          npm test
       - name: Run native unit tests
         working-directory: firmware
         run: pio test -e native_test
