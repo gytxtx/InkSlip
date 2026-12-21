@@ -13,17 +13,36 @@ uint32_t PageIndex::computeHeaderCrc(const Header& h) {
 bool PageIndex::tryLoadFromVfs() {
     if (!vfs_ || !cachePath_[0]) return false;
     const core::VfsStat st = vfs_->stat(cachePath_);
-    if (!st.exists || st.isDir || st.size < sizeof(Header)) return false;
+    if (!st.exists || st.isDir) return false;
+
+    auto discardCorrupt = [&]() {
+        (void)vfs_->remove(cachePath_);
+        return false;
+    };
+
+    if (st.size < sizeof(Header)) return discardCorrupt();
 
     Header disk{};
     if (vfs_->readAt(cachePath_, 0u, reinterpret_cast<uint8_t*>(&disk), sizeof(disk)) != sizeof(disk)) {
-        return false;
+        return discardCorrupt();
     }
-    if (std::memcmp(disk.magic, "RIDX", 4) != 0 || disk.version != 2u) return false;
-    if (disk.headerCrc != computeHeaderCrc(disk)) return false;
-    if (disk.fileSize != header_.fileSize || disk.layoutHash != header_.layoutHash) return false;
+    if (std::memcmp(disk.magic, "RIDX", 4) != 0 || disk.version != kFormatVersion) {
+        return discardCorrupt();
+    }
+    if (disk.headerCrc != computeHeaderCrc(disk)) {
+        return discardCorrupt();
+    }
+    if (disk.fileSize != header_.fileSize ||
+        disk.headHash != header_.headHash ||
+        disk.tailHash != header_.tailHash ||
+        disk.layoutHash != header_.layoutHash) {
+        // Stale cache for different content/layout/version: safely discard and rebuild.
+        return discardCorrupt();
+    }
     const uint32_t expectedBytes = sizeof(Header) + disk.indexedPages * sizeof(uint32_t);
-    if (st.size < expectedBytes) return false;
+    if (st.size < expectedBytes) {
+        return discardCorrupt();
+    }
 
     header_ = disk;
     const uint32_t windowStart = disk.indexedPages > kCacheCap ? (disk.indexedPages - kCacheCap) : 0u;
@@ -32,34 +51,49 @@ bool PageIndex::tryLoadFromVfs() {
         const uint32_t off = sizeof(Header) + windowStart * sizeof(uint32_t);
         if (vfs_->readAt(cachePath_, off, reinterpret_cast<uint8_t*>(offsets_),
                          count * sizeof(uint32_t)) != count * sizeof(uint32_t)) {
-            return false;
+            return discardCorrupt();
         }
     }
     basePage_ = windowStart;
     dirty_ = false;
+    loadedFromCache_ = true;
     return true;
 }
 
 bool PageIndex::open(vfs::MountTable* vfs, const char* cachePath,
-                     uint32_t fileSize, uint32_t layoutHash, uint32_t startOffset) {
+                     const BookIdentity& identity, uint32_t layoutHash, uint32_t startOffset) {
     close();
     vfs_ = vfs;
     if (cachePath && cachePath[0]) {
         std::snprintf(cachePath_, sizeof(cachePath_), "%s", cachePath);
     }
     std::memcpy(header_.magic, "RIDX", 4);
-    header_.version = 2u;
+    header_.version = kFormatVersion;
     header_.flags = 0u;
-    header_.fileSize = fileSize;
+    header_.fileSize = identity.fileSize;
+    header_.headHash = identity.headHash;
+    header_.tailHash = identity.tailHash;
     header_.layoutHash = layoutHash;
     header_.indexedPages = 0u;
-    header_.nextOffset = startOffset <= fileSize ? startOffset : 0u;
+    header_.nextOffset = startOffset <= identity.fileSize ? startOffset : 0u;
     header_.headerCrc = computeHeaderCrc(header_);
 
     if (tryLoadFromVfs()) {
         return true;
     }
-    if (fileSize == 0u) {
+    // Reset header to fresh state if tryLoadFromVfs failed partway.
+    std::memcpy(header_.magic, "RIDX", 4);
+    header_.version = kFormatVersion;
+    header_.flags = 0u;
+    header_.fileSize = identity.fileSize;
+    header_.headHash = identity.headHash;
+    header_.tailHash = identity.tailHash;
+    header_.layoutHash = layoutHash;
+    header_.indexedPages = 0u;
+    header_.nextOffset = startOffset <= identity.fileSize ? startOffset : 0u;
+    header_.headerCrc = computeHeaderCrc(header_);
+
+    if (identity.fileSize == 0u) {
         header_.indexedPages = 1u;
         header_.flags = kFlagComplete;
         offsets_[0] = 0u;
@@ -74,6 +108,7 @@ void PageIndex::close() {
     header_ = {};
     basePage_ = 0u;
     dirty_ = false;
+    loadedFromCache_ = false;
 }
 
 uint16_t PageIndex::stepIndex(const core::IReadStream& stream, const TextPaginator& paginator,

@@ -1,24 +1,30 @@
 #pragma once
 
 #include <cstdint>
+#include "book_state.h"
 #include "mount_table.h"
 #include "text_paginator.h"
 
 namespace reader {
 
-// Rebuildable page start-offset cache stored under /var/cache/idx/<hash>.ridx (GLOSSARY: PageIndex).
-// Zero heap allocation; supports incremental background indexing and in-memory window fallback.
+// Rebuildable page start-offset cache stored under /var/cache/idx/ (GLOSSARY: PageIndex, ADR-0017).
+// Zero heap allocation; invalidated on any file identity, font, layout, viewport, orientation,
+// pagination algorithm, or index format version change. Corrupt indexes are discarded safely
+// without affecting durable BookState.
 class PageIndex {
 public:
+    static constexpr uint16_t kFormatVersion = 3u;
     static constexpr uint32_t kFlagComplete = 1u;
     static constexpr uint32_t kCacheCap = 128u;  // 512 B in-memory page offset window
 
 #pragma pack(push, 1)
     struct Header {
         char magic[4];        // "RIDX"
-        uint16_t version;     // 2
+        uint16_t version;     // kFormatVersion (3)
         uint16_t flags;       // kFlagComplete
         uint32_t fileSize;
+        uint32_t headHash;
+        uint32_t tailHash;
         uint32_t layoutHash;
         uint32_t indexedPages;
         uint32_t nextOffset;
@@ -27,7 +33,7 @@ public:
 #pragma pack(pop)
 
     bool open(vfs::MountTable* vfs, const char* cachePath,
-              uint32_t fileSize, uint32_t layoutHash, uint32_t startOffset = 0u);
+              const BookIdentity& identity, uint32_t layoutHash, uint32_t startOffset = 0u);
     void close();
 
     uint16_t stepIndex(const core::IReadStream& stream, const TextPaginator& paginator,
@@ -42,6 +48,8 @@ public:
     uint32_t indexedPages() const { return header_.indexedPages; }
     bool isComplete() const { return (header_.flags & kFlagComplete) != 0u; }
     uint32_t fileSize() const { return header_.fileSize; }
+    uint32_t layoutHash() const { return header_.layoutHash; }
+    bool loadedFromCache() const { return loadedFromCache_; }
     bool persist();
 
 private:
@@ -54,6 +62,7 @@ private:
     uint32_t offsets_[kCacheCap]{};
     uint32_t basePage_ = 0u;
     bool dirty_ = false;
+    bool loadedFromCache_ = false;
 };
 
 }  // namespace reader

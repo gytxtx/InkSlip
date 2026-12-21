@@ -149,7 +149,7 @@ bool ReaderScreen::persistProgress(runtime::ScreenContext& ctx) {
     if (!ws || !ws->doc.isOpen()) return true;
     ws->state.setResume(currentOffset_);
     reader::BookRepository repo(ctx.vfs);
-    const bool saved = repo.saveBookState(ws->doc.vfsPath(), ws->state, ws->doc.size());
+    const bool saved = repo.saveBookState(ws->doc.vfsPath(), ws->state, ws->doc.identity());
     (void)ws->pageIndex.persist();
     if (saved) {
         ctx.config.lastBookOffset = currentOffset_;
@@ -196,6 +196,12 @@ reader::LayoutConfig ReaderScreen::buildLayoutConfig(core::Rect viewport, const 
     lc.maxLines = lines < 1 ? 1u : (lines > reader::PageLayout::kMaxLinesCap
                                         ? reader::PageLayout::kMaxLinesCap
                                         : static_cast<uint8_t>(lines));
+    lc.viewportW = static_cast<uint16_t>(viewport.w > 0 ? viewport.w : 0);
+    lc.viewportH = static_cast<uint16_t>(viewport.h > 0 ? viewport.h : 0);
+    lc.marginX = static_cast<uint8_t>(padX > 0 ? padX : 0);
+    lc.marginTop = static_cast<uint8_t>(top > 0 ? top : 0);
+    lc.marginBottom = static_cast<uint8_t>(kFooterH + 2);
+    lc.portrait = portrait_;
     lc.kinsokuEnabled = cfg.enableKinsoku;
     lc.keepAsciiWords = cfg.wrapAsciiWords;
     lc.fontIdentity = fontId;
@@ -216,8 +222,15 @@ void ReaderScreen::reflowCurrentPage(const gfx::FontRenderer& font, core::Rect v
     reader::TextPaginator paginator(activeFont, lc);
     paginator.setEncoding(ws->doc.encoding());
 
-    if (ws->pageIndex.fileSize() != ws->doc.size() || lastViewport_ != viewport) {
-        ws->pageIndex.open(nullptr, nullptr, ws->doc.size(), paginator.indexHash(), ws->doc.bomBytes());
+    const uint32_t idxHash = paginator.indexHash();
+    if (ws->pageIndex.fileSize() != ws->doc.size() ||
+        ws->pageIndex.layoutHash() != idxHash ||
+        lastViewport_ != viewport) {
+        ws->pageIndex.open(nullptr, nullptr, ws->doc.identity(), idxHash, ws->doc.bomBytes());
+    }
+    if (ws->doc.stream()) {
+        currentOffset_ = reader::alignOffsetToCharBoundary(*ws->doc.stream(), ws->doc.encoding(),
+                                                           currentOffset_, ws->doc.bomBytes());
     }
     currentPage_ = ws->pageIndex.locatePageByOffset(*ws->doc.stream(), paginator, currentOffset_);
     uint32_t alignedOff = currentOffset_;

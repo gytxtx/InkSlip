@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include "book_state.h"
 #include "fhs_paths.h"
 #include "interfaces.h"
 #include "mount_table.h"
@@ -40,6 +41,7 @@ public:
         }
         detection_ = detectTextEncoding(stream_);
         encoding_ = resolveEncoding(pref, detection_.encoding);
+        identity_ = computeBookIdentity(stream_, vfsPath_);
 
         // Derive clean display title from basename without trailing extension.
         const char* base = vfs::baseName(vfsPath_);
@@ -54,8 +56,11 @@ public:
         vfsPath_[0] = '\0';
         title_[0] = '\0';
         detection_ = {};
+        identity_ = {};
         encoding_ = TextEncoding::kUtf8;
     }
+
+    const BookIdentity& identity() const { return identity_; }
 
     bool isOpen() const override { return stream_.isOpen(); }
     uint32_t size() const override { return stream_.size(); }
@@ -79,6 +84,7 @@ private:
     char vfsPath_[vfs::MountTable::kMaxPathLen]{};
     char title_[64]{};
     EncodingDetection detection_{};
+    BookIdentity identity_{};
     TextEncoding encoding_ = TextEncoding::kUtf8;
 };
 

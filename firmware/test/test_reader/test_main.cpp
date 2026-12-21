@@ -196,7 +196,7 @@ void test_book_repository_state_index_and_chapters() {
     paginator.setEncoding(doc.encoding());
 
     reader::PageIndex index;
-    TEST_ASSERT_TRUE(repo.openPageIndex("/books/guide.txt", index, doc.size(), paginator.indexHash(),
+    TEST_ASSERT_TRUE(repo.openPageIndex("/books/guide.txt", index, doc.identity(), paginator.indexHash(),
                                         doc.bomBytes()));
     while (!index.isComplete()) {
         index.stepIndex(*doc.stream(), paginator, 4u);
@@ -206,9 +206,10 @@ void test_book_repository_state_index_and_chapters() {
 
     // Re-opening PageIndex reloads cached offsets cleanly from /var/cache/idx/
     reader::PageIndex reloadedIdx;
-    TEST_ASSERT_TRUE(repo.openPageIndex("/books/guide.txt", reloadedIdx, doc.size(),
+    TEST_ASSERT_TRUE(repo.openPageIndex("/books/guide.txt", reloadedIdx, doc.identity(),
                                         paginator.indexHash(), doc.bomBytes()));
     TEST_ASSERT_TRUE(reloadedIdx.isComplete());
+    TEST_ASSERT_TRUE(reloadedIdx.loadedFromCache());
     TEST_ASSERT_EQUAL_UINT32(index.indexedPages(), reloadedIdx.indexedPages());
 
     // Persist BookState (resume offset + bookmark) under /var/state/books/
@@ -216,7 +217,7 @@ void test_book_repository_state_index_and_chapters() {
     TEST_ASSERT_TRUE(reloadedIdx.getPageOffset(1u, page1Off));
     state.setResume(page1Off);
     TEST_ASSERT_TRUE(state.toggleBookmark(page1Off));
-    TEST_ASSERT_TRUE(repo.saveBookState("/books/guide.txt", state, doc.size()));
+    TEST_ASSERT_TRUE(repo.saveBookState("/books/guide.txt", state, doc.identity()));
 
     // Re-open book -> restores resume offset & bookmark automatically
     reader::TxtDocument doc2;
@@ -234,9 +235,103 @@ void test_book_repository_state_index_and_chapters() {
     TEST_ASSERT_EQUAL_UINT8(0u, state3.bookmarkCount());
 }
 
+void test_book_identity_move_replace_utf_boundaries_and_9_factor_index_invalidation() {
+    MemBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+
+    const char* bookA =
+        "Chapter 1 Original Novel\n"
+        "AAAA content block with distinct head and tail bytes for fingerprinting test 1111.\n";
+    const char* bookB =
+        "Chapter 1 Replaced Novel\n"
+        "BBBB content block with identical byte size and changed fingerprint content! 2222.\n";
+    TEST_ASSERT_EQUAL_UINT(std::strlen(bookA), std::strlen(bookB));
+
+    TEST_ASSERT_TRUE(vfs.writeAll("/books/orig.txt", reinterpret_cast<const uint8_t*>(bookA),
+                                  std::strlen(bookA)));
+
+    reader::BookRepository repo(vfs);
+    reader::TxtDocument doc;
+    reader::BookState st;
+    TEST_ASSERT_TRUE(repo.openBook("/books/orig.txt", doc, st));
+    st.setResume(40u);
+    TEST_ASSERT_TRUE(st.toggleBookmark(25u));
+    TEST_ASSERT_TRUE(repo.saveBookState("/books/orig.txt", st, doc.identity()));
+
+    // 1. Move / rename book -> content identity preserves resume offset & bookmark!
+    TEST_ASSERT_TRUE(vfs.rename("/books/orig.txt", "/books/moved_novel.txt"));
+    reader::TxtDocument movedDoc;
+    reader::BookState movedSt;
+    TEST_ASSERT_TRUE(repo.openBook("/books/moved_novel.txt", movedDoc, movedSt));
+    TEST_ASSERT_EQUAL_UINT32(40u, movedSt.resumeOffset());
+    TEST_ASSERT_TRUE(movedSt.containsBookmark(25u));
+
+    // 2. Replace at same path with IDENTICAL byte length -> different fingerprint rejects old state!
+    TEST_ASSERT_TRUE(vfs.writeAll("/books/moved_novel.txt", reinterpret_cast<const uint8_t*>(bookB),
+                                  std::strlen(bookB)));
+    reader::TxtDocument repDoc;
+    reader::BookState repSt;
+    TEST_ASSERT_TRUE(repo.openBook("/books/moved_novel.txt", repDoc, repSt));
+    TEST_ASSERT_EQUAL_UINT32(0u, repSt.resumeOffset());
+    TEST_ASSERT_EQUAL_UINT8(0u, repSt.bookmarkCount());
+
+    // 3. UTF-8 continuation-byte and UTF-16 low-surrogate alignment
+    // UTF-8: "中" (E4 B8 AD) + "文" (E6 96 87)
+    const uint8_t utf8Bytes[] = {0xE4u, 0xB8u, 0xADu, 0xE6u, 0x96u, 0x87u};
+    TEST_ASSERT_TRUE(vfs.writeAll("/books/utf8.txt", utf8Bytes, sizeof(utf8Bytes)));
+    vfs::VfsReadStream sUtf8;
+    TEST_ASSERT_TRUE(sUtf8.open(vfs, "/books/utf8.txt"));
+    TEST_ASSERT_EQUAL_UINT32(0u, reader::alignOffsetToCharBoundary(sUtf8, reader::TextEncoding::kUtf8, 1u, 0u));
+    TEST_ASSERT_EQUAL_UINT32(0u, reader::alignOffsetToCharBoundary(sUtf8, reader::TextEncoding::kUtf8, 2u, 0u));
+    TEST_ASSERT_EQUAL_UINT32(3u, reader::alignOffsetToCharBoundary(sUtf8, reader::TextEncoding::kUtf8, 3u, 0u));
+    TEST_ASSERT_EQUAL_UINT32(3u, reader::alignOffsetToCharBoundary(sUtf8, reader::TextEncoding::kUtf8, 5u, 0u));
+
+    // UTF-16LE with BOM + surrogate pair U+1F600 (D83D DE00)
+    const uint8_t utf16Bytes[] = {0xFFu, 0xFEu, 0x3Du, 0xD8u, 0x00u, 0xDEu, 0x41u, 0x00u};
+    TEST_ASSERT_TRUE(vfs.writeAll("/books/utf16.txt", utf16Bytes, sizeof(utf16Bytes)));
+    vfs::VfsReadStream sUtf16;
+    TEST_ASSERT_TRUE(sUtf16.open(vfs, "/books/utf16.txt"));
+    // Odd byte inside high surrogate -> snaps to 2; low surrogate at 4 -> snaps back to high surrogate at 2!
+    TEST_ASSERT_EQUAL_UINT32(2u, reader::alignOffsetToCharBoundary(sUtf16, reader::TextEncoding::kUtf16LE, 3u, 2u));
+    TEST_ASSERT_EQUAL_UINT32(2u, reader::alignOffsetToCharBoundary(sUtf16, reader::TextEncoding::kUtf16LE, 4u, 2u));
+    TEST_ASSERT_EQUAL_UINT32(2u, reader::alignOffsetToCharBoundary(sUtf16, reader::TextEncoding::kUtf16LE, 5u, 2u));
+    TEST_ASSERT_EQUAL_UINT32(6u, reader::alignOffsetToCharBoundary(sUtf16, reader::TextEncoding::kUtf16LE, 6u, 2u));
+
+    // 4. All layout invalidation factors produce distinct index hashes
+    reader::LayoutConfig base{};
+    const uint32_t hBase = base.hash();
+    { auto c = base; c.fontIdentity = 123u; TEST_ASSERT_NOT_EQUAL_UINT32(hBase, c.hash()); }
+    { auto c = base; c.fontPixelSize = 16u; TEST_ASSERT_NOT_EQUAL_UINT32(hBase, c.hash()); }
+    { auto c = base; c.lineStepPx = 18u; TEST_ASSERT_NOT_EQUAL_UINT32(hBase, c.hash()); }
+    { auto c = base; c.marginX = 12u; TEST_ASSERT_NOT_EQUAL_UINT32(hBase, c.hash()); }
+    { auto c = base; c.viewportW = 400u; c.viewportH = 300u; TEST_ASSERT_NOT_EQUAL_UINT32(hBase, c.hash()); }
+    { auto c = base; c.portrait = true; TEST_ASSERT_NOT_EQUAL_UINT32(hBase, c.hash()); }
+    { auto c = base; c.algoVersion = 99u; TEST_ASSERT_NOT_EQUAL_UINT32(hBase, c.hash()); }
+
+    // 5. Corrupt PageIndex is discarded & rebuilt cleanly without harming BookState
+    repSt.setResume(10u);
+    TEST_ASSERT_TRUE(repo.saveBookState("/books/moved_novel.txt", repSt, repDoc.identity()));
+    char idxPath[128];
+    TEST_ASSERT_TRUE(vfs::pageIndexPathByIdentity(repDoc.identity().contentKey(),
+                                                  repDoc.identity().fileSize, idxPath, sizeof(idxPath)));
+    const uint8_t junk[] = "BAD_RIDX_DATA";
+    TEST_ASSERT_TRUE(vfs.writeAll(idxPath, junk, sizeof(junk)));
+
+    reader::PageIndex idx;
+    TEST_ASSERT_TRUE(repo.openPageIndex("/books/moved_novel.txt", idx, repDoc.identity(), hBase, 0u));
+    TEST_ASSERT_FALSE(idx.loadedFromCache());
+    // Durable BookState remains completely unaffected!
+    reader::TxtDocument checkDoc;
+    reader::BookState checkSt;
+    TEST_ASSERT_TRUE(repo.openBook("/books/moved_novel.txt", checkDoc, checkSt));
+    TEST_ASSERT_EQUAL_UINT32(10u, checkSt.resumeOffset());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_txt_document_utf16le_detection_and_pagination);
     RUN_TEST(test_book_repository_state_index_and_chapters);
+    RUN_TEST(test_book_identity_move_replace_utf_boundaries_and_9_factor_index_invalidation);
     return UNITY_END();
 }

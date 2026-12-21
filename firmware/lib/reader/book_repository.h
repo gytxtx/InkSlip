@@ -7,17 +7,17 @@
 
 namespace reader {
 
-// Domain repository pairing a VFS book path with its TxtDocument, BookState (/var/state/books/),
-// and rebuildable PageIndex (/var/cache/idx/) (GLOSSARY: BookRepository, ADR-0009).
+// Domain repository pairing a VFS book path with its TxtDocument, content-fingerprinted
+// BookState (/var/state/books/), and rebuildable PageIndex (/var/cache/idx/) (ADR-0009, ADR-0017).
 class BookRepository {
 public:
     explicit BookRepository(vfs::MountTable& vfs) : vfs_(vfs) {}
 
     bool openBook(const char* vfsPath, TxtDocument& outDoc, BookState& outState);
-    bool saveBookState(const char* vfsPath, const BookState& state, uint32_t fileSize);
+    bool saveBookState(const char* vfsPath, const BookState& state, const BookIdentity& identity);
     bool deleteBookState(const char* vfsPath);
     bool openPageIndex(const char* vfsPath, PageIndex& outIndex,
-                       uint32_t fileSize, uint32_t layoutHash, uint32_t startOffset = 0u);
+                       const BookIdentity& identity, uint32_t layoutHash, uint32_t startOffset = 0u);
 
 private:
     vfs::MountTable& vfs_;

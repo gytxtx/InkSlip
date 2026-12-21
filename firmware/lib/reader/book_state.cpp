@@ -6,6 +6,84 @@
 
 namespace reader {
 
+BookIdentity computeBookIdentity(const core::IReadStream& stream, const char* normalizedVfsPath) {
+    BookIdentity id{};
+    id.fileSize = stream.size();
+    id.pathHash = normalizedVfsPath ? core::fnv1a32(normalizedVfsPath) : 0u;
+
+    uint8_t sample[256];
+    const size_t headLen = id.fileSize < sizeof(sample) ? id.fileSize : sizeof(sample);
+    if (headLen > 0u) {
+        const size_t got = stream.readAt(0u, sample, headLen);
+        id.headHash = core::checksum32(sample, got);
+    } else {
+        id.headHash = core::checksum32(nullptr, 0u);
+    }
+
+    if (id.fileSize <= sizeof(sample)) {
+        id.tailHash = id.headHash;
+    } else {
+        const uint32_t tailOff = id.fileSize - static_cast<uint32_t>(sizeof(sample));
+        const size_t got = stream.readAt(tailOff, sample, sizeof(sample));
+        id.tailHash = core::checksum32(sample, got);
+    }
+    return id;
+}
+
+uint32_t alignOffsetToCharBoundary(const core::IReadStream& stream, TextEncoding encoding,
+                                   uint32_t offset, uint8_t bomBytes) {
+    const uint32_t total = stream.size();
+    const uint32_t minOff = bomBytes <= total ? static_cast<uint32_t>(bomBytes) : total;
+    if (offset <= minOff) return minOff;
+    if (offset >= total) return total;
+
+    if (isUtf16(encoding)) {
+        // Align to 2-byte code-unit boundary relative to BOM.
+        uint32_t aligned = minOff + (((offset - minOff) / 2u) * 2u);
+        if (aligned + 2u > total) {
+            return aligned >= minOff + 2u ? aligned - 2u : minOff;
+        }
+        uint8_t unitBytes[2]{};
+        if (stream.readAt(aligned, unitBytes, 2u) == 2u) {
+            const uint16_t unit = (encoding == TextEncoding::kUtf16LE)
+                                      ? static_cast<uint16_t>(unitBytes[0] | (unitBytes[1] << 8))
+                                      : static_cast<uint16_t>((unitBytes[0] << 8) | unitBytes[1]);
+            // Never resume on a trailing low surrogate (U+DC00..U+DFFF); step back to high surrogate.
+            if (unit >= 0xDC00u && unit <= 0xDFFFu && aligned >= minOff + 2u) {
+                uint8_t prevBytes[2]{};
+                if (stream.readAt(aligned - 2u, prevBytes, 2u) == 2u) {
+                    const uint16_t prev = (encoding == TextEncoding::kUtf16LE)
+                                              ? static_cast<uint16_t>(prevBytes[0] | (prevBytes[1] << 8))
+                                              : static_cast<uint16_t>((prevBytes[0] << 8) | prevBytes[1]);
+                    if (prev >= 0xD800u && prev <= 0xDBFFu) {
+                        aligned -= 2u;
+                    }
+                }
+            }
+        }
+        return aligned;
+    }
+
+    // UTF-8: if offset lands on a continuation byte (10xxxxxx), walk back at most 3 bytes.
+    uint32_t cur = offset;
+    for (uint8_t back = 0u; back < 3u && cur > minOff; ++back) {
+        uint8_t b = 0u;
+        if (stream.readAt(cur, &b, 1u) != 1u) break;
+        if ((b & 0xC0u) != 0x80u) break;
+        --cur;
+    }
+    return cur;
+}
+
+void BookState::alignAllOffsets(const core::IReadStream& stream, TextEncoding encoding, uint8_t bomBytes) {
+    if (hasResume_) {
+        resume_ = alignOffsetToCharBoundary(stream, encoding, resume_, bomBytes);
+    }
+    for (uint8_t i = 0; i < count_; ++i) {
+        offsets_[i] = alignOffsetToCharBoundary(stream, encoding, offsets_[i], bomBytes);
+    }
+}
+
 bool BookState::toggleBookmark(uint32_t byteOffset) {
     for (uint8_t i = 0; i < count_; ++i) {
         if (offsets_[i] == byteOffset) {
@@ -34,11 +112,15 @@ bool BookState::containsBookmark(uint32_t byteOffset) const {
     return false;
 }
 
-bool BookState::decode(const Record& record, size_t got, uint32_t fileSize) {
+bool BookState::decode(const Record& record, size_t got, const BookIdentity& identity) {
     if (got != sizeof(Record)) return false;
     if (std::memcmp(record.header.magic, "BKST", 4) != 0) return false;
-    if (record.header.version != 2u || record.header.count > kMaxBookmarks) return false;
-    if (record.header.fileSize != fileSize) return false;
+    if (record.header.version != kFormatVersion || record.header.count > kMaxBookmarks) return false;
+    if (record.header.fileSize != identity.fileSize ||
+        record.header.headHash != identity.headHash ||
+        record.header.tailHash != identity.tailHash) {
+        return false;
+    }
     if (record.header.preference > static_cast<uint16_t>(EncodingPreference::kUtf16BE)) return false;
 
     const uint32_t expected = core::checksum32(
@@ -47,29 +129,31 @@ bool BookState::decode(const Record& record, size_t got, uint32_t fileSize) {
 
     count_ = record.header.count;
     for (uint8_t i = 0; i < count_; ++i) {
-        if (record.offsets[i] > fileSize) return false;
+        if (record.offsets[i] > identity.fileSize) return false;
         offsets_[i] = record.offsets[i];
     }
-    resume_ = record.resume <= fileSize ? record.resume : 0u;
+    resume_ = record.resume <= identity.fileSize ? record.resume : 0u;
     hasResume_ = true;
     preference_ = static_cast<EncodingPreference>(record.header.preference);
     return true;
 }
 
-bool BookState::load(const core::IRecordStore& store, uint32_t fileSize) {
+bool BookState::load(const core::IRecordStore& store, const BookIdentity& identity) {
     clear();
     Record rec{};
-    auto validator = [&](size_t got) { return decode(rec, got, fileSize); };
+    auto validator = [&](size_t got) { return decode(rec, got, identity); };
     return vfs::loadWithBackup(store, reinterpret_cast<uint8_t*>(&rec), sizeof(rec), validator);
 }
 
-bool BookState::save(core::IRecordStore& store, uint32_t fileSize) const {
+bool BookState::save(core::IRecordStore& store, const BookIdentity& identity) const {
     Record rec{};
     std::memcpy(rec.header.magic, "BKST", 4);
-    rec.header.version = 2u;
+    rec.header.version = kFormatVersion;
     rec.header.count = count_;
     rec.header.preference = static_cast<uint16_t>(preference_);
-    rec.header.fileSize = fileSize;
+    rec.header.fileSize = identity.fileSize;
+    rec.header.headHash = identity.headHash;
+    rec.header.tailHash = identity.tailHash;
     for (uint8_t i = 0; i < count_; ++i) {
         rec.offsets[i] = offsets_[i];
     }

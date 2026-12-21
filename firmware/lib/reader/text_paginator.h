@@ -7,12 +7,21 @@
 namespace reader {
 
 struct LayoutConfig {
-    uint16_t maxWidthPx = 272;   // 296 - 12*2 (V1.4 Plan C)
+    static constexpr uint16_t kPaginatorAlgoVersion = 2u;
+
+    uint16_t maxWidthPx = 272;   // 296 - 12*2
     uint8_t maxLines = 7;
     uint8_t lineStepPx = 14;
-    uint8_t fontPixelSize = 12;  // Used in layout hash
+    uint8_t fontPixelSize = 12;  // Font size in px
+    uint16_t viewportW = 296;    // Viewport width
+    uint16_t viewportH = 128;    // Viewport height
+    uint8_t marginX = 8;         // Horizontal page margin
+    uint8_t marginTop = 18;      // Top margin (incl. SystemBar)
+    uint8_t marginBottom = 16;   // Bottom margin (incl. footer)
+    bool portrait = false;       // Screen orientation
     bool kinsokuEnabled = true;  // Chinese punctuation line-start/end rules
     bool keepAsciiWords = true;  // Avoid splitting English words/numbers mid-token
+    uint16_t algoVersion = kPaginatorAlgoVersion;
 
     uint32_t fontIdentity = 0;
     uint32_t hash() const;

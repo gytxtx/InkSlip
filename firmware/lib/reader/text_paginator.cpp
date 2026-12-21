@@ -22,12 +22,19 @@ inline void fnv1aStepU16(uint32_t& h, uint32_t v) {
 
 uint32_t LayoutConfig::hash() const {
     uint32_t h = 2166136261u;
+    fnv1aStepU16(h, algoVersion);
     fnv1aStepU16(h, maxWidthPx);
     fnv1aStepU16(h, maxLines);
     fnv1aStepU16(h, lineStepPx);
     fnv1aStepU16(h, fontPixelSize);
-    fnv1aStepU16(h, (kinsokuEnabled ? 1u : 0u) | (keepAsciiWords ? 2u : 0u));
-    return h ^ fontIdentity;
+    fnv1aStepU16(h, viewportW);
+    fnv1aStepU16(h, viewportH);
+    fnv1aStepU16(h, static_cast<uint16_t>(marginX | (static_cast<uint16_t>(marginTop) << 8)));
+    fnv1aStepU16(h, marginBottom);
+    fnv1aStepU16(h, (kinsokuEnabled ? 1u : 0u) | (keepAsciiWords ? 2u : 0u) | (portrait ? 4u : 0u));
+    fnv1aStepU16(h, static_cast<uint16_t>(fontIdentity & 0xFFFFu));
+    fnv1aStepU16(h, static_cast<uint16_t>((fontIdentity >> 16) & 0xFFFFu));
+    return h;
 }
 
 bool TextPaginator::isForbiddenLineStart(uint32_t cp) {
