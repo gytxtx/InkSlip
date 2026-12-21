@@ -1,0 +1,40 @@
+#pragma once
+
+#include "drivers/bus_manager.h"
+#include "interfaces.h"
+
+namespace panels {
+
+// Pure MIT in-house IL3820 / SSD1608 e-paper driver for 2.9" 128x296 panels (ADR-0003).
+// Encapsulates LUT waveforms, 0x3C=0x33 border clear, rotation, 8px window alignment, and dual-RAM sync.
+class PanelIl3820 final : public core::IPanel {
+public:
+    explicit PanelIl3820(drivers::BusManager& bus) : bus_(bus) {}
+
+    bool init() override;
+    bool flush(const uint8_t* framebuffer, uint16_t width, uint16_t height,
+               bool portrait, core::RefreshMode mode, core::Rect dirty) override;
+    void setInverted(bool inverted) override { inverted_ = inverted; }
+    void powerOff() override;
+    void hibernate() override;
+
+private:
+    void resetHardware();
+    void waitBusy(uint32_t timeoutMs = 4000u);
+    void sendCommand(uint8_t cmd);
+    void sendData(uint8_t data);
+    void sendDataPgm(const uint8_t* data, size_t len);
+    void loadLut(bool partial);
+    void initController(bool partial);
+    void setRamWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1);
+    void writeRegion(const uint8_t* fb, uint16_t fbW, uint16_t fbH, bool portrait,
+                     uint16_t physX, uint16_t physY, uint16_t physW, uint16_t physH);
+    void triggerUpdate(bool partial);
+
+    drivers::BusManager& bus_;
+    bool initialized_ = false;
+    bool inverted_ = false;
+    bool lastPartial_ = false;
+};
+
+}  // namespace panels
