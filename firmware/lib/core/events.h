@@ -44,6 +44,7 @@ struct DialogResultData {
     uint16_t requestId;
     int16_t value;
     bool accepted;
+    uint32_t targetScreenGen = 0u;
 };
 
 struct Event {
@@ -72,10 +73,11 @@ struct Event {
         return ev;
     }
 
-    static Event makeDialogResult(uint16_t requestId, bool accepted, int16_t value = 0) {
+    static Event makeDialogResult(uint16_t requestId, bool accepted, int16_t value = 0,
+                                  uint32_t targetScreenGen = 0u) {
         Event ev{};
         ev.type = EventType::kDialogResult;
-        ev.data.dialog = {requestId, value, accepted};
+        ev.data.dialog = {requestId, value, accepted, targetScreenGen};
         return ev;
     }
 

@@ -9,47 +9,84 @@
 
 namespace apps {
 
-void FilesScreen::onEnter(runtime::ScreenContext& ctx) {
-    ws_ = ctx.arena.acquireFiles();
+runtime::FilesWorkspace* FilesScreen::workspace() const {
+    return arenaRef_ ? arenaRef_->resolve(wsHandle_) : nullptr;
+}
+
+void FilesScreen::mountAndReload(runtime::ScreenContext& ctx, const char* dir,
+                                 uint16_t restoreSelection) {
+    arenaRef_ = &ctx.arena;
+    (void)ctx.arena.acquireFiles(core::AppId::kFiles, &wsHandle_);
     lastViewport_ = ctx.compositor.viewport();
-    const char* startDir = (ws_ && ws_->currentDir[0]) ? ws_->currentDir : "/";
-    reloadDir(ctx, startDir);
+    reloadDir(ctx, (dir && dir[0]) ? dir : "/");
+    if (runtime::FilesWorkspace* ws = workspace()) {
+        if (restoreSelection < ws->count) {
+            list_.setSelected(restoreSelection);
+        }
+    }
+}
+
+void FilesScreen::releaseWorkspace(runtime::ScreenContext& ctx) {
+    if (runtime::FilesWorkspace* ws = workspace()) {
+        std::snprintf(savedDir_, sizeof(savedDir_), "%s", ws->currentDir);
+        savedSelected_ = list_.selected();
+    }
+    (void)ctx.arena.release(wsHandle_);
+    arenaRef_ = nullptr;
+}
+
+void FilesScreen::onEnter(runtime::ScreenContext& ctx) {
+    mountAndReload(ctx, savedDir_[0] ? savedDir_ : "/", 0u);
+}
+
+void FilesScreen::onSuspend(runtime::ScreenContext& ctx) {
+    releaseWorkspace(ctx);
+}
+
+void FilesScreen::onResume(runtime::ScreenContext& ctx) {
+    mountAndReload(ctx, savedDir_[0] ? savedDir_ : "/", savedSelected_);
 }
 
 void FilesScreen::onExit(runtime::ScreenContext& ctx) {
-    ws_ = nullptr;
-    ctx.arena.release();
+    releaseWorkspace(ctx);
+    savedDir_[0] = '\0';
+    savedSelected_ = 0u;
 }
 
 void FilesScreen::reloadDir(runtime::ScreenContext& ctx, const char* dir) {
-    if (!ws_) return;
+    runtime::FilesWorkspace* ws = workspace();
+    if (!ws) return;
     char norm[vfs::MountTable::kMaxPathLen];
     if (!vfs::normalizePath(dir, norm, sizeof(norm))) {
         std::snprintf(norm, sizeof(norm), "/");
     }
-    std::snprintf(ws_->currentDir, sizeof(ws_->currentDir), "%s", norm);
+    std::snprintf(ws->currentDir, sizeof(ws->currentDir), "%s", norm);
+    std::snprintf(savedDir_, sizeof(savedDir_), "%s", norm);
     vfs::FileBrowser browser(ctx.vfs);
-    ws_->count = browser.list(ws_->currentDir, ws_->entries, runtime::FilesWorkspace::kMaxEntries);
+    ws->count = browser.list(ws->currentDir, ws->entries, runtime::FilesWorkspace::kMaxEntries);
     syncList(ctx.compositor.viewport());
     list_.setSelected(0u);
     ctx.compositor.invalidate(ctx.compositor.contentRect());
 }
 
 void FilesScreen::syncList(core::Rect viewport) {
+    runtime::FilesWorkspace* ws = workspace();
     lastViewport_ = viewport;
     const int16_t top = compositor::SystemBar::kHeight;
     const int16_t hintH = 16;
     const core::Rect area{0, top, viewport.w, static_cast<int16_t>(viewport.h - top - hintH)};
-    list_.configure(area, ws_ ? static_cast<uint16_t>(ws_->count) : 0u, 20);
+    list_.configure(area, ws ? static_cast<uint16_t>(ws->count) : 0u, 20);
 }
 
 bool FilesScreen::buildSelectedPath(char* out, size_t cap) const {
-    if (!ws_ || ws_->count == 0u || list_.selected() >= ws_->count) return false;
-    return vfs::joinPath(ws_->currentDir, ws_->entries[list_.selected()].name, out, cap);
+    const runtime::FilesWorkspace* ws = workspace();
+    if (!ws || ws->count == 0u || list_.selected() >= ws->count) return false;
+    return vfs::joinPath(ws->currentDir, ws->entries[list_.selected()].name, out, cap);
 }
 
 void FilesScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
-    if (!ws_) return;
+    runtime::FilesWorkspace* ws = workspace();
+    if (!ws) return;
 
     if (ev.type == core::EventType::kDialogResult) {
         if (!ev.data.dialog.accepted) return;
@@ -58,7 +95,7 @@ void FilesScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
 
         if (ev.data.dialog.requestId == kDlgActions) {
             if (ev.data.dialog.value == 0) {
-                if (ws_->entries[list_.selected()].isDir) {
+                if (ws->entries[list_.selected()].isDir) {
                     reloadDir(ctx, fullPath);
                 } else if (vfs::hasExtensionIgnoreCase(fullPath, ".rfnt")) {
                     std::snprintf(ctx.config.activeFontPath, sizeof(ctx.config.activeFontPath), "%.95s", fullPath);
@@ -76,7 +113,7 @@ void FilesScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
             vfs::FileBrowser browser(ctx.vfs);
             if (browser.remove(fullPath)) {
                 ctx.commands.push(core::Command::toast("Deleted"));
-                reloadDir(ctx, ws_->currentDir);
+                reloadDir(ctx, ws->currentDir);
             } else {
                 ctx.commands.push(core::Command::toast("Cannot delete"));
             }
@@ -99,7 +136,7 @@ void FilesScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
         case core::Action::kConfirm: {
             char fullPath[vfs::MountTable::kMaxPathLen];
             if (!buildSelectedPath(fullPath, sizeof(fullPath))) return;
-            const auto& ent = ws_->entries[list_.selected()];
+            const auto& ent = ws->entries[list_.selected()];
             if (ent.isDir) {
                 reloadDir(ctx, fullPath);
             } else if (vfs::hasExtensionIgnoreCase(ent.name, ".rfnt")) {
@@ -112,7 +149,7 @@ void FilesScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
             break;
         }
         case core::Action::kQuick: {
-            if (ws_->count > 0u && std::strcmp(ws_->currentDir, "/") != 0) {
+            if (ws->count > 0u && std::strcmp(ws->currentDir, "/") != 0) {
                 const char* items[] = {"Open", "Delete"};
                 auto* sheet = ctx.overlaySlot.emplace<uikit::ActionSheet>(kDlgActions, "File", items, 2u, 0u);
                 ctx.compositor.setOverlay(sheet);
@@ -120,11 +157,11 @@ void FilesScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
             break;
         }
         case core::Action::kBack: {
-            if (std::strcmp(ws_->currentDir, "/") == 0) {
+            if (std::strcmp(ws->currentDir, "/") == 0) {
                 ctx.commands.push(core::Command::simple(core::CommandType::kPopScreen));
             } else {
                 char parent[vfs::MountTable::kMaxPathLen];
-                if (vfs::parentDir(ws_->currentDir, parent, sizeof(parent))) {
+                if (vfs::parentDir(ws->currentDir, parent, sizeof(parent))) {
                     // Jump from /mnt directly back to / since /mnt itself is not a user root
                     if (std::strcmp(parent, "/mnt") == 0) std::snprintf(parent, sizeof(parent), "/");
                     reloadDir(ctx, parent);
@@ -140,10 +177,11 @@ void FilesScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
 void FilesScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                          core::Rect viewport, core::Rect damage) {
     if (viewport != lastViewport_) syncList(viewport);
+    const runtime::FilesWorkspace* ws = workspace();
 
     const core::Rect content{0, compositor::SystemBar::kHeight, viewport.w,
                              static_cast<int16_t>(viewport.h - compositor::SystemBar::kHeight - 16)};
-    if (!ws_ || ws_->count == 0u) {
+    if (!ws || ws->count == 0u) {
         if (content.intersects(damage)) {
             const uint8_t prevPx = font.pixelSize();
             font.setTargetPixelSize(12);
@@ -155,7 +193,7 @@ void FilesScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         }
     } else {
         list_.render(canvas, font, damage, [&](uint16_t idx) -> uikit::ListItemView {
-            const auto& e = ws_->entries[idx];
+            const auto& e = ws->entries[idx];
             const uint8_t* icon = e.isDir
                                       ? gfx::icons::kFolder16
                                       : (vfs::hasExtensionIgnoreCase(e.name, ".rfnt")
@@ -168,7 +206,7 @@ void FilesScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const core::Rect hint{0, static_cast<int16_t>(viewport.h - 16), viewport.w, 16};
     if (hint.intersects(damage)) {
         char hintBuf[64];
-        std::snprintf(hintBuf, sizeof(hintBuf), "%.48s  Back: Up", ws_ ? ws_->currentDir : "/");
+        std::snprintf(hintBuf, sizeof(hintBuf), "%.48s  Back: Up", ws ? ws->currentDir : "/");
         uikit::drawKeyHintBar(canvas, font, hint, hintBuf);
     }
 }

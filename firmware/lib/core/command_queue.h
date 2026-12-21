@@ -25,6 +25,7 @@ enum class CommandType : uint8_t {
     kStorageClear = 13,
     kFullRefresh = 14,
     kReboot = 15,
+    kReplaceApp = 16,
 };
 
 struct Command {
@@ -45,6 +46,13 @@ struct Command {
     static Command pushApp(AppId id) {
         Command cmd{};
         cmd.type = CommandType::kPushApp;
+        cmd.appId = id;
+        return cmd;
+    }
+
+    static Command replaceApp(AppId id) {
+        Command cmd{};
+        cmd.type = CommandType::kReplaceApp;
         cmd.appId = id;
         return cmd;
     }

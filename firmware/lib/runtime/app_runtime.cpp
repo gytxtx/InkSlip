@@ -17,8 +17,13 @@ void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeH
     state_.batteryVolts = 4.0f;
     state_.weather = services::WeatherSnapshot::empty();
     stackDepth_ = 0;
+    activeScreenGen_ = 1u;
+    overlayOwnerGen_ = 0u;
+    trackedOverlay_ = nullptr;
+    staleEventsDropped_ = 0u;
+    transitionFailures_ = 0u;
     commands_.clear();
-    overlaySlot_.dismiss();
+    dismissActiveOverlay();
     arena_.release();
     sleepRequested_ = false;
 
@@ -33,7 +38,38 @@ void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeH
 }
 
 ScreenContext AppRuntime::makeContext() {
-    return {state_, config_, commands_, compositor_, overlaySlot_, *vfs_, arena_, registry_};
+    return {state_, config_, commands_, compositor_, overlaySlot_,
+            *vfs_, arena_, registry_, activeScreenGen_};
+}
+
+void AppRuntime::dismissActiveOverlay() {
+    compositor_.setOverlay(nullptr);
+    overlaySlot_.dismiss();
+    trackedOverlay_ = nullptr;
+    overlayOwnerGen_ = 0u;
+}
+
+void AppRuntime::syncOverlayOwner() {
+    const compositor::IOverlay* cur = compositor_.activeOverlay();
+    if (!cur) {
+        trackedOverlay_ = nullptr;
+        overlayOwnerGen_ = 0u;
+    } else if (cur != trackedOverlay_) {
+        trackedOverlay_ = cur;
+        overlayOwnerGen_ = activeScreenGen_;
+    }
+}
+
+void AppRuntime::notifyModuleActivate(core::AppId id) {
+    if (const auto* mod = registry_.find(id)) {
+        if (mod->onActivate) mod->onActivate(mod->moduleUserData);
+    }
+}
+
+void AppRuntime::notifyModuleDeactivate(core::AppId id) {
+    if (const auto* mod = registry_.find(id)) {
+        if (mod->onDeactivate) mod->onDeactivate(mod->moduleUserData);
+    }
 }
 
 void AppRuntime::start(core::Rect viewport, uint32_t nowMs) {
@@ -44,7 +80,7 @@ void AppRuntime::start(core::Rect viewport, uint32_t nowMs) {
 
     // Always put Launcher at bottom of stack if registered.
     if (const auto* launcher = registry_.find(core::AppId::kLauncher)) {
-        pushScreen(launcher->screen);
+        (void)pushScreen(launcher->screen);
     }
 
     // Boot directly to Reader if configured and last book still exists in VFS.
@@ -53,51 +89,127 @@ void AppRuntime::start(core::Rect viewport, uint32_t nowMs) {
         if (const auto* rdr = registry_.find(core::AppId::kReader)) {
             std::snprintf(state_.pendingBookPath, sizeof(state_.pendingBookPath), "%s",
                           config_.lastBookPath);
-            pushScreen(rdr->screen);
+            (void)pushScreen(rdr->screen);
         }
     }
     syncSystemBar();
 }
 
-void AppRuntime::pushScreen(IScreen* screen) {
-    if (!screen || stackDepth_ >= kMaxStackDepth) return;
-    if (IScreen* prev = topScreen()) {
-        if (prev == screen) return;
-        ScreenContext ctx = makeContext();
-        prev->onExit(ctx);
+bool AppRuntime::pushScreen(IScreen* screen, bool allowReenter) {
+    if (!screen) {
+        ++transitionFailures_;
+        return false;
     }
-    overlaySlot_.dismiss();
-    compositor_.setOverlay(nullptr);
+    if (IScreen* prev = topScreen()) {
+        if (prev == screen) {
+            return allowReenter ? replaceScreen(screen) : true;
+        }
+    }
+
+    // Prevent duplicate singleton Screen pointers in the stack by unwinding to any existing instance.
+    for (size_t i = 0; i < stackDepth_; ++i) {
+        if (stack_[i] == screen) {
+            dismissActiveOverlay();
+            ++activeScreenGen_;
+            if (activeScreenGen_ == 0u) ++activeScreenGen_;
+            ScreenContext ctx = makeContext();
+            while (stackDepth_ > i + 1u) {
+                IScreen* closing = stack_[--stackDepth_];
+                closing->onExit(ctx);
+                notifyModuleDeactivate(closing->appId());
+            }
+            if (allowReenter) {
+                screen->onExit(ctx);
+                notifyModuleDeactivate(screen->appId());
+                notifyModuleActivate(screen->appId());
+                screen->onEnter(ctx);
+            } else {
+                notifyModuleActivate(screen->appId());
+                screen->onResume(ctx);
+            }
+            syncScreenChrome(true);
+            return true;
+        }
+    }
+
+    if (stackDepth_ >= kMaxStackDepth) {
+        ++transitionFailures_;
+        compositor_.showToast("Screen stack full", state_.nowMs, 2000u);
+        return false;
+    }
+
+    dismissActiveOverlay();
+    ++activeScreenGen_;
+    if (activeScreenGen_ == 0u) ++activeScreenGen_;
+    if (IScreen* prev = topScreen()) {
+        ScreenContext ctx = makeContext();
+        prev->onSuspend(ctx);
+        notifyModuleDeactivate(prev->appId());
+    }
     stack_[stackDepth_++] = screen;
+    notifyModuleActivate(screen->appId());
     ScreenContext ctx = makeContext();
     screen->onEnter(ctx);
     syncScreenChrome(true);
+    return true;
 }
 
-void AppRuntime::popScreen() {
-    if (stackDepth_ <= 1u) return;
-    overlaySlot_.dismiss();
-    compositor_.setOverlay(nullptr);
+bool AppRuntime::popScreen() {
+    if (stackDepth_ <= 1u) {
+        ++transitionFailures_;
+        return false;
+    }
+    dismissActiveOverlay();
+    ++activeScreenGen_;
+    if (activeScreenGen_ == 0u) ++activeScreenGen_;
     IScreen* closing = stack_[--stackDepth_];
     ScreenContext ctx = makeContext();
     closing->onExit(ctx);
+    notifyModuleDeactivate(closing->appId());
     if (IScreen* next = topScreen()) {
-        next->onEnter(ctx);
+        notifyModuleActivate(next->appId());
+        next->onResume(ctx);
     }
     syncScreenChrome(true);
+    return true;
+}
+
+bool AppRuntime::replaceScreen(IScreen* screen) {
+    if (!screen) {
+        ++transitionFailures_;
+        return false;
+    }
+    if (stackDepth_ == 0u) {
+        return pushScreen(screen, false);
+    }
+    dismissActiveOverlay();
+    ++activeScreenGen_;
+    if (activeScreenGen_ == 0u) ++activeScreenGen_;
+    IScreen* closing = stack_[stackDepth_ - 1u];
+    ScreenContext ctx = makeContext();
+    closing->onExit(ctx);
+    notifyModuleDeactivate(closing->appId());
+    stack_[stackDepth_ - 1u] = screen;
+    notifyModuleActivate(screen->appId());
+    screen->onEnter(ctx);
+    syncScreenChrome(true);
+    return true;
 }
 
 void AppRuntime::goHome() {
     if (stackDepth_ <= 1u) return;
-    overlaySlot_.dismiss();
-    compositor_.setOverlay(nullptr);
+    dismissActiveOverlay();
+    ++activeScreenGen_;
+    if (activeScreenGen_ == 0u) ++activeScreenGen_;
     ScreenContext ctx = makeContext();
     while (stackDepth_ > 1u) {
         IScreen* closing = stack_[--stackDepth_];
         closing->onExit(ctx);
+        notifyModuleDeactivate(closing->appId());
     }
     if (IScreen* home = topScreen()) {
-        home->onEnter(ctx);
+        notifyModuleActivate(home->appId());
+        home->onResume(ctx);
     }
     syncScreenChrome(true);
 }
@@ -145,23 +257,38 @@ void AppRuntime::handleQuickHold() {
 
 void AppRuntime::dispatchEvent(const core::Event& ev) {
     if (ev.timestampMs > 0u) state_.nowMs = ev.timestampMs;
+    syncOverlayOwner();
+
+    // Reject stale DialogResultEvents targeting an earlier destroyed/suspended Screen generation.
+    if (ev.type == core::EventType::kDialogResult) {
+        if (ev.data.dialog.targetScreenGen != 0u &&
+            ev.data.dialog.targetScreenGen != activeScreenGen_) {
+            ++staleEventsDropped_;
+            return;
+        }
+    }
 
     if (ev.type == core::EventType::kAction) {
         lastInteractionMs_ = state_.nowMs;
 
-        // L2 Overlay always gets first crack at user Actions.
+        // L2 Overlay always gets first crack at user Actions without suspending L0 Screen.
         if (compositor::IOverlay* ov = compositor_.activeOverlay()) {
+            const uint32_t ownerGen = overlayOwnerGen_;
             core::DialogResultData result{};
             bool dismissed = false;
             const bool dirty = ov->onAction(ev.data.action, result, dismissed);
             if (dismissed) {
-                compositor_.setOverlay(nullptr);
-                overlaySlot_.dismiss();
-                if (IScreen* top = topScreen()) {
-                    ScreenContext ctx = makeContext();
-                    top->onEvent(core::Event::makeDialogResult(result.requestId, result.accepted,
-                                                               result.value),
-                                 ctx);
+                dismissActiveOverlay();
+                if (ownerGen == activeScreenGen_) {
+                    if (IScreen* top = topScreen()) {
+                        ScreenContext ctx = makeContext();
+                        top->onEvent(core::Event::makeDialogResult(result.requestId, result.accepted,
+                                                                   result.value, ownerGen),
+                                     ctx);
+                        syncOverlayOwner();
+                    }
+                } else {
+                    ++staleEventsDropped_;
                 }
             } else if (dirty) {
                 compositor_.invalidate(ov->bounds(compositor_.viewport()));
@@ -179,6 +306,7 @@ void AppRuntime::dispatchEvent(const core::Event& ev) {
         if (ev.data.action == core::Action::kHome) {
             if (state_.transferActive) {
                 commands_.push(core::Command::simple(core::CommandType::kExitTransfer));
+                commands_.push(core::Command::simple(core::CommandType::kGoHome));
             } else {
                 commands_.push(core::Command::simple(core::CommandType::kGoHome));
             }
@@ -190,6 +318,7 @@ void AppRuntime::dispatchEvent(const core::Event& ev) {
     if (IScreen* top = topScreen()) {
         ScreenContext ctx = makeContext();
         top->onEvent(ev, ctx);
+        syncOverlayOwner();
     }
     processCommands();
 }
@@ -200,11 +329,20 @@ void AppRuntime::processCommands() {
         switch (cmd.type) {
             case core::CommandType::kPushApp:
                 if (const auto* mod = registry_.find(cmd.appId)) {
-                    pushScreen(mod->screen);
+                    (void)pushScreen(mod->screen, false);
+                } else {
+                    ++transitionFailures_;
+                }
+                break;
+            case core::CommandType::kReplaceApp:
+                if (const auto* mod = registry_.find(cmd.appId)) {
+                    (void)replaceScreen(mod->screen);
+                } else {
+                    ++transitionFailures_;
                 }
                 break;
             case core::CommandType::kPopScreen:
-                popScreen();
+                (void)popScreen();
                 break;
             case core::CommandType::kGoHome:
                 goHome();
@@ -214,49 +352,85 @@ void AppRuntime::processCommands() {
                 std::snprintf(config_.lastBookPath, sizeof(config_.lastBookPath), "%s", cmd.text);
                 if (vfs_) (void)services::ConfigStore::save(*vfs_, config_);
                 if (const auto* rdr = registry_.find(core::AppId::kReader)) {
-                    pushScreen(rdr->screen);
+                    (void)pushScreen(rdr->screen, true);
+                } else {
+                    ++transitionFailures_;
                 }
                 break;
             case core::CommandType::kShowToast:
                 compositor_.showToast(cmd.text, state_.nowMs, cmd.arg16 > 0u ? cmd.arg16 : 2000u);
                 break;
             case core::CommandType::kDismissOverlay:
-                compositor_.setOverlay(nullptr);
-                overlaySlot_.dismiss();
+                dismissActiveOverlay();
                 break;
             case core::CommandType::kSaveConfig:
                 compositor_.scheduler().setFullCleanInterval(config_.fullCleanEveryPages);
-                if (vfs_) (void)services::ConfigStore::save(*vfs_, config_);
+                if (vfs_ && !services::ConfigStore::save(*vfs_, config_)) {
+                    compositor_.showToast("Config save failed", state_.nowMs, 2200u);
+                }
                 syncScreenChrome(false);
                 break;
             case core::CommandType::kResetConfig:
                 services::ConfigStore::resetDefaults(config_, true);
                 compositor_.scheduler().setFullCleanInterval(config_.fullCleanEveryPages);
-                if (vfs_) (void)services::ConfigStore::save(*vfs_, config_);
+                if (vfs_ && !services::ConfigStore::save(*vfs_, config_)) {
+                    compositor_.showToast("Config save failed", state_.nowMs, 2200u);
+                }
                 syncScreenChrome(true);
                 break;
             case core::CommandType::kClearCache:
                 if (vfs_) (void)vfs_->clearDirectoryFiles(vfs::kPageIndexDir);
                 compositor_.showToast("Cache cleared", state_.nowMs, 1800u);
                 break;
-            case core::CommandType::kEnterTransfer:
-                // Force exit current reading/files workspace before TransferMode (ADR-0012).
-                state_.transferActive = true;
-                if (const auto* tr = registry_.find(core::AppId::kTransfer)) {
-                    pushScreen(tr->screen);
+            case core::CommandType::kEnterTransfer: {
+                if (state_.transferActive) break;
+                // Persist required reading state BEFORE releasing WorkArena (ADR-0012, ADR-0014).
+                if (IScreen* top = topScreen()) {
+                    ScreenContext ctx = makeContext();
+                    if (!top->persistBeforeModeChange(ctx)) {
+                        ++transitionFailures_;
+                        compositor_.showToast("Save failed - retry", state_.nowMs, 2500u);
+                        break;
+                    }
                 }
+                const auto* tr = registry_.find(core::AppId::kTransfer);
+                if (!tr || !pushScreen(tr->screen, false)) {
+                    ++transitionFailures_;
+                    break;
+                }
+                state_.transferActive = true;
+                syncSystemBar();
                 if (hooks_.onEnterTransfer) hooks_.onEnterTransfer(hooks_.userData);
                 break;
+            }
             case core::CommandType::kExitTransfer:
-                state_.transferActive = false;
-                if (hooks_.onExitTransfer) hooks_.onExitTransfer(hooks_.userData);
-                goHome();
+                if (state_.transferActive) {
+                    state_.transferActive = false;
+                    if (hooks_.onExitTransfer) hooks_.onExitTransfer(hooks_.userData);
+                }
+                if (topScreen() && topScreen()->appId() == core::AppId::kTransfer) {
+                    (void)popScreen();
+                } else {
+                    syncSystemBar();
+                }
                 break;
-            case core::CommandType::kSleep:
+            case core::CommandType::kSleep: {
+                if (IScreen* top = topScreen()) {
+                    ScreenContext ctx = makeContext();
+                    const bool saved = top->persistBeforeModeChange(ctx);
+                    if (!saved && cmd.sleepReason != core::SleepReason::kLowBattery) {
+                        ++transitionFailures_;
+                        compositor_.showToast("Save failed - sleep aborted", state_.nowMs, 2500u);
+                        break;
+                    }
+                    top->onSuspend(ctx);
+                    notifyModuleDeactivate(top->appId());
+                }
                 sleepRequested_ = true;
                 sleepReason_ = cmd.sleepReason;
                 if (hooks_.onSleep) hooks_.onSleep(hooks_.userData, cmd.sleepReason);
                 break;
+            }
             case core::CommandType::kStorageClear:
                 if (hooks_.onStorageClear) hooks_.onStorageClear(hooks_.userData);
                 break;
@@ -280,9 +454,17 @@ void AppRuntime::tick(uint32_t nowMs) {
     compositor_.tick(nowMs);
     syncSystemBar();
 
+    for (size_t i = 0; i < registry_.count(); ++i) {
+        const auto& mod = registry_.at(i);
+        if (mod.onBackgroundTick) {
+            mod.onBackgroundTick(mod.moduleUserData, nowMs);
+        }
+    }
+
     if (IScreen* top = topScreen()) {
         ScreenContext ctx = makeContext();
         top->onEvent(core::Event::makeTick(deltaMs, nowMs), ctx);
+        syncOverlayOwner();
         processCommands();
 
         // Check idle auto-sleep timeout driven by active Screen's SleepPolicy.

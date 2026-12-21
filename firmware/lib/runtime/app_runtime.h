@@ -63,15 +63,23 @@ public:
 
     IScreen* topScreen() const { return stackDepth_ > 0u ? stack_[stackDepth_ - 1u] : nullptr; }
     size_t stackDepth() const { return stackDepth_; }
+    uint32_t activeScreenGeneration() const { return activeScreenGen_; }
+    uint32_t staleEventsDropped() const { return staleEventsDropped_; }
+    uint32_t transitionFailures() const { return transitionFailures_; }
     bool sleepRequested() const { return sleepRequested_; }
     core::SleepReason requestedSleepReason() const { return sleepReason_; }
     void clearSleepRequest() { sleepRequested_ = false; }
 
 private:
     ScreenContext makeContext();
-    void pushScreen(IScreen* screen);
-    void popScreen();
+    bool pushScreen(IScreen* screen, bool allowReenter = false);
+    bool popScreen();
+    bool replaceScreen(IScreen* screen);
     void goHome();
+    void dismissActiveOverlay();
+    void syncOverlayOwner();
+    void notifyModuleActivate(core::AppId id);
+    void notifyModuleDeactivate(core::AppId id);
     void syncScreenChrome(bool fullClean);
     void syncSystemBar();
     void handleQuickHold();
@@ -89,6 +97,11 @@ private:
 
     IScreen* stack_[kMaxStackDepth]{};
     size_t stackDepth_ = 0;
+    uint32_t activeScreenGen_ = 0;
+    uint32_t overlayOwnerGen_ = 0;
+    const compositor::IOverlay* trackedOverlay_ = nullptr;
+    uint32_t staleEventsDropped_ = 0;
+    uint32_t transitionFailures_ = 0;
     uint32_t lastInteractionMs_ = 0;
     uint32_t lastTickMs_ = 0;
     bool sleepRequested_ = false;

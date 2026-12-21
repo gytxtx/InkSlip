@@ -46,9 +46,10 @@ struct ScreenContext {
     vfs::MountTable& vfs;
     WorkArena& arena;
     const AppRegistry& registry;
+    uint32_t screenGeneration;
 };
 
-// Base interface for all top-level and pushed Screens (GLOSSARY: Screen).
+// Base interface for all top-level and pushed Screens (GLOSSARY: Screen, ADR-0014).
 class IScreen : public compositor::ILayer {
 public:
     ~IScreen() override = default;
@@ -59,8 +60,20 @@ public:
     virtual bool wantsPortrait() const { return false; }
     virtual const char* barTitle() const { return "InkSlip"; }
 
+    // Lifecycle hooks (ADR-0014):
+    // - onEnter: pushed onto stack (initial activation).
+    // - onSuspend: another Screen pushed above, or entering TransferMode / Sleep.
+    //              Must release WorkArena handle; preserves screen-local state.
+    // - onResume: top Screen above popped or returning from suspension.
+    //             Re-acquires WorkArena and rebuilds disposable caches on demand.
+    // - onExit: permanently popped/replaced from stack. Releases WorkArena and clears state.
+    // - persistBeforeModeChange: called BEFORE releasing WorkArena for TransferMode / Sleep.
+    //                            Return false to abort transition and preserve recoverable state.
     virtual void onEnter(ScreenContext& /*ctx*/) {}
+    virtual void onSuspend(ScreenContext& /*ctx*/) {}
+    virtual void onResume(ScreenContext& /*ctx*/) {}
     virtual void onExit(ScreenContext& /*ctx*/) {}
+    virtual bool persistBeforeModeChange(ScreenContext& /*ctx*/) { return true; }
     virtual void onEvent(const core::Event& ev, ScreenContext& ctx) = 0;
 
     core::Rect bounds(core::Rect viewport) const override { return viewport; }

@@ -7,7 +7,8 @@
 
 namespace runtime {
 
-// Static descriptor for each top-level AppModule (ADR-0010, GLOSSARY: AppModule).
+// Static descriptor for each top-level AppModule (ADR-0010, ADR-0014, GLOSSARY: AppModule).
+// All defaults are zero/null so static AppRegistry remains in .bss (ADR-0011).
 struct AppModuleDescriptor {
     core::AppId id = core::AppId::kLauncher;
     const char* title = nullptr;
@@ -15,6 +16,10 @@ struct AppModuleDescriptor {
     core::BoardCaps requiredCaps = core::kCapNone;
     bool showInLauncher = false;
     IScreen* screen = nullptr;
+    void (*onActivate)(void* userData) = nullptr;
+    void (*onDeactivate)(void* userData) = nullptr;
+    void (*onBackgroundTick)(void* userData, uint32_t nowMs) = nullptr;
+    void* moduleUserData = nullptr;
 };
 
 // Static AppRegistry decouples LauncherScreen and AppRuntime from concrete app implementations.
@@ -53,6 +58,7 @@ public:
     }
 
     size_t count() const { return count_; }
+    const AppModuleDescriptor& at(size_t index) const { return modules_[index]; }
 
 private:
     AppModuleDescriptor modules_[kMaxModules]{};

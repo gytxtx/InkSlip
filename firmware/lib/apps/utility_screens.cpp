@@ -160,26 +160,41 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 }
 
 // --- TransferScreen ---
+runtime::TransferWorkspace* TransferScreen::workspace() const {
+    return arenaRef_ ? arenaRef_->resolve(wsHandle_) : nullptr;
+}
+
 void TransferScreen::onEnter(runtime::ScreenContext& ctx) {
-    ws_ = ctx.arena.acquireTransfer();
-    if (ws_ && ws_->pairingPin[0] == '\0') {
-        std::snprintf(ws_->apSsid, sizeof(ws_->apSsid), "InkSlip-AP");
-        std::snprintf(ws_->url, sizeof(ws_->url), "http://192.168.4.1");
-        std::snprintf(ws_->pairingPin, sizeof(ws_->pairingPin), "000000");
-        ws_->isApMode = true;
+    arenaRef_ = &ctx.arena;
+    runtime::TransferWorkspace* ws = ctx.arena.acquireTransfer(core::AppId::kTransfer, &wsHandle_);
+    if (ws && ws->pairingPin[0] == '\0') {
+        std::snprintf(ws->apSsid, sizeof(ws->apSsid), "InkSlip-AP");
+        std::snprintf(ws->url, sizeof(ws->url), "http://192.168.4.1");
+        std::snprintf(ws->pairingPin, sizeof(ws->pairingPin), "000000");
+        ws->isApMode = true;
     }
     showWifiQr_ = false;
 }
 
+void TransferScreen::onSuspend(runtime::ScreenContext& ctx) {
+    (void)ctx.arena.release(wsHandle_);
+    arenaRef_ = nullptr;
+}
+
+void TransferScreen::onResume(runtime::ScreenContext& ctx) {
+    onEnter(ctx);
+}
+
 void TransferScreen::onExit(runtime::ScreenContext& ctx) {
-    ws_ = nullptr;
-    ctx.arena.release();
+    (void)ctx.arena.release(wsHandle_);
+    arenaRef_ = nullptr;
 }
 
 void TransferScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
     if (ev.type != core::EventType::kAction) return;
+    runtime::TransferWorkspace* ws = workspace();
     if (ev.data.action == core::Action::kNext || ev.data.action == core::Action::kPrev) {
-        if (ws_ && ws_->isApMode) {
+        if (ws && ws->isApMode) {
             showWifiQr_ = !showWifiQr_;
             ctx.compositor.invalidate(ctx.compositor.contentRect());
         }
@@ -195,12 +210,12 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const int16_t qrW = content.h < content.w / 2 ? content.h : static_cast<int16_t>(content.w / 2);
     const core::Rect qrArea{4, content.y, qrW, content.h};
 
-    if (ws_) {
+    if (const runtime::TransferWorkspace* ws = workspace()) {
         char qrPayload[96];
-        if (showWifiQr_ && ws_->isApMode) {
-            gfx::QrCode::formatWifiPayload(ws_->apSsid, "", qrPayload, sizeof(qrPayload));
+        if (showWifiQr_ && ws->isApMode) {
+            gfx::QrCode::formatWifiPayload(ws->apSsid, "", qrPayload, sizeof(qrPayload));
         } else {
-            std::snprintf(qrPayload, sizeof(qrPayload), "%s", ws_->url);
+            std::snprintf(qrPayload, sizeof(qrPayload), "%s", ws->url);
         }
         uikit::drawQrCard(canvas, font, qrArea, qrPayload);
 
@@ -209,11 +224,11 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         const uint8_t prevPx = font.pixelSize();
         font.setTargetPixelSize(12);
         char line[64];
-        std::snprintf(line, sizeof(line), "%s: %s", ws_->isApMode ? "AP" : "LAN",
-                      ws_->isApMode ? ws_->apSsid : ws_->staIp);
+        std::snprintf(line, sizeof(line), "%s: %s", ws->isApMode ? "AP" : "LAN",
+                      ws->isApMode ? ws->apSsid : ws->staIp);
         font.drawTextEllipsis(canvas, infoX, static_cast<int16_t>(content.y + 8), infoW, line, true);
-        font.drawTextEllipsis(canvas, infoX, static_cast<int16_t>(content.y + 26), infoW, ws_->url, true);
-        std::snprintf(line, sizeof(line), "PIN: %s", ws_->pairingPin);
+        font.drawTextEllipsis(canvas, infoX, static_cast<int16_t>(content.y + 26), infoW, ws->url, true);
+        std::snprintf(line, sizeof(line), "PIN: %s", ws->pairingPin);
         font.drawTextEllipsis(canvas, infoX, static_cast<int16_t>(content.y + 46), infoW, line, true);
         font.setTargetPixelSize(prevPx);
     }
@@ -224,6 +239,11 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 
 // --- SettingsScreen ---
 void SettingsScreen::onEnter(runtime::ScreenContext& ctx) {
+    cfg_ = &ctx.config;
+    syncList(ctx.compositor.viewport());
+}
+
+void SettingsScreen::onResume(runtime::ScreenContext& ctx) {
     cfg_ = &ctx.config;
     syncList(ctx.compositor.viewport());
 }

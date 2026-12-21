@@ -43,13 +43,18 @@ public:
     const char* barTitle() const override { return "Transfer"; }
 
     void onEnter(runtime::ScreenContext& ctx) override;
+    void onSuspend(runtime::ScreenContext& ctx) override;
+    void onResume(runtime::ScreenContext& ctx) override;
     void onExit(runtime::ScreenContext& ctx) override;
     void onEvent(const core::Event& ev, runtime::ScreenContext& ctx) override;
     void render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                 core::Rect viewport, core::Rect damage) override;
 
 private:
-    runtime::TransferWorkspace* ws_ = nullptr;
+    runtime::TransferWorkspace* workspace() const;
+
+    runtime::WorkArena* arenaRef_ = nullptr;
+    runtime::ArenaHandle<runtime::TransferWorkspace> wsHandle_{};
     bool showWifiQr_ = false;
 };
 
@@ -60,6 +65,7 @@ public:
     const char* barTitle() const override { return "Settings"; }
 
     void onEnter(runtime::ScreenContext& ctx) override;
+    void onResume(runtime::ScreenContext& ctx) override;
     void onEvent(const core::Event& ev, runtime::ScreenContext& ctx) override;
     void render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                 core::Rect viewport, core::Rect damage) override;
