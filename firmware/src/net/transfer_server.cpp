@@ -21,6 +21,8 @@ using HttpServer = WebServer;
 #include "boards/board_select.h"
 #include "chunked_json_writer.h"
 #include "config_store.h"
+#include "file_browser.h"
+#include "fhs_paths.h"
 #include "json_extract.h"
 #include "net/wifi_manager.h"
 #include "platform/platform_hal.h"
@@ -84,6 +86,11 @@ public:
         server_.on(api::kPathConfigGet, HTTP_GET, []() { self().handleConfigGet(); });
         server_.on(api::kPathConfigPatch, HTTP_PATCH, []() { self().handleConfigPatch(); });
         server_.on(api::kPathConfigReset, HTTP_POST, []() { self().handleConfigReset(); });
+        server_.on(api::kPathFsList, HTTP_GET, []() { self().handleFsList(); });
+        server_.on(api::kPathFsDownload, HTTP_GET, []() { self().handleFsDownload(); });
+        server_.on(api::kPathFsMkdir, HTTP_POST, []() { self().handleFsMkdir(); });
+        server_.on(api::kPathFsMove, HTTP_POST, []() { self().handleFsMove(); });
+        server_.on(api::kPathFsDelete, HTTP_DELETE, []() { self().handleFsDelete(); });
         server_.on("/", HTTP_GET, []() { self().handlePlaceholder(); });
         server_.onNotFound([]() { self().sendError(api::kErrNotFound, api::kErrNotFoundStatus); });
         server_.begin();
@@ -311,6 +318,157 @@ private:
         w.boolean(true);
         w.objectEnd();
         endJson(w);
+    }
+
+    bool normalizeUserPathArg(const char* name, char* out, size_t cap, bool allowRoot) {
+        if (!server_.hasArg(name)) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return false;
+        }
+        const String raw = server_.arg(name);
+        if (!vfs::normalizePath(raw.c_str(), out, cap) ||
+            (!allowRoot && !vfs::isUserVisiblePath(out)) ||
+            (allowRoot && std::strcmp(out, "/") != 0 && !vfs::isUserVisiblePath(out))) {
+            sendError(api::kErrForbiddenPath, api::kErrForbiddenPathStatus);
+            return false;
+        }
+        return true;
+    }
+
+    void handleFsList() {
+        if (!authorize(services::AuthLevel::kToken, false)) return;
+        char path[vfs::MountTable::kMaxPathLen];
+        if (!normalizeUserPathArg("path", path, sizeof(path), true)) return;
+        runtime::TransferWorkspace* ws = rt_.arena().transfer();
+        if (!ws || !rt_.vfs()) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        if (std::strcmp(path, "/") != 0) {
+            const core::VfsStat st = rt_.vfs()->stat(path);
+            if (!st.exists || !st.isDir) {
+                sendError(api::kErrNotFound, api::kErrNotFoundStatus);
+                return;
+            }
+        }
+        vfs::FileBrowser browser(*rt_.vfs());
+        const size_t count = browser.list(path, ws->fileEntries, runtime::TransferWorkspace::kMaxFileEntries);
+        beginJson(200);
+        JsonWriter w;
+        w.begin(sink, &server_);
+        w.objectStart();
+        w.key(PGM_C(api::kModelFsListResponsePath));
+        w.str(path);
+        w.key(PGM_C(api::kModelFsListResponseEntries));
+        w.arrayStart();
+        for (size_t i = 0; i < count; ++i) {
+            const core::VfsDirEntry& entry = ws->fileEntries[i];
+            w.objectStart();
+            w.key(PGM_C(api::kModelFsEntryName));
+            w.str(entry.name);
+            w.key(PGM_C(api::kModelFsEntrySize));
+            w.u32(entry.size);
+            w.key(PGM_C(api::kModelFsEntryIsDir));
+            w.boolean(entry.isDir);
+            w.objectEnd();
+        }
+        w.arrayEnd();
+        w.objectEnd();
+        endJson(w);
+    }
+
+    void handleFsDownload() {
+        if (!authorize(services::AuthLevel::kToken, false)) return;
+        char path[vfs::MountTable::kMaxPathLen];
+        if (!normalizeUserPathArg("path", path, sizeof(path), false)) return;
+        if (!rt_.vfs()) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        const core::VfsStat st = rt_.vfs()->stat(path);
+        if (!st.exists || st.isDir) {
+            sendError(api::kErrNotFound, api::kErrNotFoundStatus);
+            return;
+        }
+        runtime::TransferWorkspace* ws = rt_.arena().transfer();
+        if (!ws) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        server_.sendHeader(String(F("Cache-Control")), api::kHeaderCacheControl);
+        server_.setContentLength(st.size);
+        server_.send(200, String(F("application/octet-stream")), String());
+        uint32_t offset = 0u;
+        while (offset < st.size) {
+            const size_t want = (st.size - offset) < sizeof(ws->ioBuf) ? st.size - offset : sizeof(ws->ioBuf);
+            const size_t got = rt_.vfs()->readAt(path, offset, ws->ioBuf, want);
+            if (got == 0u) break;
+            server_.sendContent(reinterpret_cast<const char*>(ws->ioBuf), got);
+            offset += static_cast<uint32_t>(got);
+            platform::yieldCpu();
+        }
+    }
+
+    void handleFsMkdir() {
+        if (!authorize(services::AuthLevel::kToken, true)) return;
+        char path[vfs::MountTable::kMaxPathLen];
+        if (!normalizeUserPathArg("path", path, sizeof(path), false) || !rt_.vfs()) return;
+        vfs::FileBrowser browser(*rt_.vfs());
+        if (!browser.mkdir(path)) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        sendOk();
+    }
+
+    void handleFsMove() {
+        if (!authorize(services::AuthLevel::kToken, true)) return;
+        String body = server_.arg(String(F("plain")));
+        char from[vfs::MountTable::kMaxPathLen];
+        char to[vfs::MountTable::kMaxPathLen];
+        char rawFrom[vfs::MountTable::kMaxPathLen];
+        char rawTo[vfs::MountTable::kMaxPathLen];
+        if (body.length() == 0u || body.length() > 360u ||
+            !services::jsonFindString(body.c_str(), "from", rawFrom, sizeof(rawFrom)) ||
+            !services::jsonFindString(body.c_str(), "to", rawTo, sizeof(rawTo))) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        const services::PolicyError policy = services::checkMove(rawFrom, rawTo, from, to, sizeof(from));
+        if (policy == services::PolicyError::kCrossMount) {
+            sendError(api::kErrCrossMount, api::kErrCrossMountStatus);
+            return;
+        }
+        if (policy == services::PolicyError::kForbiddenPath) {
+            sendError(api::kErrForbiddenPath, api::kErrForbiddenPathStatus);
+            return;
+        }
+        if (policy != services::PolicyError::kOk || !rt_.vfs()) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        vfs::FileBrowser browser(*rt_.vfs());
+        if (!browser.rename(from, to)) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        sendOk();
+    }
+
+    void handleFsDelete() {
+        if (!authorize(services::AuthLevel::kToken, true)) return;
+        if (server_.hasArg("soft") && server_.arg("soft") == "1") {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        char path[vfs::MountTable::kMaxPathLen];
+        if (!normalizeUserPathArg("path", path, sizeof(path), false) || !rt_.vfs()) return;
+        vfs::FileBrowser browser(*rt_.vfs());
+        if (!browser.remove(path)) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        sendOk();
     }
 
     void handleSystemInfo() {

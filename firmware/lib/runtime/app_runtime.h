@@ -55,6 +55,8 @@ public:
     compositor::Compositor& compositor() { return compositor_; }
     uikit::OverlaySlot& overlaySlot() { return overlaySlot_; }
     WorkArena& arena() { return arena_; }
+    vfs::MountTable* vfs() { return vfs_; }
+    const vfs::MountTable* vfs() const { return vfs_; }
     core::CommandQueue<8>& commands() { return commands_; }
     uint32_t maxTaskUs() const { return maxTaskUs_; }
     core::TaskRunner& tasks() { return tasks_; }

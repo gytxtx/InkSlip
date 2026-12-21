@@ -77,6 +77,15 @@
       { "key": "humidityPct", "type": "u32", "optional": true },
       { "key": "updatedUtcSec", "type": "u32", "optional": true },
       { "key": "days", "type": "weatherDay[]", "optional": true }
+    ],
+    "fsEntry": [
+      { "key": "name", "type": "string" },
+      { "key": "size", "type": "u32" },
+      { "key": "isDir", "type": "bool" }
+    ],
+    "fsListResponse": [
+      { "key": "path", "type": "string" },
+      { "key": "entries", "type": "fsEntry[]" }
     ]
   },
   "endpoints": [

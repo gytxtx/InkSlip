@@ -257,3 +257,14 @@ export interface WeatherPayload {
   updatedUtcSec?: number;
   days?: WeatherDay[];
 }
+
+export interface FsEntry {
+  name: string;
+  size: number;
+  isDir: boolean;
+}
+
+export interface FsListResponse {
+  path: string;
+  entries: FsEntry[];
+}

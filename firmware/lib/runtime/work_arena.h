@@ -37,7 +37,9 @@ struct FilesWorkspace {
 
 struct TransferWorkspace {
     static constexpr size_t kIoBufBytes = 2048;
+    static constexpr size_t kMaxFileEntries = 16;
     uint8_t ioBuf[kIoBufBytes]{};
+    core::VfsDirEntry fileEntries[kMaxFileEntries]{};
     char apSsid[32]{};
     char apPass[16]{};
     char staIp[24]{};

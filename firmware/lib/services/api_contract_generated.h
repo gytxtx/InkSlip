@@ -114,5 +114,10 @@ inline constexpr char kModelWeatherPayloadMaxTenths[] INKSLIP_PROGMEM = "maxTent
 inline constexpr char kModelWeatherPayloadHumidityPct[] INKSLIP_PROGMEM = "humidityPct";
 inline constexpr char kModelWeatherPayloadUpdatedUtcSec[] INKSLIP_PROGMEM = "updatedUtcSec";
 inline constexpr char kModelWeatherPayloadDays[] INKSLIP_PROGMEM = "days";
+inline constexpr char kModelFsEntryName[] INKSLIP_PROGMEM = "name";
+inline constexpr char kModelFsEntrySize[] INKSLIP_PROGMEM = "size";
+inline constexpr char kModelFsEntryIsDir[] INKSLIP_PROGMEM = "isDir";
+inline constexpr char kModelFsListResponsePath[] INKSLIP_PROGMEM = "path";
+inline constexpr char kModelFsListResponseEntries[] INKSLIP_PROGMEM = "entries";
 
 }  // namespace api
