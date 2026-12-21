@@ -207,7 +207,9 @@ void test_all_7_apps_navigation_and_standby_on_dual_viewports() {
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::AppId::kFiles),
                             static_cast<uint8_t>(rt.topScreen()->appId()));
     rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1200u));  // enter /books
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1300u));  // open hello.txt
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1300u));  // open ActionSheet on hello.txt
+    TEST_ASSERT_NOT_NULL(rt.compositor().activeOverlay());
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1350u));  // confirm item 0 (Open)
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::AppId::kReader),
                             static_cast<uint8_t>(rt.topScreen()->appId()));
     rt.render(c42, font, panel);

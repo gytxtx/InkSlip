@@ -14,6 +14,9 @@ namespace apps {
 FilesScreen::FilesScreen() = default;
 
 const char* FilesScreen::barTitle() const {
+    if (savedDir_[0] != '\0' && std::strcmp(savedDir_, "/") != 0) {
+        return savedDir_;
+    }
     const auto lang = services::i18n::langFromConfig(cfg_ ? cfg_->locale : 0u);
     return services::i18n::tr(lang, services::i18n::StrId::kFilesTitle);
 }
@@ -90,16 +93,69 @@ void FilesScreen::reloadDir(runtime::ScreenContext& ctx, const char* dir) {
 void FilesScreen::syncList(core::Rect viewport) {
     runtime::FilesWorkspace* ws = workspace();
     lastViewport_ = viewport;
-    const int16_t top = compositor::SystemBar::kHeight;
-    const int16_t hintH = 16;
-    const core::Rect area{0, top, viewport.w, static_cast<int16_t>(viewport.h - top - hintH)};
-    list_.configure(area, ws ? static_cast<uint16_t>(ws->count) : 0u, 20);
+    const int16_t top = compositor::SystemBar::heightFor(viewport);
+    const int16_t rowH = viewport.h >= 200 ? 24 : 21;
+    const core::Rect area{0, top, viewport.w, static_cast<int16_t>(viewport.h - top)};
+    list_.configure(area, ws ? static_cast<uint16_t>(ws->count) : 0u, rowH);
 }
 
 bool FilesScreen::buildSelectedPath(char* out, size_t cap) const {
     const runtime::FilesWorkspace* ws = workspace();
     if (!ws || ws->count == 0u || list_.selected() >= ws->count) return false;
     return vfs::joinPath(ws->currentDir, ws->entries[list_.selected()].name, out, cap);
+}
+
+void FilesScreen::openFileActionSheet(runtime::ScreenContext& ctx) {
+    runtime::FilesWorkspace* ws = workspace();
+    if (!ws || ws->count == 0u || list_.selected() >= ws->count) return;
+    const auto& ent = ws->entries[list_.selected()];
+    if (ent.isDir) return;
+
+    const auto lang = services::i18n::langFromConfig(ctx.config.locale);
+    using services::i18n::StrId;
+    using services::i18n::tr;
+
+    char fullPath[vfs::MountTable::kMaxPathLen];
+    if (!buildSelectedPath(fullPath, sizeof(fullPath))) return;
+
+    const bool isFont = vfs::hasExtensionIgnoreCase(ent.name, ".rfnt");
+    const bool isDeleted = vfs::hasExtensionIgnoreCase(ent.name, ".del");
+    const bool isActiveBook = !isFont && !isDeleted &&
+                              ctx.config.lastBookPath[0] != '\0' &&
+                              std::strcmp(ctx.config.lastBookPath, fullPath) == 0;
+    const bool isActiveFont = isFont &&
+                              ctx.config.activeFontPath[0] != '\0' &&
+                              std::strcmp(ctx.config.activeFontPath, fullPath) == 0;
+
+    const uint8_t* titleIcon = isFont ? gfx::icons::kType16
+                                      : (isDeleted ? gfx::icons::kTrash16 : gfx::icons::kBookOpen16);
+    const char* items[3]{};
+    const uint8_t* icons[3]{};
+    const char* hints[3]{};
+
+    if (isFont) {
+        items[0] = tr(lang, StrId::kFilesUseFont);
+        icons[0] = gfx::icons::kType16;
+        hints[0] = isActiveFont ? tr(lang, StrId::kFilesTagActive) : nullptr;
+    } else if (isDeleted) {
+        items[0] = tr(lang, StrId::kFilesRestore);
+        icons[0] = gfx::icons::kRotateCcw16;
+        hints[0] = nullptr;
+    } else {
+        items[0] = tr(lang, StrId::kFilesOpen);
+        icons[0] = gfx::icons::kBookOpen16;
+        hints[0] = isActiveBook ? tr(lang, StrId::kFilesTagReading) : nullptr;
+    }
+    items[1] = tr(lang, StrId::kFilesDelete);
+    icons[1] = gfx::icons::kTrash16;
+    hints[1] = nullptr;
+    items[2] = tr(lang, StrId::kCommonCancel);
+    icons[2] = gfx::icons::kParent16;
+    hints[2] = nullptr;
+
+    auto* sheet = ctx.overlaySlot.emplace<uikit::ActionSheet>(
+        kDlgActions, ent.name, items, 3u, 0u, titleIcon, icons, hints);
+    ctx.compositor.setOverlay(sheet);
 }
 
 void FilesScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
@@ -117,19 +173,35 @@ void FilesScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
 
         if (ev.data.dialog.requestId == kDlgActions) {
             if (ev.data.dialog.value == 0) {
-                if (ws->entries[list_.selected()].isDir) {
+                const auto& ent = ws->entries[list_.selected()];
+                if (ent.isDir) {
                     reloadDir(ctx, fullPath);
                 } else if (vfs::hasExtensionIgnoreCase(fullPath, ".rfnt")) {
                     std::snprintf(ctx.config.activeFontPath, sizeof(ctx.config.activeFontPath), "%.95s", fullPath);
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
                     ctx.commands.push(core::Command::toast(tr(lang, StrId::kFilesFontActivated)));
+                    ctx.compositor.invalidate(ctx.compositor.contentRect());
+                } else if (vfs::hasExtensionIgnoreCase(fullPath, ".del")) {
+                    const size_t len = std::strlen(fullPath);
+                    if (len > 4u) {
+                        char restored[vfs::MountTable::kMaxPathLen];
+                        std::snprintf(restored, sizeof(restored), "%.*s",
+                                      static_cast<int>(len - 4u), fullPath);
+                        vfs::FileBrowser browser(ctx.vfs);
+                        if (browser.rename(fullPath, restored)) {
+                            reloadDir(ctx, ws->currentDir);
+                        } else {
+                            ctx.commands.push(core::Command::toast(tr(lang, StrId::kErrorSaveFailed)));
+                        }
+                    }
                 } else {
                     ctx.commands.push(core::Command::openBook(fullPath));
                 }
             } else if (ev.data.dialog.value == 1) {
                 auto* dlg = ctx.overlaySlot.emplace<uikit::ConfirmDialog>(
                     kDlgDeleteConfirm, tr(lang, StrId::kFilesDeleteTitle), tr(lang, StrId::kFilesDeleteMsg),
-                    tr(lang, StrId::kCommonCancel), tr(lang, StrId::kFilesDelete), false);
+                    tr(lang, StrId::kCommonCancel), tr(lang, StrId::kFilesDelete), false,
+                    gfx::icons::kTrash16);
                 ctx.compositor.setOverlay(dlg);
             }
         } else if (ev.data.dialog.requestId == kDlgDeleteConfirm) {
@@ -162,21 +234,15 @@ void FilesScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
             const auto& ent = ws->entries[list_.selected()];
             if (ent.isDir) {
                 reloadDir(ctx, fullPath);
-            } else if (vfs::hasExtensionIgnoreCase(ent.name, ".rfnt")) {
-                std::snprintf(ctx.config.activeFontPath, sizeof(ctx.config.activeFontPath), "%.95s", fullPath);
-                ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
-                ctx.commands.push(core::Command::toast(tr(lang, StrId::kFilesFontActivated)));
             } else {
-                ctx.commands.push(core::Command::openBook(fullPath));
+                // Dual-key friendly file ActionSheet (Open / Delete / Restore / Use Font, ADR-0022).
+                openFileActionSheet(ctx);
             }
             break;
         }
         case core::Action::kQuick: {
             if (ws->count > 0u && std::strcmp(ws->currentDir, "/") != 0) {
-                const char* items[] = {tr(lang, StrId::kFilesOpen), tr(lang, StrId::kFilesDelete)};
-                auto* sheet = ctx.overlaySlot.emplace<uikit::ActionSheet>(
-                    kDlgActions, tr(lang, StrId::kFilesActionTitle), items, 2u, 0u);
-                ctx.compositor.setOverlay(sheet);
+                openFileActionSheet(ctx);
             }
             break;
         }
@@ -206,37 +272,46 @@ void FilesScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     using services::i18n::StrId;
     using services::i18n::tr;
 
-    const core::Rect content{0, compositor::SystemBar::kHeight, viewport.w,
-                             static_cast<int16_t>(viewport.h - compositor::SystemBar::kHeight - 16)};
+    const int16_t top = compositor::SystemBar::heightFor(viewport);
+    const core::Rect content{0, top, viewport.w, static_cast<int16_t>(viewport.h - top)};
     if (!ws || ws->count == 0u) {
         if (content.intersects(damage)) {
             const uint8_t prevPx = font.pixelSize();
             font.setTargetPixelSize(12);
-            font.drawTextCentered(canvas, content.x + 8,
+            font.drawTextCentered(canvas, static_cast<int16_t>(content.x + 8),
                                   static_cast<int16_t>(content.y + content.h / 2 - 6),
                                   static_cast<uint16_t>(content.w - 16),
                                   tr(lang, StrId::kFilesEmptyDir), true);
             font.setTargetPixelSize(prevPx);
         }
-    } else {
-        list_.render(canvas, font, damage, [&](uint16_t idx) -> uikit::ListItemView {
-            const auto& e = ws->entries[idx];
-            const uint8_t* icon = e.isDir
-                                      ? gfx::icons::kFolder16
-                                      : (vfs::hasExtensionIgnoreCase(e.name, ".rfnt")
-                                             ? gfx::icons::kType16
-                                             : gfx::icons::kBookOpen16);
-            return {e.name, e.isDir ? tr(lang, StrId::kFilesDirTag) : nullptr, icon};
-        });
+        return;
     }
 
-    const core::Rect hint{0, static_cast<int16_t>(viewport.h - 16), viewport.w, 16};
-    if (hint.intersects(damage)) {
-        char hintBuf[64];
-        std::snprintf(hintBuf, sizeof(hintBuf), "%.40s  %s", ws ? ws->currentDir : "/",
-                      tr(lang, StrId::kFilesHintBackUp));
-        uikit::drawKeyHintBar(canvas, font, hint, hintBuf);
-    }
+    list_.render(canvas, font, damage, [&](uint16_t idx) -> uikit::ListItemView {
+        const auto& e = ws->entries[idx];
+        const bool isFont = !e.isDir && vfs::hasExtensionIgnoreCase(e.name, ".rfnt");
+        const bool isDel = !e.isDir && vfs::hasExtensionIgnoreCase(e.name, ".del");
+        const uint8_t* icon = e.isDir
+                                  ? gfx::icons::kFolder16
+                                  : (isFont ? gfx::icons::kType16
+                                            : (isDel ? gfx::icons::kTrash16 : gfx::icons::kBookOpen16));
+        if (e.isDir) {
+            return {e.name, tr(lang, StrId::kFilesDirTag), icon, false, true};
+        }
+        char fullPath[vfs::MountTable::kMaxPathLen];
+        const bool hasPath = vfs::joinPath(ws->currentDir, e.name, fullPath, sizeof(fullPath));
+        const bool isReading = hasPath && cfg_ && cfg_->lastBookPath[0] != '\0' &&
+                               std::strcmp(cfg_->lastBookPath, fullPath) == 0;
+        const bool isActiveFont = isFont && hasPath && cfg_ && cfg_->activeFontPath[0] != '\0' &&
+                                  std::strcmp(cfg_->activeFontPath, fullPath) == 0;
+        if (isReading) {
+            return {e.name, tr(lang, StrId::kFilesTagReading), icon, true, false};
+        }
+        if (isActiveFont) {
+            return {e.name, tr(lang, StrId::kFilesTagActive), icon, true, false};
+        }
+        return {e.name, nullptr, icon, false, false};
+    });
 }
 
 }  // namespace apps

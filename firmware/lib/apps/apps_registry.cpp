@@ -27,7 +27,7 @@ SettingsScreen gSettings;
 void registerAllApps(runtime::AppRuntime& rt) {
     rt.registerApp({core::AppId::kLauncher, "Home", nullptr, core::kCapNone, false, &gLauncher});
     rt.registerApp({core::AppId::kFiles, "Files", gfx::icons::kFolder24, core::kCapNone, true, &gFiles});
-    rt.registerApp({core::AppId::kReader, "Read", gfx::icons::kBookOpen24, core::kCapNone, true, &gReader});
+    rt.registerApp({core::AppId::kReader, "Read", gfx::icons::kBookOpen24, core::kCapNone, false, &gReader});
     rt.registerApp({core::AppId::kClock, "Clock", gfx::icons::kClock24, core::kCapNone, true, &gClock});
     rt.registerApp({core::AppId::kWeather, "Weather", gfx::icons::kWeather24, core::kCapNone, true, &gWeather});
     rt.registerApp({core::AppId::kTransfer, "Sync", gfx::icons::kTransfer24, core::kCapWifi, true, &gTransfer});

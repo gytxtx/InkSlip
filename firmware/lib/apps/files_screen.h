@@ -30,6 +30,7 @@ private:
     void reloadDir(runtime::ScreenContext& ctx, const char* dir);
     void syncList(core::Rect viewport);
     bool buildSelectedPath(char* out, size_t cap) const;
+    void openFileActionSheet(runtime::ScreenContext& ctx);
 
     const services::Config* cfg_ = nullptr;
     runtime::WorkArena* arenaRef_ = nullptr;
