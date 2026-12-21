@@ -1,6 +1,7 @@
 #include "text_decoder.h"
 
 #include <algorithm>
+#include <cstring>
 #include "utf8.h"
 
 namespace reader {
@@ -10,19 +11,26 @@ size_t StreamWindow::view(uint32_t offset, const char*& ptr) {
         ptr = nullptr;
         return 0;
     }
-    if (offset < winStart_ || offset >= winStart_ + winLen_ ||
-        (winStart_ + winLen_ < total_ && (winStart_ + winLen_ - offset) < 16u)) {
-        winStart_ = offset;
-        winLen_ = std::min<size_t>(kWindowBytes, total_ - offset);
-        if (!stream_.readExact(offset, buf_, winLen_)) {
-            winLen_ = 0;
-            readError_ = true;
-            ptr = nullptr;
-            return 0;
-        }
+    const uint32_t end = winStart_ + static_cast<uint32_t>(winLen_);
+    const size_t remaining = offset >= winStart_ && offset < end ? end - offset : 0;
+    if (remaining >= 4 || (remaining && end == total_)) {
+        ptr = reinterpret_cast<const char*>(buf_ + (offset - winStart_));
+        return remaining;
     }
-    ptr = reinterpret_cast<const char*>(buf_ + (offset - winStart_));
-    return winLen_ - static_cast<size_t>(offset - winStart_);
+
+    // Carry at most three bytes. The next SD read stays sequential, even
+    // when a scalar or CRLF spans the window. Seeks outside it carry none.
+    if (remaining) std::memmove(buf_, buf_ + (offset - winStart_), remaining);
+    winStart_ = offset;
+    winLen_ = std::min<size_t>(kWindowBytes, total_ - offset);
+    if (!stream_.readExact(offset + remaining, buf_ + remaining, winLen_ - remaining)) {
+        winLen_ = 0;
+        readError_ = true;
+        ptr = nullptr;
+        return 0;
+    }
+    ptr = reinterpret_cast<const char*>(buf_);
+    return winLen_;
 }
 
 namespace {
@@ -54,11 +62,17 @@ bool TextDecoder::next(DecodedChar& out) {
     const auto* p = reinterpret_cast<const uint8_t*>(data);
     out.start = offset_;
     if (!isUtf16(encoding_)) {
-        const auto r = gfx::decodeUtf8(data, n);
-        out.codepoint = r.codepoint;
-        out.valid = r.valid;
-        offset_ += r.bytesConsumed;
-        if (r.codepoint == '\r' && n >= 2 && data[1] == '\n') ++offset_;
+        if (*p < 0x80u) {
+            out.codepoint = *p;
+            out.valid = true;
+            ++offset_;
+            if (*p == '\r' && n >= 2 && data[1] == '\n') ++offset_;
+        } else {
+            const auto r = gfx::decodeUtf8(data, n);
+            out.codepoint = r.codepoint;
+            out.valid = r.valid;
+            offset_ += r.bytesConsumed;
+        }
     } else if (n == 1) {
         out.valid = false;
         out.codepoint = 0xFFFDu;

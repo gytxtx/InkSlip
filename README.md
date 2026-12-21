@@ -35,11 +35,12 @@ InkSlip 是一套用 C++17 编写的模块化墨水屏阅读器固件：流式 U
 **Web 管理台**
 - 仅在「传书」模式开启 Wi-Fi：优先连接已保存的 STA 网络并 SNTP 校时，失败则开启 WPA2 热点 `InkSlip`（屏幕显示二维码）。
 - 随机 6 位 PIN 认证；支持文件上传与管理、字库切换、设备设置、时间与天气同步、网页 OTA。
+- 上传前逐本预览 TXT，可选 GBK、GB18030、Big5 等源编码，由浏览器分块转为 UTF-8，也可原样上传。
 - 单文件 Preact SPA，约 49 KiB gzip，完全离线。
 
 **可移植与可测试**
 - `firmware/lib/` 为不含 Arduino / 芯片头文件的纯 C++17，经 `hal_if`、`platform`、`boards` 三层隔离硬件差异。
-- 79 项 Unity 单元测试（`native_test`）与浏览器交互模拟器（`native_sim`）可直接在 PC 运行。
+- 82 项 Unity 单元测试（`native_test`）与浏览器交互模拟器（`native_sim`）可直接在 PC 运行。
 
 ## 平台支持
 
@@ -142,6 +143,10 @@ InkSlip/
 ```
 
 ## 资源占用（ESP8266 `4M2M`）
+
+`v0.1.0-alpha.2-dev` 当前构建使用 1,004,847 B 程序区和 55,304 B 静态 RAM，Web gzip 为 49,831 B。[各平台构建数据](firmware/README.md#构建与资源占用)与[编码基准及实机验收清单](firmware/ENCODING.md)可用于复测。
+
+### 历史测量
 
 | 指标 | 数值 |
 |---|---|

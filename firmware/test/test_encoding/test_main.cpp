@@ -390,6 +390,110 @@ void test_encoding_switch_recovers_after_read_error() {
     TEST_ASSERT_TRUE(engine.currentByteOffset() <= 900 && engine.currentLayout().nextOffset > 900);
 }
 
+class SequentialStream : public hal::MemoryReadStream {
+public:
+    using MemoryReadStream::MemoryReadStream;
+    size_t readAt(uint32_t offset, uint8_t* dst, size_t len) const override {
+        if (offset != next) return 0;
+        const size_t n = MemoryReadStream::readAt(offset, dst, std::min<size_t>(7, len));
+        next += static_cast<uint32_t>(n);
+        return n;
+    }
+    mutable uint32_t next = 0;
+};
+
+void test_refills_never_reread_the_previous_tail() {
+    for (auto enc : {TextEncoding::kUtf8, TextEncoding::kUtf16LE, TextEncoding::kUtf16BE}) {
+        for (unsigned pad = 0; pad <= 4; ++pad) {
+            const std::string bytes = enc == TextEncoding::kUtf8
+                ? std::string(252 + pad, 'a') + u8"\U0001F600\r\n中"
+                : utf16Bytes(std::u16string(126 + pad, 'a') + u"\U0001F600\r\n中", enc);
+            SequentialStream input(bytes.data(), bytes.size());
+            reader::StreamWindow window(input);
+            reader::TextDecoder decoder(window, enc, 0);
+            reader::DecodedChar ch;
+            const unsigned letters = (enc == TextEncoding::kUtf8 ? 252 : 126) + pad;
+            for (unsigned i = 0; i < letters; ++i) {
+                TEST_ASSERT_TRUE(decoder.next(ch));
+                TEST_ASSERT_EQUAL_UINT32('a', ch.codepoint);
+            }
+            for (uint32_t cp : {0x1F600u, 10u, 0x4E2Du}) {
+                TEST_ASSERT_TRUE(decoder.next(ch));
+                TEST_ASSERT_EQUAL_UINT32(cp, ch.codepoint);
+            }
+            TEST_ASSERT_FALSE(decoder.next(ch));
+            TEST_ASSERT_FALSE(decoder.readError());
+            TEST_ASSERT_EQUAL_UINT32(bytes.size(), input.next);
+        }
+    }
+}
+
+void test_refill_failure_does_not_publish_stale_bytes_or_move_cursor() {
+    const auto bytes = std::string(253, 'x') + u8"\U0001F600tail";
+    ShortReadStream stream(bytes);
+    stream.stopAt = 257;
+    reader::StreamWindow window(stream);
+    reader::TextDecoder decoder(window, TextEncoding::kUtf8, 0);
+    reader::DecodedChar ch;
+    decoder.seek(253);
+    TEST_ASSERT_FALSE(decoder.next(ch));
+    TEST_ASSERT_TRUE(decoder.readError());
+    TEST_ASSERT_EQUAL_UINT32(253, decoder.offset());
+    stream.stopAt = UINT32_MAX;
+    reader::StreamWindow recovered(stream);
+    reader::TextDecoder retry(recovered, TextEncoding::kUtf8, decoder.offset());
+    TEST_ASSERT_TRUE(retry.next(ch));
+    TEST_ASSERT_EQUAL_UINT32(0x1F600, ch.codepoint);
+    retry.seek(0);
+    TEST_ASSERT_TRUE(retry.next(ch));
+    TEST_ASSERT_EQUAL_UINT32('x', ch.codepoint);
+    retry.seek(257);
+    TEST_ASSERT_TRUE(retry.next(ch));
+    TEST_ASSERT_EQUAL_UINT32('t', ch.codepoint);
+}
+
+void test_random_bytes_match_fresh_decodes_and_terminate() {
+    uint32_t seed = 0x91BDC537u;
+    std::string bytes(1024 * 1024 + 1, '\0');
+    for (auto& c : bytes) {
+        seed = seed * 1664525u + 1013904223u;
+        c = static_cast<char>(seed >> 24);
+    }
+    for (auto enc : {TextEncoding::kUtf8, TextEncoding::kUtf16LE, TextEncoding::kUtf16BE}) {
+        hal::MemoryReadStream stream(bytes.data(), bytes.size());
+        reader::StreamWindow window(stream);
+        reader::TextDecoder decoder(window, enc, 0);
+        reader::DecodedChar ch;
+        uint32_t pos = decoder.offset(), invalid = 0;
+        while (decoder.next(ch)) {
+            TEST_ASSERT_EQUAL_UINT32(pos, ch.start);
+            TEST_ASSERT_TRUE(ch.end > pos && ch.end <= bytes.size() && ch.end - pos <= 4);
+            TEST_ASSERT_EQUAL_UINT32(ch.end, decoder.offset());
+            TEST_ASSERT_TRUE(ch.codepoint <= 0x10FFFF && (ch.codepoint < 0xD800 || ch.codepoint > 0xDFFF));
+            TEST_ASSERT_NOT_EQUAL('\r', ch.codepoint);
+            if (!ch.valid) {
+                ++invalid;
+                TEST_ASSERT_EQUAL_UINT32(0xFFFD, ch.codepoint);
+            }
+            // A fresh cursor has no carried bytes. Compare around every 256-byte boundary.
+            if (pos % 256 < 4 || pos % 256 >= 252) {
+                reader::StreamWindow fresh(stream);
+                reader::TextDecoder reference(fresh, enc, pos);
+                reader::DecodedChar expected;
+                TEST_ASSERT_TRUE(reference.next(expected));
+                TEST_ASSERT_EQUAL_UINT32(expected.end, ch.end);
+                TEST_ASSERT_EQUAL_UINT32(expected.codepoint, ch.codepoint);
+                TEST_ASSERT_EQUAL(expected.valid, ch.valid);
+            }
+            pos = ch.end;
+        }
+        TEST_ASSERT_TRUE(invalid > 1000);
+        TEST_ASSERT_FALSE(decoder.readError());
+        TEST_ASSERT_EQUAL_UINT32(bytes.size(), pos);
+        TEST_ASSERT_FALSE(decoder.next(ch));
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -408,5 +512,8 @@ int main() {
     RUN_TEST(test_unicode_pagination_and_render_match_utf8);
     RUN_TEST(test_unicode_chapters_match_raw_offsets_and_jump);
     RUN_TEST(test_encoding_switch_recovers_after_read_error);
+    RUN_TEST(test_refills_never_reread_the_previous_tail);
+    RUN_TEST(test_refill_failure_does_not_publish_stale_bytes_or_move_cursor);
+    RUN_TEST(test_random_bytes_match_fresh_decodes_and_terminate);
     return UNITY_END();
 }

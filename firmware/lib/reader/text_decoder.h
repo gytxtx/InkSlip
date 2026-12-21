@@ -14,7 +14,7 @@ public:
     uint32_t totalSize() const { return total_; }
     bool readError() const { return readError_; }
 
-    // Ensure at least 16 bytes (or until EOF) are buffered starting at offset.
+    // Buffer one full scalar or CRLF (up to four bytes), limited by EOF.
     size_t view(uint32_t offset, const char*& ptr);
 
 private:
