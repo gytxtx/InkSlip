@@ -3,6 +3,9 @@
 
 namespace apps {
 
+// Keep the permanent screen in .bss instead of storing its buffers in the image.
+LauncherScreen::LauncherScreen() = default;
+
 void LauncherScreen::onEnter(runtime::ScreenContext& ctx) {
     count_ = static_cast<uint16_t>(
         ctx.registry.listLauncherModules(ctx.state.boardCaps, mods_, runtime::AppRegistry::kMaxModules));

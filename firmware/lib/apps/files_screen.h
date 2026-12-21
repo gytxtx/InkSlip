@@ -7,6 +7,7 @@ namespace apps {
 
 class FilesScreen final : public runtime::IScreen {
 public:
+    FilesScreen();
     core::AppId appId() const override { return core::AppId::kFiles; }
     core::SleepPolicy sleepPolicy() const override { return core::SleepPolicy::kFiles; }
     const char* barTitle() const override { return "Files"; }

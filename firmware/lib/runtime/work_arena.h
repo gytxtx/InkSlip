@@ -24,7 +24,8 @@ struct ReaderWorkspace {
     reader::ChapterScanner chapters;
     gfx::StreamRfntFont externalFont;
     vfs::VfsReadStream fontStream;
-    char activeFontPath[96]{};
+    uint32_t fontId = 0;
+    char lineUtf8[reader::TextPaginator::kMaxLineBytes + 1]{};
 };
 
 struct FilesWorkspace {
@@ -82,6 +83,7 @@ public:
 
     ~WorkArena() { release(); }
 
+    size_t peakBytes() const { return peakBytes_; }
     ArenaMode mode() const { return mode_; }
     bool hasOwner() const { return hasOwner_; }
     core::AppId owner() const { return owner_; }
@@ -108,6 +110,7 @@ public:
         release();
         auto* ws = new (storage_) ReaderWorkspace();
         mode_ = ArenaMode::kReader;
+        if (sizeof(*ws) > peakBytes_) peakBytes_ = sizeof(*ws);
         owner_ = owner;
         hasOwner_ = true;
         ++generation_;
@@ -125,6 +128,7 @@ public:
         release();
         auto* ws = new (storage_) FilesWorkspace();
         mode_ = ArenaMode::kFiles;
+        if (sizeof(*ws) > peakBytes_) peakBytes_ = sizeof(*ws);
         owner_ = owner;
         hasOwner_ = true;
         ++generation_;
@@ -142,6 +146,7 @@ public:
         release();
         auto* ws = new (storage_) TransferWorkspace();
         mode_ = ArenaMode::kTransfer;
+        if (sizeof(*ws) > peakBytes_) peakBytes_ = sizeof(*ws);
         owner_ = owner;
         hasOwner_ = true;
         ++generation_;
@@ -241,6 +246,7 @@ public:
 
 private:
     alignas(std::max_align_t) uint8_t storage_[kStorageBytes];
+    size_t peakBytes_ = 0u;
     uint32_t generation_;
     ArenaMode mode_;
     core::AppId owner_;

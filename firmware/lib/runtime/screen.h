@@ -69,7 +69,7 @@ public:
     // - onResume: top Screen above popped or returning from suspension.
     //             Re-acquires WorkArena and rebuilds disposable caches on demand.
     // - onExit: permanently popped/replaced from stack. Releases WorkArena and clears state.
-    // - persistBeforeModeChange: called BEFORE releasing WorkArena for TransferMode / Sleep.
+    // - persistBeforeModeChange: called before navigation, TransferMode or sleep. A failure vetoes the transition.
     //                            Return false to abort transition and preserve recoverable state.
     virtual void onEnter(ScreenContext& /*ctx*/) {}
     virtual void onSuspend(ScreenContext& /*ctx*/) {}

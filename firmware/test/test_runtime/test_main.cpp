@@ -612,6 +612,14 @@ void test_storage_failure_during_reader_to_transfer_aborts_cleanly_and_allows_re
     TEST_ASSERT_EQUAL_UINT32(advancedOffset, rdr->currentOffset());
     TEST_ASSERT_TRUE(rdr->hasPendingUnsavedProgress());
 
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kHome, 1300u));
+    TEST_ASSERT_EQUAL_PTR(rdr, rt.topScreen());
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kBack, 1400u));
+    TEST_ASSERT_EQUAL_PTR(rdr, rt.topScreen());
+    TEST_ASSERT_FALSE(rt.prepareForSleep(core::SleepReason::kManual));
+    TEST_ASSERT_TRUE(rdr->hasPendingUnsavedProgress());
+    TEST_ASSERT_EQUAL_UINT32(advancedOffset, rdr->currentOffset());
+
     // Recover storage -> retry TransferMode succeeds, persists progress, then Exit restores Reader at same offset!
     flash.failWrites = false;
     rt.commands().push(core::Command::simple(core::CommandType::kEnterTransfer));
@@ -804,6 +812,79 @@ void test_power_state_machine_deep_sleep_wake_recovery_and_diagnostics() {
     }
 }
 
+void test_random_navigation_and_repeated_turns() {
+    MemBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    uint8_t data[1800];
+    std::memset(data, 'x', sizeof(data));
+    TEST_ASSERT_TRUE(vfs.writeAll("/books/load.txt", data, sizeof(data)));
+    runtime::AppRuntime rt{};
+    rt.init(&vfs, core::kCapWifi);
+    apps::registerAllApps(rt);
+    static gfx::StaticFramebuffer<296, 128> fb;
+    gfx::Canvas canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    DummyPanel panel;
+    uint32_t now = 1000;
+    rt.start(canvas.bounds(), now);
+    rt.commands().push(core::Command::openBook("/books/load.txt"));
+    rt.processCommands();
+    rt.render(canvas, font, panel);
+    auto* reader = static_cast<apps::ReaderScreen*>(rt.topScreen());
+    for (unsigned i = 0; i < 1000; ++i) {
+        const bool forward = i % 2 == 0;
+        rt.dispatchEvent(core::Event::makeAction(forward ? core::Action::kNext : core::Action::kPrev, ++now));
+        rt.render(canvas, font, panel);
+        TEST_ASSERT_EQUAL(forward, reader->currentOffset() != 0u);
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+        rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, ++now));
+        rt.render(canvas, font, panel);
+    }
+    const uint32_t saved = reader->currentOffset();
+    TEST_ASSERT_GREATER_THAN_UINT32(0, saved);
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kHome, ++now));
+    rt.commands().push(core::Command::openBook("/books/load.txt"));
+    rt.processCommands();
+    rt.render(canvas, font, panel);
+    TEST_ASSERT_EQUAL_UINT32(saved, reader->currentOffset());
+    auto& index = rt.arena().reader()->pageIndex;
+    TEST_ASSERT_EQUAL_UINT32(0, index.indexedPages());
+    for (unsigned i = 0; i < 6; ++i) {
+        const auto before = index.indexedPages();
+        rt.tick(++now);
+        rt.render(canvas, font, panel);
+        TEST_ASSERT_TRUE(index.indexedPages() <= before + 1);
+    }
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kPrev, ++now));
+    rt.render(canvas, font, panel);
+    TEST_ASSERT_LESS_THAN_UINT32(saved, reader->currentOffset());
+
+    constexpr core::Action keys[] = {core::Action::kNext, core::Action::kPrev,
+        core::Action::kConfirm, core::Action::kBack, core::Action::kHome};
+    uint32_t seed = 42;
+    for (unsigned i = 0; i < 10000; ++i) {
+        seed = seed * 1664525u + 1013904223u;
+        if (i % 64 == 0) {
+            rt.commands().push(core::Command::openBook("/books/load.txt"));
+            rt.processCommands();
+        }
+        now += 30;
+        rt.dispatchEvent(core::Event::makeAction(keys[(seed >> 16) % 5], now));
+        rt.tick(now);
+        rt.render(canvas, font, panel);
+        TEST_ASSERT_NOT_NULL(rt.topScreen());
+        TEST_ASSERT_TRUE(rt.stackDepth() <= runtime::AppRuntime::kMaxStackDepth);
+        TEST_ASSERT_TRUE(rt.commands().empty());
+        if (rt.arena().hasOwner()) TEST_ASSERT_TRUE(rt.arena().owner() == rt.topScreen()->appId());
+    }
+    TEST_ASSERT_TRUE(rt.arena().peakBytes() <= rt.arena().capacityBytes());
+    TEST_ASSERT_TRUE(rt.commands().peak() > 0);
+    TEST_ASSERT_EQUAL_UINT32(0, rt.commands().overflowCount());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_runtime_screen_stack_work_arena_and_idle_sleep);
@@ -813,6 +894,7 @@ int main() {
     RUN_TEST(test_work_arena_generation_handles_stale_events_and_stack_limits);
     RUN_TEST(test_storage_failure_during_reader_to_transfer_aborts_cleanly_and_allows_retry);
     RUN_TEST(test_cooperative_tasks_budget_cancel_error_and_panel_busy_deferral);
+    RUN_TEST(test_random_navigation_and_repeated_turns);
     RUN_TEST(test_power_state_machine_deep_sleep_wake_recovery_and_diagnostics);
     return UNITY_END();
 }

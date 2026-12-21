@@ -8,6 +8,7 @@ namespace apps {
 
 class LauncherScreen final : public runtime::IScreen {
 public:
+    LauncherScreen();
     core::AppId appId() const override { return core::AppId::kLauncher; }
     core::SleepPolicy sleepPolicy() const override { return core::SleepPolicy::kMenu; }
     const char* barTitle() const override { return "InkSlip"; }

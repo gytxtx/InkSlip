@@ -1,5 +1,6 @@
 #include "reader_screen.h"
 #include "book_repository.h"
+#include "emergency_font.h"
 #include "fhs_paths.h"
 #include "system_bar.h"
 #include "text_decoder.h"
@@ -8,6 +9,9 @@
 #include <cstring>
 
 namespace apps {
+
+// Keep the permanent screen in .bss instead of storing its buffers in the image.
+ReaderScreen::ReaderScreen() = default;
 
 namespace {
 constexpr int16_t kFooterH = 14;
@@ -21,7 +25,8 @@ core::Status ReaderScreen::ChapterScanTask::step(const core::TaskBudget& budget,
         cancelled_ = true;
         return core::Status::Fail(core::ErrorCode::kCancelled);
     }
-    const uint32_t sliceBytes = budget.maxUnits > 0u ? budget.maxUnits : 4096u;
+    // Keep one scan bounded even when readAt must reopen the file on each window.
+    const uint32_t sliceBytes = budget.maxUnits && budget.maxUnits < 512u ? budget.maxUnits : 512u;
     const uint32_t before = ws->chapters.cursor();
     const bool done = ws->chapters.scanStep(*ws->doc.stream(), sliceBytes);
     outProgress.done = ws->chapters.cursor();
@@ -55,7 +60,7 @@ void ReaderScreen::loadExternalFont(runtime::ScreenContext& ctx, runtime::Reader
     if (!ws) return;
     ws->externalFont.close();
     ws->fontStream.close();
-    ws->activeFontPath[0] = '\0';
+    ws->fontId = 0u;
 
     const char* candidates[2] = {
         ctx.config.activeFontPath[0] ? ctx.config.activeFontPath : nullptr,
@@ -64,7 +69,7 @@ void ReaderScreen::loadExternalFont(runtime::ScreenContext& ctx, runtime::Reader
     for (const char* path : candidates) {
         if (!path || !path[0]) continue;
         if (ws->fontStream.open(ctx.vfs, path) && ws->externalFont.open(&ws->fontStream)) {
-            std::snprintf(ws->activeFontPath, sizeof(ws->activeFontPath), "%s", path);
+            ws->fontId = core::fnv1a32(path);
             return;
         }
         ws->fontStream.close();
@@ -84,14 +89,23 @@ void ReaderScreen::mountWorkspaceAndBook(runtime::ScreenContext& ctx, const char
     loadExternalFont(ctx, ws);
 
     if (ws && bookPath && bookPath[0]) {
-        std::snprintf(bookPath_, sizeof(bookPath_), "%s", bookPath);
+        if (bookPath != bookPath_) std::snprintf(bookPath_, sizeof(bookPath_), "%s", bookPath);
         reader::BookRepository repo(ctx.vfs);
         if (repo.openBook(bookPath_, ws->doc, ws->state)) {
-            if (!preserveOffset) {
+            const auto detection = ws->doc.detection();
+            if (!ws->doc.size()) {
+                ctx.commands.push(core::Command::toast("Empty book"));
+            } else if (detection.invalidUtf8 || detection.suspectedBinary ||
+                       detection.encoding == reader::TextEncoding::kUtf32LE ||
+                       detection.encoding == reader::TextEncoding::kUtf32BE) {
+                ctx.commands.push(core::Command::toast("Check encoding - use UTF-8 or UTF-16"));
+            }
+            if (!preserveOffset || !identity_.matchesContent(ws->doc.identity())) {
                 currentOffset_ = ws->state.hasResume() ? ws->state.resumeOffset() : ws->doc.bomBytes();
                 progressDirty_ = false;
                 unsavedTurns_ = 0u;
             }
+            identity_ = ws->doc.identity();
             if (currentOffset_ >= ws->doc.size()) currentOffset_ = ws->doc.bomBytes();
             ws->chapters.reset(ws->doc.encoding());
             chapterTask_.bind(arenaRef_, wsHandle_);
@@ -146,7 +160,7 @@ bool ReaderScreen::persistBeforeModeChange(runtime::ScreenContext& ctx) {
 
 bool ReaderScreen::persistProgress(runtime::ScreenContext& ctx) {
     runtime::ReaderWorkspace* ws = workspace();
-    if (!ws || !ws->doc.isOpen()) return true;
+    if (!progressDirty_ || !ws || !ws->doc.isOpen()) return true;
     ws->state.setResume(currentOffset_);
     reader::BookRepository repo(ctx.vfs);
     const bool saved = repo.saveBookState(ws->doc.vfsPath(), ws->state, ws->doc.identity());
@@ -217,8 +231,7 @@ void ReaderScreen::reflowCurrentPage(const gfx::FontRenderer& font, core::Rect v
         font.primarySource());
     activeFont.setTargetPixelSize(cfgRef_->fontPixelSize);
 
-    const uint32_t fontId = ws->activeFontPath[0] ? core::fnv1a32(ws->activeFontPath) : 0u;
-    const reader::LayoutConfig lc = buildLayoutConfig(viewport, *cfgRef_, fontId);
+    const reader::LayoutConfig lc = buildLayoutConfig(viewport, *cfgRef_, ws->fontId);
     reader::TextPaginator paginator(activeFont, lc);
     paginator.setEncoding(ws->doc.encoding());
 
@@ -232,12 +245,15 @@ void ReaderScreen::reflowCurrentPage(const gfx::FontRenderer& font, core::Rect v
         currentOffset_ = reader::alignOffsetToCharBoundary(*ws->doc.stream(), ws->doc.encoding(),
                                                            currentOffset_, ws->doc.bomBytes());
     }
-    currentPage_ = ws->pageIndex.locatePageByOffset(*ws->doc.stream(), paginator, currentOffset_);
-    uint32_t alignedOff = currentOffset_;
-    if (ws->pageIndex.getPageOffset(currentPage_, alignedOff)) {
-        currentOffset_ = alignedOff;
+    // Never scan from byte zero to a deep bookmark in render(). A sequential turn
+    // reuses the layout just computed. On a jump, catch up one page per tick.
+    reader::StreamWindow window(*ws->doc.stream());
+    paginator.layoutInto(window, currentOffset_, page_);
+    ws->pageIndex.appendPage(page_);
+    if (!page_.readError && ws->pageIndex.indexedPages() &&
+        (ws->pageIndex.nextOffset() > currentOffset_ || ws->pageIndex.isComplete())) {
+        currentPage_ = ws->pageIndex.locatePageByOffset(*ws->doc.stream(), paginator, currentOffset_);
     }
-    page_ = paginator.layoutPage(*ws->doc.stream(), currentOffset_);
     lastViewport_ = viewport;
     layoutDirty_ = false;
 }
@@ -247,7 +263,23 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
     if (!ws) return;
 
     if (ev.type == core::EventType::kTick) {
-        // Chapter scanning runs cooperatively via AppRuntime's TaskRunner (ADR-0016).
+        if (layoutDirty_ || !ws->doc.isOpen() || page_.readError || ws->pageIndex.isComplete() ||
+            ws->pageIndex.nextOffset() > currentOffset_) return;
+        // Rebuild only one earlier page per tick. The current text stays usable.
+        gfx::EmergencyFont fallback;
+        gfx::FontRenderer font(ws->externalFont.isOpen()
+                                  ? static_cast<const gfx::IFontSource*>(&ws->externalFont)
+                                  : &fallback, &fallback);
+        font.setTargetPixelSize(ctx.config.fontPixelSize);
+        reader::TextPaginator paginator(font, buildLayoutConfig(lastViewport_, ctx.config, ws->fontId));
+        paginator.setEncoding(ws->doc.encoding());
+        if (!ws->pageIndex.stepIndex(*ws->doc.stream(), paginator, 1u)) {
+            page_.readError = true;
+            ctx.compositor.invalidate(ctx.compositor.contentRect());
+        } else if (ws->pageIndex.nextOffset() > currentOffset_ || ws->pageIndex.isComplete()) {
+            currentPage_ = ws->pageIndex.locatePageByOffset(*ws->doc.stream(), paginator, currentOffset_);
+            ctx.compositor.invalidate(ctx.compositor.contentRect());
+        }
         return;
     }
 
@@ -255,11 +287,7 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
         if (!ev.data.dialog.accepted) return;
         if (ev.data.dialog.requestId == kDlgMenu) {
             switch (ev.data.dialog.value) {
-                case 0: {  // Chapters (bounded cooperative burst, never blocks indefinitely)
-                    if (ws->doc.isOpen() && !ws->chapters.isComplete()) {
-                        core::TaskProgress prog{};
-                        (void)chapterTask_.step({16384u, 15u}, prog);
-                    }
+                case 0: {  // Display available results without a synchronous scan.
                     if (ws->chapters.count() == 0u) {
                         if (ws->doc.isOpen() && !ws->chapters.isComplete()) {
                             const uint32_t pct = ws->doc.size() > 0u
@@ -287,7 +315,13 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
                     break;
                 }
                 case 1: {  // Bookmark toggle
+                    if (ws->state.bookmarkCount() >= reader::BookState::kMaxBookmarks &&
+                        !ws->state.containsBookmark(currentOffset_)) {
+                        ctx.commands.push(core::Command::toast("Bookmark limit reached"));
+                        break;
+                    }
                     const bool added = ws->state.toggleBookmark(currentOffset_);
+                    progressDirty_ = true;
                     if (persistProgress(ctx)) {
                         ctx.commands.push(core::Command::toast(added ? "Bookmarked" : "Bookmark removed"));
                     } else {
@@ -358,7 +392,10 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
                 ++currentPage_;
                 progressDirty_ = true;
                 layoutDirty_ = true;
-                if (++unsavedTurns_ >= 5u) (void)persistProgress(ctx);
+                if (++unsavedTurns_ >= 5u && !persistProgress(ctx)) {
+                    unsavedTurns_ = 0;
+                    ctx.commands.push(core::Command::toast("Progress save failed"));
+                }
                 ctx.compositor.invalidate(ctx.compositor.contentRect());
             } else {
                 ctx.commands.push(core::Command::toast("End of book"));
@@ -366,15 +403,24 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
             break;
         case core::Action::kPrev:
         case core::Action::kPagePrev:
-            if (currentPage_ > 0u) {
+            if (!ws->pageIndex.isComplete() && ws->pageIndex.nextOffset() <= currentOffset_) {
+                ctx.commands.push(core::Command::toast("Indexing previous pages"));
+            } else if (currentPage_ > 0u) {
                 uint32_t prevOff = 0u;
                 if (ws->pageIndex.getPageOffset(currentPage_ - 1u, prevOff)) {
                     currentOffset_ = prevOff;
                     --currentPage_;
                     progressDirty_ = true;
                     layoutDirty_ = true;
-                    if (++unsavedTurns_ >= 5u) (void)persistProgress(ctx);
+                    if (++unsavedTurns_ >= 5u && !persistProgress(ctx)) {
+                        unsavedTurns_ = 0;
+                        ctx.commands.push(core::Command::toast("Progress save failed"));
+                    }
                     ctx.compositor.invalidate(ctx.compositor.contentRect());
+                } else {
+                    ws->pageIndex.open(nullptr, nullptr, ws->doc.identity(),
+                                       ws->pageIndex.layoutHash(), ws->doc.bomBytes());
+                    ctx.commands.push(core::Command::toast("Rebuilding previous pages"));
                 }
             } else {
                 ctx.commands.push(core::Command::toast("First page"));
@@ -433,6 +479,12 @@ void ReaderScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         return;
     }
 
+    drawPage(*ws, canvas, font, viewport, damage);
+}
+
+void ReaderScreen::drawPage(runtime::ReaderWorkspace& workspace, gfx::Canvas& canvas,
+                            const gfx::FontRenderer& font, core::Rect viewport, core::Rect damage) {
+    auto* ws = &workspace;
     const gfx::FontRenderer activeFont(
         ws->externalFont.isOpen() ? static_cast<const gfx::IFontSource*>(&ws->externalFont)
                                   : font.primarySource(),
@@ -440,13 +492,12 @@ void ReaderScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const uint8_t targetPx = cfgRef_ ? cfgRef_->fontPixelSize : 12u;
     activeFont.setTargetPixelSize(targetPx);
 
-    const uint32_t fontId = ws->activeFontPath[0] ? core::fnv1a32(ws->activeFontPath) : 0u;
-    const reader::LayoutConfig lc = buildLayoutConfig(viewport, *cfgRef_, fontId);
+    const reader::LayoutConfig lc = buildLayoutConfig(viewport, *cfgRef_, ws->fontId);
     const int16_t padX = static_cast<int16_t>((viewport.w - static_cast<int16_t>(lc.maxWidthPx)) / 2);
     const int16_t topY = showSystemBar_ ? compositor::SystemBar::kHeight + 2 : 4;
 
     reader::StreamWindow win(*ws->doc.stream());
-    char lineUtf8[192];
+    auto& lineUtf8 = ws->lineUtf8;
     for (uint8_t i = 0; i < page_.lineCount; ++i) {
         const int16_t ly = static_cast<int16_t>(topY + i * lc.lineStepPx);
         const core::Rect lineRect{padX, ly, static_cast<int16_t>(lc.maxWidthPx),
@@ -458,7 +509,7 @@ void ReaderScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         size_t outLen = 0;
         reader::DecodedChar ch{};
         while (dec.offset() < span.startOffset + span.byteLen && dec.next(ch)) {
-            if (outLen + 4u >= sizeof(lineUtf8)) break;
+            if (outLen + 4u > sizeof(lineUtf8)) break;
             outLen += reader::encodeUtf8(ch.codepoint, lineUtf8 + outLen);
         }
         lineUtf8[outLen] = '\0';
@@ -480,7 +531,9 @@ void ReaderScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                                                          ws->doc.size())
                                  : 100u;
         char foot[64];
-        if (!ws->externalFont.isOpen()) {
+        if (!ws->pageIndex.isComplete() && ws->pageIndex.nextOffset() <= currentOffset_) {
+            std::snprintf(foot, sizeof(foot), "Indexing  %lu%%", static_cast<unsigned long>(pct));
+        } else if (!ws->externalFont.isOpen()) {
             std::snprintf(foot, sizeof(foot), "P.%lu  %lu%%  [No ExtFont]",
                           static_cast<unsigned long>(currentPage_ + 1u),
                           static_cast<unsigned long>(pct));

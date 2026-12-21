@@ -9,6 +9,9 @@
 
 namespace apps {
 
+// Keep the permanent screen in .bss instead of storing its buffers in the image.
+FilesScreen::FilesScreen() = default;
+
 runtime::FilesWorkspace* FilesScreen::workspace() const {
     return arenaRef_ ? arenaRef_->resolve(wsHandle_) : nullptr;
 }

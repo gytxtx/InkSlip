@@ -7,6 +7,7 @@ namespace apps {
 
 class ReaderScreen final : public runtime::IScreen {
 public:
+    ReaderScreen();
     core::AppId appId() const override { return core::AppId::kReader; }
     core::SleepPolicy sleepPolicy() const override { return core::SleepPolicy::kReader; }
     bool wantsSystemBar() const override { return showSystemBar_; }
@@ -38,6 +39,8 @@ private:
     void loadExternalFont(runtime::ScreenContext& ctx, runtime::ReaderWorkspace* ws);
     reader::LayoutConfig buildLayoutConfig(core::Rect viewport, const services::Config& cfg,
                                            uint32_t fontId) const;
+    void drawPage(runtime::ReaderWorkspace& ws, gfx::Canvas& canvas, const gfx::FontRenderer& font,
+                  core::Rect viewport, core::Rect damage);
     void reflowCurrentPage(const gfx::FontRenderer& font, core::Rect viewport);
     bool persistProgress(runtime::ScreenContext& ctx);
 
@@ -67,6 +70,7 @@ private:
     runtime::ArenaHandle<runtime::ReaderWorkspace> wsHandle_{};
     ChapterScanTask chapterTask_{};
     const services::Config* cfgRef_ = nullptr;
+    reader::BookIdentity identity_{};
     char bookPath_[128]{};
     bool showSystemBar_ = true;
     bool portrait_ = false;

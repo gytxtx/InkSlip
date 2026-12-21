@@ -33,8 +33,8 @@ void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeH
     powerState_ = services::PowerState::kActive;
 
     services::configInitDefaults(config_, false);
+    loadedConfig_ = vfs_ && services::ConfigStore::load(*vfs_, config_);
     if (vfs_) {
-        (void)services::ConfigStore::load(*vfs_, config_);
         vfs::VfsRecordStore weatherStore(*vfs_, vfs::kWeatherStatePath);
         (void)services::WeatherStore::load(weatherStore, state_.weather);
         state_.sdMounted = vfs_->isMounted(vfs::kSdMountPoint);
@@ -100,6 +100,16 @@ void AppRuntime::start(core::Rect viewport, uint32_t nowMs) {
     syncSystemBar();
 }
 
+bool AppRuntime::persistTop() {
+    if (!topScreen()) return true;
+    auto ctx = makeContext();
+    if (topScreen()->persistBeforeModeChange(ctx)) return true;
+    ++transitionFailures_;
+    recordError(core::Status::Fail(core::ErrorCode::kIoError));
+    compositor_.showToast("Save failed - retry", state_.nowMs, 2500u);
+    return false;
+}
+
 bool AppRuntime::pushScreen(IScreen* screen, bool allowReenter) {
     if (!screen) {
         ++transitionFailures_;
@@ -111,6 +121,7 @@ bool AppRuntime::pushScreen(IScreen* screen, bool allowReenter) {
         }
     }
 
+    if (!persistTop()) return false;
     // Prevent duplicate singleton Screen pointers in the stack by unwinding to any existing instance.
     for (size_t i = 0; i < stackDepth_; ++i) {
         if (stack_[i] == screen) {
@@ -167,6 +178,7 @@ bool AppRuntime::popScreen() {
         ++transitionFailures_;
         return false;
     }
+    if (!persistTop()) return false;
     tasks_.cancelForScreenGen(activeScreenGen_);
     dismissActiveOverlay();
     ++activeScreenGen_;
@@ -191,6 +203,7 @@ bool AppRuntime::replaceScreen(IScreen* screen) {
     if (stackDepth_ == 0u) {
         return pushScreen(screen, false);
     }
+    if (!persistTop()) return false;
     tasks_.cancelForScreenGen(activeScreenGen_);
     dismissActiveOverlay();
     ++activeScreenGen_;
@@ -207,7 +220,7 @@ bool AppRuntime::replaceScreen(IScreen* screen) {
 }
 
 void AppRuntime::goHome() {
-    if (stackDepth_ <= 1u) return;
+    if (stackDepth_ <= 1u || !persistTop()) return;
     tasks_.cancelAll();
     dismissActiveOverlay();
     ++activeScreenGen_;
@@ -360,10 +373,14 @@ void AppRuntime::processCommands() {
                 break;
             case core::CommandType::kOpenBook:
                 std::snprintf(state_.pendingBookPath, sizeof(state_.pendingBookPath), "%s", cmd.text);
-                std::snprintf(config_.lastBookPath, sizeof(config_.lastBookPath), "%s", cmd.text);
-                if (vfs_) (void)services::ConfigStore::save(*vfs_, config_);
                 if (const auto* rdr = registry_.find(core::AppId::kReader)) {
-                    (void)pushScreen(rdr->screen, true);
+                    if (pushScreen(rdr->screen, true) && std::strcmp(config_.lastBookPath, cmd.text)) {
+                        std::snprintf(config_.lastBookPath, sizeof(config_.lastBookPath), "%s", cmd.text);
+                        if (vfs_ && !services::ConfigStore::save(*vfs_, config_)) {
+                            recordError(core::Status::Fail(core::ErrorCode::kIoError));
+                            compositor_.showToast("Config save failed", state_.nowMs, 2200u);
+                        }
+                    }
                 } else {
                     ++transitionFailures_;
                 }
@@ -397,21 +414,8 @@ void AppRuntime::processCommands() {
                 break;
             case core::CommandType::kEnterTransfer: {
                 if (state_.transferActive) break;
-                // Persist required reading state BEFORE releasing WorkArena (ADR-0012, ADR-0014).
-                if (IScreen* top = topScreen()) {
-                    ScreenContext ctx = makeContext();
-                    if (!top->persistBeforeModeChange(ctx)) {
-                        ++transitionFailures_;
-                        recordError(core::Status::Fail(core::ErrorCode::kIoError));
-                        compositor_.showToast("Save failed - retry", state_.nowMs, 2500u);
-                        break;
-                    }
-                }
                 const auto* tr = registry_.find(core::AppId::kTransfer);
-                if (!tr || !pushScreen(tr->screen, false)) {
-                    ++transitionFailures_;
-                    break;
-                }
+                if (!tr || !pushScreen(tr->screen, false)) break;
                 state_.transferActive = true;
                 powerState_ = services::PowerState::kTransfer;
                 syncSystemBar();
@@ -434,12 +438,14 @@ void AppRuntime::processCommands() {
                 (void)prepareForSleep(cmd.sleepReason);
                 break;
             case core::CommandType::kStorageClear:
+                if (!persistTop()) break;
                 if (hooks_.onStorageClear) hooks_.onStorageClear(hooks_.userData);
                 break;
             case core::CommandType::kFullRefresh:
                 compositor_.invalidateFull(true);
                 break;
             case core::CommandType::kReboot:
+                if (!persistTop()) break;
                 if (hooks_.onReboot) hooks_.onReboot(hooks_.userData);
                 break;
             case core::CommandType::kNone:
@@ -464,7 +470,13 @@ void AppRuntime::tick(uint32_t nowMs) {
     }
 
     // Step one bounded cooperative task slice per tick without blocking input or WDT (ADR-0016).
+    const bool timed = hooks_.microsNow && tasks_.hasPendingWork();
+    const uint32_t started = timed ? hooks_.microsNow() : 0u;
     const core::Status taskSt = tasks_.stepOnce({4096u, 8u});
+    if (timed) {
+        const uint32_t elapsed = hooks_.microsNow() - started;
+        if (elapsed > maxTaskUs_) maxTaskUs_ = elapsed;
+    }
     if (!taskSt.ok()) {
         recordError(taskSt);
     }
@@ -504,7 +516,7 @@ core::RefreshMode AppRuntime::render(gfx::Canvas& canvas, const gfx::FontRendere
 services::IdlePowerPlan AppRuntime::computePowerPlan(uint32_t nowMs, bool keyDown) const {
     IScreen* top = topScreen();
     const core::SleepPolicy policy = top ? top->sleepPolicy() : core::SleepPolicy::kMenu;
-    const uint32_t idleMs = nowMs >= lastInteractionMs_ ? (nowMs - lastInteractionMs_) : 0u;
+    const uint32_t idleMs = nowMs - lastInteractionMs_;
     return services::computeIdlePowerPlan(policy, idleMs, config_.lowPowerIdle,
                                           state_.transferActive, tasks_.hasPendingWork(), keyDown);
 }
@@ -519,6 +531,7 @@ bool AppRuntime::prepareForSleep(core::SleepReason reason) {
             recordError(core::Status::Fail(core::ErrorCode::kIoError));
             powerState_ = state_.transferActive ? services::PowerState::kTransfer
                                                 : services::PowerState::kActive;
+            lastInteractionMs_ = state_.nowMs;  // Do not retry every loop on full storage.
             compositor_.showToast("Save failed - sleep aborted", state_.nowMs, 2500u);
             return false;
         }

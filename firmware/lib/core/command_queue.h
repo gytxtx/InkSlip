@@ -123,6 +123,7 @@ public:
         items_[tail_] = cmd;
         tail_ = (tail_ + 1u) % Capacity;
         ++count_;
+        if (count_ > peak_) peak_ = count_;
         return true;
     }
 
@@ -142,6 +143,7 @@ public:
 
     bool empty() const { return count_ == 0u; }
     bool full() const { return count_ >= Capacity; }
+    size_t peak() const { return peak_; }
     size_t size() const { return count_; }
     uint32_t overflowCount() const { return overflowCount_; }
     CommandType lastOverflowType() const { return lastOverflowType_; }
@@ -172,6 +174,7 @@ private:
     size_t head_;
     size_t tail_;
     size_t count_;
+    size_t peak_ = 0;
     uint32_t overflowCount_;
     CommandType lastOverflowType_;
 };

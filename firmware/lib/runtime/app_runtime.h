@@ -25,6 +25,7 @@ struct RuntimeHooks {
     void (*onStorageClear)(void* userData) = nullptr;
     void (*onEnterTransfer)(void* userData) = nullptr;
     void (*onExitTransfer)(void* userData) = nullptr;
+    uint32_t (*microsNow)() = nullptr;
     void (*onReboot)(void* userData) = nullptr;
 };
 
@@ -55,6 +56,7 @@ public:
     uikit::OverlaySlot& overlaySlot() { return overlaySlot_; }
     WorkArena& arena() { return arena_; }
     core::CommandQueue<8>& commands() { return commands_; }
+    uint32_t maxTaskUs() const { return maxTaskUs_; }
     core::TaskRunner& tasks() { return tasks_; }
     const core::TaskRunner& tasks() const { return tasks_; }
     const AppRegistry& registry() const { return registry_; }
@@ -83,12 +85,14 @@ public:
             lastErrorMs_ = state_.nowMs;
         }
     }
+    bool loadedConfig() const { return loadedConfig_; }
     bool sleepRequested() const { return sleepRequested_; }
     core::SleepReason requestedSleepReason() const { return sleepReason_; }
     void clearSleepRequest() { sleepRequested_ = false; }
 
 private:
     ScreenContext makeContext();
+    bool persistTop();
     bool pushScreen(IScreen* screen, bool allowReenter = false);
     bool popScreen();
     bool replaceScreen(IScreen* screen);
@@ -102,6 +106,7 @@ private:
     void handleQuickHold();
 
     vfs::MountTable* vfs_ = nullptr;
+    uint32_t maxTaskUs_ = 0u;
     const core::IResourceTelemetry* telemetry_ = nullptr;
     RuntimeHooks hooks_{};
     AppRegistry registry_{};
@@ -124,6 +129,7 @@ private:
     uint32_t lastErrorMs_ = 0;
     uint32_t lastInteractionMs_ = 0;
     uint32_t lastTickMs_ = 0;
+    bool loadedConfig_ = false;
     bool sleepRequested_ = false;
     core::SleepReason sleepReason_ = core::SleepReason::kManual;
     services::PowerState powerState_ = services::PowerState::kActive;
