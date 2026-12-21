@@ -76,13 +76,9 @@ void i2cEnd() {
 }
 
 float readBatteryVolts() {
-    uint32_t sum = 0;
-    for (int i = 0; i < 4; ++i) {
-        sum += static_cast<uint32_t>(analogRead(A0));
-        delay(1);
-    }
-    const float avg = static_cast<float>(sum) / 4.0f;
-    return (avg / 1023.0f) * board::kBatteryDividerScale;
+    // BatteryFilter averages three scheduled readings. Rapid reads can repeat
+    // the Wi-Fi ADC cache and hold the shared sensor rail unnecessarily.
+    return (static_cast<float>(analogRead(A0)) / 1023.0f) * board::kBatteryDividerScale;
 }
 
 uint32_t randomU32() {
