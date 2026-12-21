@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "platform/platform_hal.h"
+#include "progmem.h"
 
 #if defined(FIRMWARE_TARGET_ESP8266)
 #include <ESP8266WiFi.h>
@@ -18,8 +19,8 @@ namespace net {
 namespace {
 
 void formatIp(const IPAddress& ip, char* out, size_t cap) {
-    std::snprintf(out, cap, "%u.%u.%u.%u", static_cast<unsigned>(ip[0]), static_cast<unsigned>(ip[1]),
-                  static_cast<unsigned>(ip[2]), static_cast<unsigned>(ip[3]));
+    snprintf_P(out, cap, PSTR("%u.%u.%u.%u"), static_cast<unsigned>(ip[0]), static_cast<unsigned>(ip[1]),
+               static_cast<unsigned>(ip[2]), static_cast<unsigned>(ip[3]));
 }
 
 }  // namespace
@@ -64,11 +65,13 @@ void WifiManager::stop() {
 }
 
 void WifiManager::startAp() {
-    static const char kAlphabet[] = "abcdefghjkmnpqrstuvwxyz23456789";  // no look-alike glyphs
+    static const char kAlphabet[] INKSLIP_PROGMEM = "abcdefghjkmnpqrstuvwxyz23456789";  // no look-alikes
     constexpr uint32_t kAlphabetLen = sizeof(kAlphabet) - 1u;
-    std::snprintf(apSsid_, sizeof(apSsid_), "InkSlip-%04X",
-                  static_cast<unsigned>(platform::randomU32() & 0xFFFFu));
-    for (size_t i = 0; i < 8u; ++i) apPass_[i] = kAlphabet[platform::randomU32() % kAlphabetLen];
+    snprintf_P(apSsid_, sizeof(apSsid_), PSTR("InkSlip-%04X"),
+               static_cast<unsigned>(platform::randomU32() & 0xFFFFu));
+    for (size_t i = 0; i < 8u; ++i) {
+        apPass_[i] = static_cast<char>(INKSLIP_PGM_READ_U8(&kAlphabet[platform::randomU32() % kAlphabetLen]));
+    }
     apPass_[8] = '\0';
 
     WiFi.mode(WIFI_AP);

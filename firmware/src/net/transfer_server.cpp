@@ -36,11 +36,31 @@ const char kPlaceholderPage[] PROGMEM =
 constexpr size_t kMaxAuthBodyBytes = 64u;
 using JsonWriter = services::ChunkedJsonWriter<128>;
 
+// Copies a PROGMEM string (api:: error codes / model keys) into a small stack buffer.
+class Pgm {
+public:
+    static constexpr size_t kCap = 24u;
+    template <size_t N>
+    explicit Pgm(const char (&p)[N]) {
+        static_assert(N <= kCap, "PROGMEM string too long for Pgm buffer");
+        INKSLIP_PGM_STRNCPY(buf_, p, N);
+        buf_[N - 1u] = '\0';
+    }
+    const char* c_str() const { return buf_; }
+
+private:
+    char buf_[kCap];
+};
+#define PGM_C(x) (::net::Pgm(x).c_str())
+
 uint32_t randomForAuth(void*) { return platform::randomU32(); }
 
 // Surfaces a failed start / SoftAP fallback: toast and leave TransferMode via the command queue.
 void reportFailure(runtime::AppRuntime& rt, uint32_t nowMs) {
-    rt.compositor().showToast("Wi-Fi start failed", nowMs, 3000u);
+    char msg[24];
+    INKSLIP_PGM_STRNCPY(msg, PSTR("Wi-Fi start failed"), sizeof(msg));
+    msg[sizeof(msg) - 1u] = '\0';
+    rt.compositor().showToast(msg, nowMs, 3000u);
     rt.commands().push(core::Command::simple(core::CommandType::kExitTransfer));
 }
 
@@ -119,9 +139,12 @@ private:
         std::snprintf(ws->apPass, sizeof(ws->apPass), "%s", wifi_.apPass());
         std::snprintf(ws->staIp, sizeof(ws->staIp), "%s", ap ? "" : wifi_.ip());
         if (connecting || wifi_.ip()[0] == '\0') {
-            std::snprintf(ws->url, sizeof(ws->url), "Connecting...");
+            char connecting[16];
+            INKSLIP_PGM_STRNCPY(connecting, PSTR("Connecting..."), sizeof(connecting));
+            connecting[sizeof(connecting) - 1u] = '\0';
+            std::snprintf(ws->url, sizeof(ws->url), "%s", connecting);
         } else {
-            std::snprintf(ws->url, sizeof(ws->url), "http://%s", wifi_.ip());
+            snprintf_P(ws->url, sizeof(ws->url), PSTR("http://%s"), wifi_.ip());
         }
         ws->isApMode = ap;
         ws->staConnecting = connecting;
@@ -133,9 +156,9 @@ private:
     // ---- response helpers ----
 
     void beginJson(uint16_t status) {
-        server_.sendHeader("Cache-Control", api::kHeaderCacheControl);
+        server_.sendHeader(String(F("Cache-Control")), api::kHeaderCacheControl);
         server_.setContentLength(CONTENT_LENGTH_UNKNOWN);
-        server_.send(status, "application/json", "");
+        server_.send(status, String(F("application/json")), String());
     }
 
     static bool sink(void* ctx, const char* data, size_t len) {
@@ -148,15 +171,16 @@ private:
         server_.sendContent("");  // terminate chunked body
     }
 
-    void sendError(const char* code, uint16_t status, uint32_t retryAfterMs = 0u) {
+    template <size_t N>
+    void sendError(const char (&code)[N], uint16_t status, uint32_t retryAfterMs = 0u) {
         beginJson(status);
         JsonWriter w;
         w.begin(sink, &server_);
         w.objectStart();
-        w.key(api::kModelErrorBodyError);
-        w.str(code);
+        w.key(PGM_C(api::kModelErrorBodyError));
+        w.str(Pgm(code).c_str());
         if (retryAfterMs != 0u) {
-            w.key(api::kModelErrorBodyRetryAfterMs);
+            w.key(PGM_C(api::kModelErrorBodyRetryAfterMs));
             w.u32(retryAfterMs);
         }
         w.objectEnd();
@@ -185,7 +209,7 @@ private:
     // ---- handlers ----
 
     void handlePlaceholder() {
-        server_.sendHeader("Cache-Control", api::kHeaderCacheControl);
+        server_.sendHeader(String(F("Cache-Control")), api::kHeaderCacheControl);
         server_.send_P(200, PSTR("text/html"), kPlaceholderPage);
     }
 
@@ -196,10 +220,10 @@ private:
             sendError(api::kErrRateLimited, api::kErrRateLimitedStatus, auth_.retryAfterMs(now));
             return;
         }
-        String body = server_.arg("plain");
+        String body = server_.arg(String(F("plain")));
         char pin[8];
         if (body.length() == 0u || body.length() > kMaxAuthBodyBytes ||
-            !services::jsonFindString(body.c_str(), api::kModelAuthRequestPin, pin, sizeof(pin))) {
+            !services::jsonFindString(body.c_str(), PGM_C(api::kModelAuthRequestPin), pin, sizeof(pin))) {
             sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
             return;
         }
@@ -210,7 +234,7 @@ private:
                 JsonWriter w;
                 w.begin(sink, &server_);
                 w.objectStart();
-                w.key(api::kModelAuthResponseToken);
+                w.key(PGM_C(api::kModelAuthResponseToken));
                 w.str(token);
                 w.objectEnd();
                 endJson(w);
@@ -236,31 +260,31 @@ private:
         JsonWriter w;
         w.begin(sink, &server_);
         w.objectStart();
-        w.key(api::kModelSystemInfoApiVersion);
+        w.key(PGM_C(api::kModelSystemInfoApiVersion));
         w.u32(api::kApiVersion);
-        w.key(api::kModelSystemInfoBoard);
+        w.key(PGM_C(api::kModelSystemInfoBoard));
         w.str(board::kBoardName);
-        w.key(api::kModelSystemInfoCaps);
+        w.key(PGM_C(api::kModelSystemInfoCaps));
         w.u32(st.boardCaps);
-        w.key(api::kModelSystemInfoWifiMode);
+        w.key(PGM_C(api::kModelSystemInfoWifiMode));
         w.str(wifi_.mode() == WifiManager::Mode::kAp ? "ap" : "sta");
-        w.key(api::kModelSystemInfoTransferActive);
+        w.key(PGM_C(api::kModelSystemInfoTransferActive));
         w.boolean(st.transferActive);
-        w.key(api::kModelSystemInfoSdMounted);
+        w.key(PGM_C(api::kModelSystemInfoSdMounted));
         w.boolean(st.sdMounted);
-        w.key(api::kModelSystemInfoTimeValid);
+        w.key(PGM_C(api::kModelSystemInfoTimeValid));
         w.boolean(st.timeValid);
-        w.key(api::kModelSystemInfoUtcSeconds);
+        w.key(PGM_C(api::kModelSystemInfoUtcSeconds));
         w.u32(st.timeValid ? st.utcSeconds : 0u);
-        w.key(api::kModelSystemInfoBatteryValid);
+        w.key(PGM_C(api::kModelSystemInfoBatteryValid));
         w.boolean(st.batteryValid);
-        w.key(api::kModelSystemInfoBatteryPct);
+        w.key(PGM_C(api::kModelSystemInfoBatteryPct));
         w.u32(st.batteryPct);
-        w.key(api::kModelSystemInfoFreeHeap);
+        w.key(PGM_C(api::kModelSystemInfoFreeHeap));
         w.u32(platform::freeHeapBytes());
-        w.key(api::kModelSystemInfoMaxFreeBlock);
+        w.key(PGM_C(api::kModelSystemInfoMaxFreeBlock));
         w.u32(platform::maxFreeBlockBytes());
-        w.key(api::kModelSystemInfoUptimeMs);
+        w.key(PGM_C(api::kModelSystemInfoUptimeMs));
         w.u32(platform::millisNow());
         w.objectEnd();
         endJson(w);
@@ -275,6 +299,8 @@ private:
 };
 
 }  // namespace
+
+#undef PGM_C
 
 bool startTransfer(runtime::AppRuntime& rt, uint32_t nowMs) {
     stopTransfer();
