@@ -356,6 +356,12 @@ int main(int argc, char** argv) {
 #include "platform/bringup_esp8266.h"
 #endif
 
+#if defined(FIRMWARE_TARGET_ESP8266)
+#define INKSLIP_LOGF(fmt, ...) Serial.printf_P(PSTR(fmt), ##__VA_ARGS__)
+#else
+#define INKSLIP_LOGF(fmt, ...) Serial.printf(fmt, ##__VA_ARGS__)
+#endif
+
 namespace {
 
 // All large buffers zero-initialized in .bss (ADR-0011).
@@ -400,10 +406,12 @@ void handleExitTransfer(void*) {
 
 void handleSleep(void*, core::SleepReason reason) {
     // Hardware deep-sleep teardown sequence (ADR-0019):
-    // 1. Stop any active network activity and settle any in-flight refresh before touching gFb
+    // 1. Re-lock SD read-only, stop network activity and settle any in-flight refresh before touching gFb
     gLittleFs.finishReads();
     gTransferStartPending = false;
     gTransferStopPending = false;
+    gVfs.setReadOnly(vfs::kSdMountPoint, true);
+    gSd.setReadOnly(true);
     platform::stopNetwork();
     (void)gPanel.waitIdle(4500u);
     // 2. Render StandbyScreen while VFS is still readable (e.g. MemoSlip/Wallpaper)
@@ -429,6 +437,8 @@ void handleStorageClear(void*) {
     gLittleFs.finishReads();
     gTransferStartPending = false;
     gTransferStopPending = false;
+    gVfs.setReadOnly(vfs::kSdMountPoint, true);
+    gSd.setReadOnly(true);
     platform::stopNetwork();
     gSd.end();
     (void)gPanel.waitIdle(4500u);
@@ -479,10 +489,10 @@ void setup() {
                        !gVfs.exists("/etc/config.cfg.bak");
     const bool configOk = fresh ? services::ConfigStore::save(gVfs, gRuntime.config())
                                 : gRuntime.loadedConfig();
-    Serial.printf("fs=%u new=%u config=%u sd=%u sdHz=%u sdInitMs=%u fontBytes=%u\n",
-                  gLittleFs.isMounted(), fresh, configOk, gSd.isMounted(),
-                  unsigned(gSd.mountHz()), unsigned(sdMs),
-                  unsigned(gVfs.stat(vfs::kSystemDefaultFont).size));
+    INKSLIP_LOGF("fs=%u new=%u config=%u sd=%u sdHz=%u sdInitMs=%u fontBytes=%u\n",
+                 gLittleFs.isMounted(), fresh, configOk, gSd.isMounted(),
+                 unsigned(gSd.mountHz()), unsigned(sdMs),
+                 unsigned(gVfs.stat(vfs::kSystemDefaultFont).size));
     gTelemetry.report(gRuntime, gPanel, gSd, millis(), true);
     gRuntime.setResetReason(static_cast<services::ResetReason>(platform::resetReasonCode()));
     apps::registerAllApps(gRuntime);
@@ -495,7 +505,7 @@ void setup() {
     }
 
     const bool panelOk = gPanel.init();
-    Serial.printf("rtc=%u panelInit=%u\n", gClock.onRtc(), panelOk);
+    INKSLIP_LOGF("rtc=%u panelInit=%u\n", gClock.onRtc(), panelOk);
     gfx::Canvas canvas = gFb.makeCanvas();
     canvas.clear(true);
     gRuntime.start(canvas.bounds(), nowMs);
@@ -514,7 +524,7 @@ void loop() {
     bool keyDown = false;
     const core::Action act = gInput.poll(nowMs, keyDown);
     if (act != core::Action::kNone) {
-        Serial.printf("action=%u rightPin=%u\n", unsigned(act), gBus.rightKeyPin());
+        INKSLIP_LOGF("action=%u rightPin=%u\n", unsigned(act), gBus.rightKeyPin());
         gRuntime.dispatchEvent(core::Event::makeAction(act, nowMs));
     }
 
@@ -527,9 +537,15 @@ void loop() {
 
     if (gTransferStopPending) {
         gTransferStopPending = false;
+        gVfs.setReadOnly(vfs::kSdMountPoint, true);
+        gSd.setReadOnly(true);
         platform::stopNetwork();
     } else if (gTransferStartPending) {
         gTransferStartPending = false;
+        if (gSd.isMounted()) {
+            gSd.setReadOnly(false);
+            gVfs.setReadOnly(vfs::kSdMountPoint, false);
+        }
         // M3 will start Wi-Fi / HTTP server here with full top-level stack headroom.
     }
 

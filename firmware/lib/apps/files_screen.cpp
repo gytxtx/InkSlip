@@ -31,7 +31,11 @@ void FilesScreen::mountAndReload(runtime::ScreenContext& ctx, const char* dir,
 
 void FilesScreen::releaseWorkspace(runtime::ScreenContext& ctx) {
     if (runtime::FilesWorkspace* ws = workspace()) {
-        std::snprintf(savedDir_, sizeof(savedDir_), "%s", ws->currentDir);
+        if (std::strlen(ws->currentDir) < sizeof(savedDir_)) {
+            std::snprintf(savedDir_, sizeof(savedDir_), "%.127s", ws->currentDir);
+        } else {
+            std::snprintf(savedDir_, sizeof(savedDir_), "/");
+        }
         savedSelected_ = list_.selected();
     }
     (void)ctx.arena.release(wsHandle_);
@@ -64,7 +68,11 @@ void FilesScreen::reloadDir(runtime::ScreenContext& ctx, const char* dir) {
         std::snprintf(norm, sizeof(norm), "/");
     }
     std::snprintf(ws->currentDir, sizeof(ws->currentDir), "%s", norm);
-    std::snprintf(savedDir_, sizeof(savedDir_), "%s", norm);
+    if (std::strlen(norm) < sizeof(savedDir_)) {
+        std::snprintf(savedDir_, sizeof(savedDir_), "%.127s", norm);
+    } else {
+        std::snprintf(savedDir_, sizeof(savedDir_), "/");
+    }
     vfs::FileBrowser browser(ctx.vfs);
     ws->count = browser.list(ws->currentDir, ws->entries, runtime::FilesWorkspace::kMaxEntries);
     syncList(ctx.compositor.viewport());

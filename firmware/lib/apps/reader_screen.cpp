@@ -79,6 +79,7 @@ void ReaderScreen::loadExternalFont(runtime::ScreenContext& ctx, runtime::Reader
 void ReaderScreen::mountWorkspaceAndBook(runtime::ScreenContext& ctx, const char* bookPath,
                                          bool preserveOffset) {
     arenaRef_ = &ctx.arena;
+    vfsRef_ = &ctx.vfs;
     runtime::ReaderWorkspace* ws = ctx.arena.acquireReader(core::AppId::kReader, &wsHandle_);
     cfgRef_ = &ctx.config;
     showSystemBar_ = ctx.config.showSystemBar;
@@ -118,6 +119,7 @@ void ReaderScreen::releaseWorkspace(runtime::ScreenContext& ctx) {
     ctx.tasks.cancelTask(&chapterTask_);
     (void)ctx.arena.release(wsHandle_);
     arenaRef_ = nullptr;
+    vfsRef_ = nullptr;
 }
 
 void ReaderScreen::onEnter(runtime::ScreenContext& ctx) {
@@ -222,6 +224,20 @@ reader::LayoutConfig ReaderScreen::buildLayoutConfig(core::Rect viewport, const 
     return lc;
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+void ReaderScreen::openPageIndexForLayout(runtime::ReaderWorkspace& ws, uint32_t idxHash) {
+    if (vfsRef_) {
+        reader::BookRepository repo(*vfsRef_);
+        if (repo.openPageIndex(ws.doc.vfsPath(), ws.pageIndex, ws.doc.identity(),
+                               idxHash, ws.doc.bomBytes())) {
+            return;
+        }
+    }
+    ws.pageIndex.open(nullptr, nullptr, ws.doc.identity(), idxHash, ws.doc.bomBytes());
+}
+
 void ReaderScreen::reflowCurrentPage(const gfx::FontRenderer& font, core::Rect viewport) {
     runtime::ReaderWorkspace* ws = workspace();
     if (!ws || !ws->doc.isOpen() || !cfgRef_) return;
@@ -239,7 +255,7 @@ void ReaderScreen::reflowCurrentPage(const gfx::FontRenderer& font, core::Rect v
     if (ws->pageIndex.fileSize() != ws->doc.size() ||
         ws->pageIndex.layoutHash() != idxHash ||
         lastViewport_ != viewport) {
-        ws->pageIndex.open(nullptr, nullptr, ws->doc.identity(), idxHash, ws->doc.bomBytes());
+        openPageIndexForLayout(*ws, idxHash);
     }
     if (ws->doc.stream()) {
         currentOffset_ = reader::alignOffsetToCharBoundary(*ws->doc.stream(), ws->doc.encoding(),
@@ -418,8 +434,7 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
                     }
                     ctx.compositor.invalidate(ctx.compositor.contentRect());
                 } else {
-                    ws->pageIndex.open(nullptr, nullptr, ws->doc.identity(),
-                                       ws->pageIndex.layoutHash(), ws->doc.bomBytes());
+                    openPageIndexForLayout(*ws, ws->pageIndex.layoutHash());
                     ctx.commands.push(core::Command::toast("Rebuilding previous pages"));
                 }
             } else {

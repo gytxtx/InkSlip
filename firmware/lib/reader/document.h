@@ -34,20 +34,18 @@ public:
     bool open(const vfs::MountTable& vfs, const char* path,
               EncodingPreference pref = EncodingPreference::kAuto) {
         close();
-        if (!vfs::normalizePath(path, vfsPath_, sizeof(vfsPath_))) return false;
-        if (!stream_.open(vfs, vfsPath_)) {
-            vfsPath_[0] = '\0';
+        if (!stream_.open(vfs, path)) {
             return false;
         }
         detection_ = detectTextEncoding(stream_);
         encoding_ = resolveEncoding(pref, detection_.encoding);
-        if (detection_.readError || !computeBookIdentity(stream_, vfsPath_, identity_)) {
+        if (detection_.readError || !computeBookIdentity(stream_, stream_.path(), identity_)) {
             close();
             return false;
         }
 
         // Derive clean display title from basename without trailing extension.
-        const char* base = vfs::baseName(vfsPath_);
+        const char* base = vfs::baseName(stream_.path());
         std::snprintf(title_, sizeof(title_), "%.63s", base);
         char* dot = std::strrchr(title_, '.');
         if (dot && dot != title_) *dot = '\0';
@@ -56,7 +54,6 @@ public:
 
     void close() override {
         stream_.close();
-        vfsPath_[0] = '\0';
         title_[0] = '\0';
         detection_ = {};
         identity_ = {};
@@ -79,12 +76,11 @@ public:
         return stream_.isOpen() ? &stream_ : nullptr;
     }
 
-    const char* vfsPath() const override { return vfsPath_; }
+    const char* vfsPath() const override { return stream_.path(); }
     const char* title() const override { return title_; }
 
 private:
     vfs::VfsReadStream stream_{};
-    char vfsPath_[vfs::MountTable::kMaxPathLen]{};
     char title_[64]{};
     EncodingDetection detection_{};
     BookIdentity identity_{};

@@ -33,7 +33,7 @@ private:
 
     runtime::WorkArena* arenaRef_ = nullptr;
     runtime::ArenaHandle<runtime::FilesWorkspace> wsHandle_{};
-    char savedDir_[160]{};
+    char savedDir_[128]{};
     uint16_t savedSelected_ = 0u;
     uikit::ListView list_{};
     core::Rect lastViewport_{};

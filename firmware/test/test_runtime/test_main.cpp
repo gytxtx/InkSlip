@@ -846,11 +846,23 @@ void test_random_navigation_and_repeated_turns() {
     const uint32_t saved = reader->currentOffset();
     TEST_ASSERT_GREATER_THAN_UINT32(0, saved);
     rt.dispatchEvent(core::Event::makeAction(core::Action::kHome, ++now));
+    // Warm reopen reloads persisted PageIndex from /var/cache/idx/ immediately.
+    rt.commands().push(core::Command::openBook("/books/load.txt"));
+    rt.processCommands();
+    rt.render(canvas, font, panel);
+    TEST_ASSERT_EQUAL_UINT32(saved, reader->currentOffset());
+    TEST_ASSERT_TRUE(rt.arena().reader()->pageIndex.loadedFromCache());
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT32(4u, rt.arena().reader()->pageIndex.indexedPages());
+
+    // Cold reopen after clearing /var/cache/idx/ rebuilds at most one page per tick.
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kHome, ++now));
+    TEST_ASSERT_GREATER_THAN_UINT(0u, vfs.clearDirectoryFiles(vfs::kPageIndexDir));
     rt.commands().push(core::Command::openBook("/books/load.txt"));
     rt.processCommands();
     rt.render(canvas, font, panel);
     TEST_ASSERT_EQUAL_UINT32(saved, reader->currentOffset());
     auto& index = rt.arena().reader()->pageIndex;
+    TEST_ASSERT_FALSE(index.loadedFromCache());
     TEST_ASSERT_EQUAL_UINT32(0, index.indexedPages());
     for (unsigned i = 0; i < 6; ++i) {
         const auto before = index.indexedPages();
@@ -885,6 +897,92 @@ void test_random_navigation_and_repeated_turns() {
     TEST_ASSERT_EQUAL_UINT32(0, rt.commands().overflowCount());
 }
 
+void test_transfer_mode_sd_read_only_toggle_and_reader_page_index_cache() {
+    MemBackend flash;
+    MemBackend sd;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    TEST_ASSERT_TRUE(vfs.mount(vfs::kSdMountPoint, &sd, true));
+
+    const char* book =
+        "Chapter 1 SD Cache Test\n"
+        "Page one content stored on read-only MicroSD with multiple lines for pagination.\n"
+        "Line three content to fill the first 296x128 e-paper screen completely.\n"
+        "Line four content to fill the first 296x128 e-paper screen completely.\n"
+        "Line five content to fill the first 296x128 e-paper screen completely.\n"
+        "Line six content to spill cleanly onto page two for resume and cache checks.\n"
+        "Line seven content on page two confirming offset persistence and backward turn.\n"
+        "Line eight content on page two confirming offset persistence and backward turn.\n";
+    TEST_ASSERT_TRUE(sd.writeAll("/books/sd_novel.txt", reinterpret_cast<const uint8_t*>(book),
+                                 std::strlen(book)));
+
+    runtime::AppRuntime rt{};
+    rt.init(&vfs, core::kCapWifi | core::kCapSd);
+    apps::registerAllApps(rt);
+
+    static gfx::StaticFramebuffer<296, 128> fb;
+    gfx::Canvas canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    DummyPanel panel;
+
+    rt.start(canvas.bounds(), 1000u);
+    TEST_ASSERT_TRUE(vfs.isReadOnly(vfs::kSdMountPoint));
+    TEST_ASSERT_NULL(vfs.openWriteStream("/mnt/sd/books/blocked.txt"));
+
+    // Read SD book and advance one page while SD stays strictly read-only.
+    rt.commands().push(core::Command::openBook("/mnt/sd/books/sd_novel.txt"));
+    rt.processCommands();
+    rt.render(canvas, font, panel);
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 1200u));
+    rt.render(canvas, font, panel);
+    auto* rdr = static_cast<apps::ReaderScreen*>(rt.topScreen());
+    const uint32_t page2Offset = rdr->currentOffset();
+    TEST_ASSERT_GREATER_THAN_UINT32(0u, page2Offset);
+    TEST_ASSERT_TRUE(vfs.isReadOnly(vfs::kSdMountPoint));
+
+    // Entering Transfer via pushApp(kTransfer) (as Launcher does) activates TransferMode & unlocks SD writes.
+    rt.commands().push(core::Command::pushApp(core::AppId::kTransfer));
+    rt.processCommands();
+    TEST_ASSERT_TRUE(rt.state().transferActive);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::PowerState::kTransfer),
+                            static_cast<uint8_t>(rt.powerState()));
+    TEST_ASSERT_FALSE(vfs.isReadOnly(vfs::kSdMountPoint));
+
+    core::IStreamWriter* writer = vfs.openWriteStream("/mnt/sd/books/uploaded.txt");
+    TEST_ASSERT_NOT_NULL(writer);
+    const char* chunk1 = "Hello ";
+    const char* chunk2 = "SD Transfer!";
+    TEST_ASSERT_TRUE(writer->write(reinterpret_cast<const uint8_t*>(chunk1), std::strlen(chunk1)));
+    TEST_ASSERT_TRUE(writer->write(reinterpret_cast<const uint8_t*>(chunk2), std::strlen(chunk2)));
+    TEST_ASSERT_TRUE(writer->commit());
+    TEST_ASSERT_TRUE(vfs.exists("/mnt/sd/books/uploaded.txt"));
+
+    // Exiting TransferMode immediately restores SD read-only and reloads cached PageIndex from /var/cache/idx/.
+    rt.commands().push(core::Command::simple(core::CommandType::kExitTransfer));
+    rt.processCommands();
+    TEST_ASSERT_FALSE(rt.state().transferActive);
+    TEST_ASSERT_TRUE(vfs.isReadOnly(vfs::kSdMountPoint));
+    TEST_ASSERT_NULL(vfs.openWriteStream("/mnt/sd/books/blocked_after.txt"));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::AppId::kReader),
+                            static_cast<uint8_t>(rt.topScreen()->appId()));
+    rt.render(canvas, font, panel);
+    TEST_ASSERT_EQUAL_UINT32(page2Offset, rdr->currentOffset());
+    TEST_ASSERT_TRUE(rt.arena().reader()->pageIndex.loadedFromCache());
+
+    // Instant backward turn uses the reloaded cache without ticking.
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kPrev, 1500u));
+    rt.render(canvas, font, panel);
+    TEST_ASSERT_EQUAL_UINT32(0u, rdr->currentOffset());
+
+    // Deep sleep from TransferMode also re-locks SD read-only.
+    rt.commands().push(core::Command::simple(core::CommandType::kEnterTransfer));
+    rt.processCommands();
+    TEST_ASSERT_FALSE(vfs.isReadOnly(vfs::kSdMountPoint));
+    TEST_ASSERT_TRUE(rt.prepareForSleep(core::SleepReason::kManual));
+    TEST_ASSERT_TRUE(vfs.isReadOnly(vfs::kSdMountPoint));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_runtime_screen_stack_work_arena_and_idle_sleep);
@@ -896,5 +994,6 @@ int main() {
     RUN_TEST(test_cooperative_tasks_budget_cancel_error_and_panel_busy_deferral);
     RUN_TEST(test_random_navigation_and_repeated_turns);
     RUN_TEST(test_power_state_machine_deep_sleep_wake_recovery_and_diagnostics);
+    RUN_TEST(test_transfer_mode_sd_read_only_toggle_and_reader_page_index_cache);
     return UNITY_END();
 }

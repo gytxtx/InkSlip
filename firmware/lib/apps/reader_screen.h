@@ -41,6 +41,7 @@ private:
                                            uint32_t fontId) const;
     void drawPage(runtime::ReaderWorkspace& ws, gfx::Canvas& canvas, const gfx::FontRenderer& font,
                   core::Rect viewport, core::Rect damage);
+    void openPageIndexForLayout(runtime::ReaderWorkspace& ws, uint32_t idxHash);
     void reflowCurrentPage(const gfx::FontRenderer& font, core::Rect viewport);
     bool persistProgress(runtime::ScreenContext& ctx);
 
@@ -67,6 +68,7 @@ private:
     };
 
     runtime::WorkArena* arenaRef_ = nullptr;
+    vfs::MountTable* vfsRef_ = nullptr;
     runtime::ArenaHandle<runtime::ReaderWorkspace> wsHandle_{};
     ChapterScanTask chapterTask_{};
     const services::Config* cfgRef_ = nullptr;

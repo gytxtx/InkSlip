@@ -213,7 +213,7 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     if (const runtime::TransferWorkspace* ws = workspace()) {
         char buf[96];
         if (showWifiQr_ && ws->isApMode) {
-            gfx::QrCode::formatWifiPayload(ws->apSsid, "", buf, sizeof(buf));
+            gfx::QrCode::formatWifiPayload(ws->apSsid, ws->apPass, buf, sizeof(buf));
         } else {
             std::snprintf(buf, sizeof(buf), "%s", ws->url);
         }

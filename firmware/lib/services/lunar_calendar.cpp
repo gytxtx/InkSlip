@@ -157,26 +157,35 @@ void formatLunar(const LunarDate& lunar, char* out, size_t cap, bool english) {
         return;
     }
 
-    static const char* const kFestivals[7] = {
+    static const char kFestivals[7][10] INKSLIP_PROGMEM = {
         "除夕", "春节", "元宵节", "端午节", "七夕", "中秋节", "重阳节",
     };
     const auto fest = lunarFestivalOf(lunar);
-    const char* festName = (fest != LunarFestivalId::kNone)
-                               ? kFestivals[static_cast<size_t>(fest) - 1u]
-                               : nullptr;
+    char festBuf[10]{};
+    const char* festName = nullptr;
+    if (fest != LunarFestivalId::kNone) {
+        INKSLIP_PGM_STRNCPY(festBuf, kFestivals[static_cast<size_t>(fest) - 1u], sizeof(festBuf) - 1u);
+        festName = festBuf;
+    }
 
-    static const char* const kMonths[12] = {
+    static const char kMonths[12][7] INKSLIP_PROGMEM = {
         "正月", "二月", "三月", "四月", "五月", "六月",
         "七月", "八月", "九月", "十月", "冬月", "腊月",
     };
-    static const char* const kDays[30] = {
+    static const char kDays[30][7] INKSLIP_PROGMEM = {
         "初一", "初二", "初三", "初四", "初五", "初六", "初七", "初八", "初九", "初十",
         "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十",
         "廿一", "廿二", "廿三", "廿四", "廿五", "廿六", "廿七", "廿八", "廿九", "三十",
     };
-    const char* mStr = (lunar.month >= 1 && lunar.month <= 12) ? kMonths[lunar.month - 1] : "";
-    const char* dStr = (lunar.day >= 1 && lunar.day <= 30) ? kDays[lunar.day - 1] : "";
-    formatLunarWith(lunar, out, cap, "闰", festName, mStr, dStr);
+    char monthBuf[7]{};
+    char dayBuf[7]{};
+    if (lunar.month >= 1 && lunar.month <= 12) {
+        INKSLIP_PGM_STRNCPY(monthBuf, kMonths[lunar.month - 1], sizeof(monthBuf) - 1u);
+    }
+    if (lunar.day >= 1 && lunar.day <= 30) {
+        INKSLIP_PGM_STRNCPY(dayBuf, kDays[lunar.day - 1], sizeof(dayBuf) - 1u);
+    }
+    formatLunarWith(lunar, out, cap, "闰", festName, monthBuf, dayBuf);
 }
 
 }  // namespace services

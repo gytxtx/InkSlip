@@ -16,6 +16,7 @@ public:
     bool mount(const char* prefix, core::IVfsBackend* backend, bool forceReadOnly = false);
     bool unmount(const char* prefix);
     bool setReadOnly(const char* prefix, bool readOnly);
+    bool isReadOnly(const char* prefix) const;
     bool isMounted(const char* prefix) const;
 
     core::VfsStat stat(const char* vfsPath) const;
@@ -53,6 +54,7 @@ public:
     bool open(const MountTable& vfs, const char* vfsPath);
     void close();
     bool isOpen() const { return vfs_ != nullptr; }
+    const char* path() const { return path_; }
 
     uint32_t size() const override { return size_; }
     size_t readAt(uint32_t offset, uint8_t* dst, size_t len) const override;

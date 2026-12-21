@@ -39,10 +39,12 @@ struct TransferWorkspace {
     static constexpr size_t kIoBufBytes = 2048;
     uint8_t ioBuf[kIoBufBytes]{};
     char apSsid[32]{};
+    char apPass[16]{};
     char staIp[24]{};
     char url[48]{};
     char pairingPin[8]{};
     bool isApMode = false;
+    bool staConnecting = false;
     bool active = false;
 };
 

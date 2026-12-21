@@ -57,6 +57,19 @@ bool MountTable::setReadOnly(const char* prefix, bool readOnly) {
     return false;
 }
 
+bool MountTable::isReadOnly(const char* prefix) const {
+    if (!prefix) return true;
+    char norm[32];
+    if (!normalizePath(prefix, norm, sizeof(norm))) return true;
+    for (size_t i = 0; i < kMaxMounts; ++i) {
+        if (mounts_[i].backend && std::strcmp(mounts_[i].prefix, norm) == 0) {
+            return !mounts_[i].backend->isMounted() || mounts_[i].forceReadOnly ||
+                   mounts_[i].backend->isReadOnly();
+        }
+    }
+    return true;
+}
+
 bool MountTable::isMounted(const char* prefix) const {
     if (!prefix) return false;
     char norm[32];

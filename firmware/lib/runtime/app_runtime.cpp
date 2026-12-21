@@ -352,7 +352,18 @@ void AppRuntime::processCommands() {
     while (commands_.pop(cmd)) {
         switch (cmd.type) {
             case core::CommandType::kPushApp:
-                if (const auto* mod = registry_.find(cmd.appId)) {
+                if (cmd.appId == core::AppId::kTransfer) {
+                    if (state_.transferActive) break;
+                    const auto* tr = registry_.find(core::AppId::kTransfer);
+                    if (!tr || !pushScreen(tr->screen, false)) break;
+                    state_.transferActive = true;
+                    powerState_ = services::PowerState::kTransfer;
+                    if (vfs_ && vfs_->isMounted(vfs::kSdMountPoint)) {
+                        (void)vfs_->setReadOnly(vfs::kSdMountPoint, false);
+                    }
+                    syncSystemBar();
+                    if (hooks_.onEnterTransfer) hooks_.onEnterTransfer(hooks_.userData);
+                } else if (const auto* mod = registry_.find(cmd.appId)) {
                     (void)pushScreen(mod->screen, false);
                 } else {
                     ++transitionFailures_;
@@ -418,11 +429,15 @@ void AppRuntime::processCommands() {
                 if (!tr || !pushScreen(tr->screen, false)) break;
                 state_.transferActive = true;
                 powerState_ = services::PowerState::kTransfer;
+                if (vfs_ && vfs_->isMounted(vfs::kSdMountPoint)) {
+                    (void)vfs_->setReadOnly(vfs::kSdMountPoint, false);
+                }
                 syncSystemBar();
                 if (hooks_.onEnterTransfer) hooks_.onEnterTransfer(hooks_.userData);
                 break;
             }
             case core::CommandType::kExitTransfer:
+                if (vfs_) (void)vfs_->setReadOnly(vfs::kSdMountPoint, true);
                 if (state_.transferActive) {
                     state_.transferActive = false;
                     powerState_ = services::PowerState::kActive;
@@ -541,6 +556,7 @@ bool AppRuntime::prepareForSleep(core::SleepReason reason) {
     } else {
         tasks_.cancelAll();
     }
+    if (vfs_) (void)vfs_->setReadOnly(vfs::kSdMountPoint, true);
     if (state_.transferActive) {
         state_.transferActive = false;
         if (hooks_.onExitTransfer) hooks_.onExitTransfer(hooks_.userData);

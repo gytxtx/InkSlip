@@ -2,6 +2,7 @@
 
 #include "boards/board_select.h"
 #include "fhs_paths.h"
+#include "progmem.h"
 
 #if INKSLIP_TARGET_EMBEDDED
 #include <LittleFS.h>
@@ -19,12 +20,15 @@ bool VfsLittleFs::begin() {
 #endif
     if (mounted_) {
         // Ensure canonical Linux FHS directories exist (ADR-0009).
-        const char* dirs[] = {
+        static const char kFhsDirs[10][17] INKSLIP_PROGMEM = {
             "/etc", "/usr", "/usr/fonts", "/var", "/var/state",
             "/var/state/books", "/var/cache", "/var/cache/idx", "/books", "/fonts"
         };
-        for (const char* d : dirs) {
-            if (!LittleFS.exists(d) && !LittleFS.mkdir(d)) {
+        char dirBuf[17]{};
+        for (size_t i = 0; i < sizeof(kFhsDirs) / sizeof(kFhsDirs[0]); ++i) {
+            INKSLIP_PGM_STRNCPY(dirBuf, kFhsDirs[i], sizeof(dirBuf) - 1u);
+            dirBuf[sizeof(dirBuf) - 1u] = '\0';
+            if (!LittleFS.exists(dirBuf) && !LittleFS.mkdir(dirBuf)) {
                 LittleFS.end();
                 mounted_ = false;
                 break;
@@ -75,6 +79,7 @@ bool VfsLittleFs::writeAll(const char* relPath, const uint8_t* data, size_t len)
 
 bool VfsLittleFs::StreamWriter::open(const char* path) {
     abort();
+    if (!path || !path[0] || std::strlen(path) >= sizeof(path_)) return false;
     std::snprintf(path_, sizeof(path_), "%s", path);
     file_ = LittleFS.open(path_, "w");
     open_ = static_cast<bool>(file_);

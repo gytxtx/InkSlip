@@ -61,7 +61,7 @@ private:
     bool tryLoadFromVfs();
 
     vfs::MountTable* vfs_ = nullptr;
-    char cachePath_[128]{};
+    char cachePath_[64]{};
     Header header_{};
     uint32_t offsets_[kCacheCap]{};
     uint32_t basePage_ = 0u;

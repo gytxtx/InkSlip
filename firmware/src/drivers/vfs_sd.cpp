@@ -13,6 +13,7 @@
 #include <SD.h>
 #endif
 #include <cstdio>
+#include <cstring>
 
 namespace drivers {
 
@@ -142,7 +143,19 @@ bool VfsSd::begin() {
     }
 }
 
+void VfsSd::setReadOnly(bool ro) {
+    if (ro) {
+        abortWriteStream();
+    }
+    readOnly_ = ro;
+}
+
+void VfsSd::abortWriteStream() {
+    writer_.abort();
+}
+
 void VfsSd::end() {
+    abortWriteStream();
     if (!mounted_) return;
     BusGuard guard(bus_, BusMode::kSpiSd);
     if (!guard.acquired()) return;
@@ -227,9 +240,111 @@ bool VfsSd::writeAll(const char* relPath, const uint8_t* data, size_t len) {
     return wrote == len;
 }
 
-core::IStreamWriter* VfsSd::openWriteStream(const char* /*relPath*/) {
-    // SD card writes use chunked TransferMode uploads in M3 rather than ConfigStore streaming.
-    return nullptr;
+bool VfsSd::StreamWriter::open(VfsSd* owner, const char* relPath) {
+    abort();
+    if (!owner || !owner->mounted_ || owner->readOnly_ || !relPath || !relPath[0] ||
+        std::strlen(relPath) >= sizeof(path_)) {
+        return false;
+    }
+    BusGuard guard(owner->bus_, BusMode::kSpiSd);
+    if (!guard.acquired()) return false;
+#if defined(FIRMWARE_TARGET_ESP8266)
+    file_ = SDFS.open(relPath, "w");
+#else
+    file_ = SD.open(relPath, "w");
+#endif
+    if (!file_) {
+        owner->checkCardAliveLocked();
+        return false;
+    }
+    owner_ = owner;
+    std::snprintf(path_, sizeof(path_), "%s", relPath);
+    open_ = true;
+    failed_ = false;
+    platform::yieldCpu();
+    return true;
+}
+
+bool VfsSd::StreamWriter::write(const uint8_t* data, size_t len) {
+    if (!open_ || failed_ || !owner_ || !owner_->mounted_ || owner_->readOnly_) return false;
+    if (len == 0u) return true;
+    if (!data) {
+        failed_ = true;
+        return false;
+    }
+    BusGuard guard(owner_->bus_, BusMode::kSpiSd);
+    if (!guard.acquired()) {
+        failed_ = true;
+        return false;
+    }
+    const size_t wrote = file_.write(data, len);
+    platform::yieldCpu();
+    if (wrote != len) {
+        failed_ = true;
+        file_.close();
+        open_ = false;
+        owner_->checkCardAliveLocked();
+        if (owner_->mounted_ && path_[0]) {
+#if defined(FIRMWARE_TARGET_ESP8266)
+            (void)SDFS.remove(path_);
+#else
+            (void)SD.remove(path_);
+#endif
+        }
+        path_[0] = '\0';
+        return false;
+    }
+    return true;
+}
+
+bool VfsSd::StreamWriter::commit() {
+    if (!open_ || !owner_) return false;
+    if (failed_ || !owner_->mounted_ || owner_->readOnly_) {
+        abort();
+        return false;
+    }
+    BusGuard guard(owner_->bus_, BusMode::kSpiSd);
+    if (!guard.acquired()) {
+        abort();
+        return false;
+    }
+    file_.flush();
+    file_.close();
+    open_ = false;
+    failed_ = false;
+    path_[0] = '\0';
+    platform::yieldCpu();
+    return true;
+}
+
+void VfsSd::StreamWriter::abort() {
+    if (!open_ && path_[0] == '\0') {
+        failed_ = false;
+        return;
+    }
+    if (owner_ && owner_->mounted_) {
+        BusGuard guard(owner_->bus_, BusMode::kSpiSd);
+        if (guard.acquired()) {
+            if (open_) {
+                file_.close();
+            }
+            if (!owner_->readOnly_ && path_[0]) {
+#if defined(FIRMWARE_TARGET_ESP8266)
+                (void)SDFS.remove(path_);
+#else
+                (void)SD.remove(path_);
+#endif
+            }
+        }
+    }
+    open_ = false;
+    failed_ = false;
+    path_[0] = '\0';
+}
+
+core::IStreamWriter* VfsSd::openWriteStream(const char* relPath) {
+    if (!mounted_ || readOnly_ || !relPath) return nullptr;
+    return writer_.open(this, relPath) ? &writer_ : nullptr;
 }
 
 bool VfsSd::mkdir(const char* relPath) {
