@@ -166,7 +166,7 @@ public:
     }
     void setInverted(bool inv) override { inverted = inv; }
     void powerOff() override {}
-    void hibernate() override {}
+    core::Status hibernate() override { return core::Status::Ok(); }
     uint32_t flushes = 0;
     core::RefreshMode lastMode = core::RefreshMode::kNone;
     core::Rect lastDirty{};
@@ -423,56 +423,47 @@ bool screenSnapshot(void*, const uint8_t*& data, size_t& bytes, uint16_t& width,
     return true;
 }
 
-void handleSleep(void*, core::SleepReason reason) {
-    // Hardware deep-sleep teardown sequence (ADR-0019):
-    // 1. Re-lock SD read-only, stop network activity and settle any in-flight refresh before touching gFb
-    gLittleFs.finishReads();
-    gTransferStartPending = false;
-    gTransferStopPending = false;
-    gVfs.setReadOnly(vfs::kSdMountPoint, true);
-    gSd.setReadOnly(true);
-    net::stopTransfer();
-    (void)gPanel.waitIdle(4500u);
-    // 2. Render StandbyScreen while VFS is still readable (e.g. MemoSlip/Wallpaper)
+core::Status prepareStandby(core::SleepReason reason, bool clearScreen) {
+    // A long press can still be holding GPIO5 when it requests sleep.
+    if (!gBus.waitSharedKeysReleased(1500u)) return core::Status::Fail(core::ErrorCode::kBusy);
+    if (!gPanel.waitIdle(4500u)) return core::Status::Fail(core::ErrorCode::kTimeout);
     gfx::Canvas canvas = gFb.makeCanvas();
-    gfx::FontRenderer font(&gEmergencyFont);
-    apps::renderStandbyScreen(canvas, font, gRuntime.config(), gRuntime.state(), gVfs, reason);
-    // 3. Release MicroSD handles before panel hibernate & deep sleep
-    gSd.end();
-    // 4. Flush panel with bounded BUSY timeout, then hibernate panel and return bus to kIdle
-    if (!gPanel.flush(canvas.data(), canvas.physWidth(), canvas.physHeight(), false,
-                      core::RefreshMode::kFullClean, canvas.bounds()) ||
-        !gPanel.waitIdle(4500u)) {
-        Serial.println(F("standby flush failed"));
+    if (clearScreen) {
+        canvas.clear(true);
+    } else {
+        gfx::FontRenderer font(&gEmergencyFont);
+        apps::renderStandbyScreen(canvas, font, gRuntime.config(), gRuntime.state(), gVfs, reason);
     }
-    gTelemetry.report(gRuntime, gPanel, gSd, millis(), true);
-    Serial.flush();
-    gPanel.hibernate();
-    gBus.release();
-    platform::deepSleepForever();
+    if (!gPanel.flush(canvas.data(), canvas.physWidth(), canvas.physHeight(), false,
+                      core::RefreshMode::kFullClean, canvas.bounds())) {
+        return core::Status::Fail(core::ErrorCode::kIoError);
+    }
+    return gPanel.hibernate();  // Includes bounded completion of both RAM writes.
 }
 
-void handleStorageClear(void*) {
+core::Status handleSleep(void*, core::SleepReason reason, bool clearScreen) {
     gLittleFs.finishReads();
     gTransferStartPending = false;
     gTransferStopPending = false;
-    gVfs.setReadOnly(vfs::kSdMountPoint, true);
-    gSd.setReadOnly(true);
     net::stopTransfer();
-    gSd.end();
-    (void)gPanel.waitIdle(4500u);
-    gfx::Canvas canvas = gFb.makeCanvas();
-    canvas.clear(true);
-    if (!gPanel.flush(canvas.data(), canvas.physWidth(), canvas.physHeight(), false,
-                      core::RefreshMode::kFullClean, canvas.bounds()) ||
-        !gPanel.waitIdle(4500u)) {
-        Serial.println(F("standby flush failed"));
+    gSd.setReadOnly(true);
+    auto status = prepareStandby(reason, clearScreen);
+    if (!status.ok() && reason == core::SleepReason::kLowBattery) {
+        (void)gPanel.hibernate();  // Last bounded attempt before emergency sleep.
     }
+    if ((status.ok() || reason == core::SleepReason::kLowBattery) && !gSd.end()) {
+        status = core::Status::Fail(core::ErrorCode::kBusy);
+    }
+    if (!status.ok()) {
+        Serial.println(F("standby failed"));
+        if (reason != core::SleepReason::kLowBattery) return status;
+        gRuntime.recordError(status);
+    }
+    gBus.stopSpi();
     gTelemetry.report(gRuntime, gPanel, gSd, millis(), true);
     Serial.flush();
-    gPanel.hibernate();
-    gBus.release();
     platform::deepSleepForever();
+    return core::Status::Ok();
 }
 
 void handleReboot(void*) { platform::reboot(); }
@@ -497,7 +488,6 @@ void setup() {
     runtime::RuntimeHooks hooks{};
     hooks.microsNow = []() -> uint32_t { return micros(); };
     hooks.onSleep = handleSleep;
-    hooks.onStorageClear = handleStorageClear;
     hooks.onEnterTransfer = handleEnterTransfer;
     hooks.onExitTransfer = handleExitTransfer;
     hooks.onSyncUtcSeconds = syncUtcSeconds;

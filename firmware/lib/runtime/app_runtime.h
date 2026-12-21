@@ -21,8 +21,7 @@ namespace runtime {
 // Platform side-effect callbacks invoked by AppRuntime when draining CommandQueue.
 struct RuntimeHooks {
     void* userData = nullptr;
-    void (*onSleep)(void* userData, core::SleepReason reason) = nullptr;
-    void (*onStorageClear)(void* userData) = nullptr;
+    core::Status (*onSleep)(void* userData, core::SleepReason reason, bool clearScreen) = nullptr;
     void (*onEnterTransfer)(void* userData) = nullptr;
     void (*onExitTransfer)(void* userData) = nullptr;
     uint32_t (*microsNow)() = nullptr;
@@ -104,6 +103,7 @@ public:
 private:
     ScreenContext makeContext();
     bool persistTop();
+    bool prepareShutdown(core::SleepReason reason, bool clearScreen);
     bool pushScreen(IScreen* screen, bool allowReenter = false);
     bool popScreen();
     bool replaceScreen(IScreen* screen);

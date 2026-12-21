@@ -164,7 +164,7 @@ public:
     }
     void setInverted(bool) override {}
     void powerOff() override {}
-    void hibernate() override {}
+    core::Status hibernate() override { return core::Status::Ok(); }
     uint32_t flushes = 0;
 };
 

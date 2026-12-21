@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include "types.h"
+#include "status.h"
 
 namespace core {
 
@@ -22,7 +23,7 @@ public:
     virtual bool consumeCompleteError() { return false; }
     virtual void setInverted(bool inverted) = 0;
     virtual void powerOff() = 0;
-    virtual void hibernate() = 0;
+    virtual Status hibernate() = 0;
 };
 
 // Random-access read stream for External Font streaming and Document sources.

@@ -467,6 +467,8 @@ const char kS_189_0[] I18N_PROGMEM = "界面栈已满";
 const char kS_189_1[] I18N_PROGMEM = "Screen stack full";
 const char kS_190_0[] I18N_PROGMEM = "保存失败 - 已取消休眠";
 const char kS_190_1[] I18N_PROGMEM = "Save failed - sleep aborted";
+const char kS_191_0[] I18N_PROGMEM = "休眠失败 - 请重试";
+const char kS_191_1[] I18N_PROGMEM = "Sleep failed - retry";
 const char* const kStrings[kStrCount][kLangCount] I18N_PROGMEM = {
     {kS_0_0, kS_0_1},
     {kS_1_0, kS_1_1},
@@ -659,6 +661,7 @@ const char* const kStrings[kStrCount][kLangCount] I18N_PROGMEM = {
     {kS_188_0, kS_188_1},
     {kS_189_0, kS_189_1},
     {kS_190_0, kS_190_1},
+    {kS_191_0, kS_191_1},
 };
 
 const char kWd_0_0[] I18N_PROGMEM = "周日";

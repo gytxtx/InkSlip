@@ -105,7 +105,7 @@ InkSlip/
   4. 在 `tick()` 中推进单步有界协作任务（[ADR-0016](adr/0016-cooperative-bounded-tasks.md)）
   5. 调用 `Compositor::commit()` 完成脏区重绘与原子刷屏（面板忙时让出、刷屏失败保留脏区）
   6. 依据 `PowerState`（`Active` / `Idle` / `Transfer` / `PreparingSleep` / `DeepSleep`）与 `IAppModule` 休眠策略调节 CPU 频点或进入深睡（[ADR-0019](adr/0019-power-state-machine-and-diagnostics.md)）
-- **四阶段页面生命周期与所有权（[ADR-0014](adr/0014-screen-lifecycle-and-arena-ownership.md)）**：`IScreen` 明确区分 `onEnter`、`onSuspend`、`onResume`、`onExit` 及 `persistBeforeModeChange`；打开普通 `Overlay` 不挂起底层 `Screen`、不释放 `WorkArena`；进入 `TransferMode` 或常规休眠前强制落盘阅读状态，落盘失败中止切换并保留可恢复状态。
+- **四阶段页面生命周期与所有权（[ADR-0014](adr/0014-screen-lifecycle-and-arena-ownership.md)）**：`IScreen` 明确区分 `onEnter`、`onSuspend`、`onResume`、`onExit` 及 `persistBeforeModeChange`；打开普通 `Overlay` 不挂起底层 `Screen`、不释放 `WorkArena`；进入 `TransferMode` 或常规休眠前强制落盘阅读状态，落盘失败中止切换并保留可恢复状态。常规休眠或 StorageClear 在外设收尾失败时恢复界面并提示重试，低电量采用有界紧急休眠。
 - **`IAppModule` 静态注册表**：每个顶层应用声明 `{id, title, icon24Pgm, requiredCaps, showInLauncher, screen, onActivate, onDeactivate, onBackgroundTick}`。`LauncherScreen` 动态遍历已注册且满足当前板型能力的模块生成网格；新增功能无需修改主循环或首页代码。
 - **`WorkArena` 互斥工作区（[ADR-0012](adr/0012-mode-scoped-work-arena.md)、[ADR-0014](adr/0014-screen-lifecycle-and-arena-ownership.md)）**：阅读缓存（章节表 + 外置字库 LRU）、文件浏览目录项表与传书流式读写缓冲按模式互斥激活，通过带世代号 `ArenaHandle<T>` 访问，切出前显式析构旧对象并递增世代，阻断野指针与越权释放。
 - **核心零堆错误处理（[ADR-0015](adr/0015-zero-heap-error-and-fault-recovery.md)）**：`core::Status`（4 B）与 `core::Result<T>` 覆盖 11 类错误码与三类严重度，与界面本地化文案严格解耦，不依赖 C++ 异常。

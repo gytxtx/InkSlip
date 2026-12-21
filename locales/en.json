@@ -242,7 +242,8 @@
         "readError": "Read error - storage unavailable",
         "readErrorHint": "Press Back or Home to recover",
         "stackFull": "Screen stack full",
-        "sleepAborted": "Save failed - sleep aborted"
+        "sleepAborted": "Save failed - sleep aborted",
+        "standbyFailed": "Sleep failed - retry"
       }
     },
     "weekdays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],

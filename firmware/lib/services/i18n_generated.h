@@ -222,6 +222,7 @@ enum class StrId : uint16_t {
     kErrorReadErrorHint,
     kErrorStackFull,
     kErrorSleepAborted,
+    kErrorStandbyFailed,
     kCount,
 };
 

@@ -331,13 +331,19 @@ void PanelIl3820::powerOff() {
     waitBusy(1000u);
 }
 
-void PanelIl3820::hibernate() {
-    (void)waitIdle(4500u);
+core::Status PanelIl3820::hibernate() {
+    if (!waitIdle(4500u)) return core::Status::Fail(core::ErrorCode::kTimeout);
     drivers::BusGuard guard(bus_, drivers::BusMode::kSpiEpd);
-    if (!guard.acquired() || !initialized_) return;
-    sendCommand(0x10u);  // Enter Deep Sleep mode
+    if (!guard.acquired()) return guard.status();
+    if (!initialized_) return core::Status::Fail(core::ErrorCode::kIoError);
+    if (!waitBusy(1000u)) {
+        initialized_ = false;
+        return core::Status::Fail(core::ErrorCode::kTimeout);
+    }
+    sendCommand(0x10u);
     sendData(0x01u);
     initialized_ = false;
+    return core::Status::Ok();
 }
 
 }  // namespace panels
@@ -354,7 +360,7 @@ bool PanelIl3820::pollComplete() { return true; }
 bool PanelIl3820::consumeCompleteError() { return false; }
 bool PanelIl3820::waitIdle(uint32_t) { return true; }
 void PanelIl3820::powerOff() {}
-void PanelIl3820::hibernate() { initialized_ = false; }
+core::Status PanelIl3820::hibernate() { return core::Status::Ok(); }
 
 }  // namespace panels
 

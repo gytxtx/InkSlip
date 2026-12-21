@@ -486,8 +486,7 @@ void AppRuntime::processCommands() {
                 (void)prepareForSleep(cmd.sleepReason);
                 break;
             case core::CommandType::kStorageClear:
-                if (!persistTop()) break;
-                if (hooks_.onStorageClear) hooks_.onStorageClear(hooks_.userData);
+                (void)prepareShutdown(core::SleepReason::kManual, true);
                 break;
             case core::CommandType::kFullRefresh:
                 compositor_.invalidateFull(true);
@@ -579,6 +578,10 @@ services::IdlePowerPlan AppRuntime::computePowerPlan(uint32_t nowMs, bool keyDow
 }
 
 bool AppRuntime::prepareForSleep(core::SleepReason reason) {
+    return prepareShutdown(reason, false);
+}
+
+bool AppRuntime::prepareShutdown(core::SleepReason reason, bool clearScreen) {
     powerState_ = services::PowerState::kPreparingSleep;
     if (IScreen* top = topScreen()) {
         ScreenContext ctx = makeContext();
@@ -596,6 +599,7 @@ bool AppRuntime::prepareForSleep(core::SleepReason reason) {
             return false;
         }
         tasks_.cancelAll();
+        dismissActiveOverlay();
         top->onSuspend(ctx);
         notifyModuleDeactivate(top->appId());
     } else {
@@ -611,10 +615,36 @@ bool AppRuntime::prepareForSleep(core::SleepReason reason) {
         if (hooks_.onExitTransfer) hooks_.onExitTransfer(hooks_.userData);
     }
     arena_.release();
+    const auto status = hooks_.onSleep ? hooks_.onSleep(hooks_.userData, reason, clearScreen)
+                                       : core::Status::Ok();
+    if (!status.ok()) {
+        // The hardware has stopped the network. Resume the previous screen
+        // instead of leaving a disconnected TransferScreen on top.
+        ++transitionFailures_;
+        recordError(status);
+        sleepRequested_ = false;
+        powerState_ = services::PowerState::kActive;
+        lastInteractionMs_ = state_.nowMs;
+        if (++activeScreenGen_ == 0u) ++activeScreenGen_;
+        if (topScreen()) {
+            ScreenContext ctx = makeContext();
+            if (stackDepth_ > 1u && topScreen()->appId() == core::AppId::kTransfer) {
+                topScreen()->onExit(ctx);
+                --stackDepth_;
+            }
+            notifyModuleActivate(topScreen()->appId());
+            topScreen()->onResume(ctx);
+            syncScreenChrome(true);
+        }
+        compositor_.showToast(
+            services::i18n::tr(services::i18n::langFromConfig(config_.locale),
+                               services::i18n::StrId::kErrorStandbyFailed),
+            state_.nowMs, 2500u);
+        return false;
+    }
     sleepRequested_ = true;
     sleepReason_ = reason;
     powerState_ = services::PowerState::kDeepSleep;
-    if (hooks_.onSleep) hooks_.onSleep(hooks_.userData, reason);
     return true;
 }
 

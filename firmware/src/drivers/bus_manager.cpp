@@ -195,10 +195,7 @@ bool BusManager::acquire(BusMode next) {
                 if (!usesSharedGpio5()) digitalWrite(board::kPinSdCs, HIGH);
             }
             if constexpr (board::kHasSharedSpiI2cBus) {
-                if (spiStarted_) {
-                    platform::spiEnd();
-                    spiStarted_ = false;
-                }
+                stopSpi();
             }
             if constexpr (board::kPinSensorPwrEn >= 0) {
                 if (next != BusMode::kI2cRtc) {
@@ -235,6 +232,30 @@ bool BusManager::trySensor(BusMode mode) {
         return false;
     }
     return true;
+}
+
+bool BusManager::waitSharedKeysReleased(uint32_t timeoutMs) const {
+    if (mode_ != BusMode::kIdle) return false;
+    const uint32_t start = platform::millisNow();
+    while (true) {
+        bool held = false;
+        if constexpr (board::kHasMidKey && board::kPinKeyMid == board::kPinEpdDc) {
+            held = digitalRead(board::kPinKeyMid) == LOW;
+        }
+        if constexpr (board::kHasDualRightKeyAutoDetect) {
+            held |= usesSharedGpio5() && digitalRead(board::kPinSdCs) == LOW;
+        }
+        if (!held) return true;
+        if (platform::millisNow() - start >= timeoutMs) return false;
+        platform::delayMs(5u);
+    }
+}
+
+void BusManager::stopSpi() {
+    if (mode_ == BusMode::kIdle && spiStarted_) {
+        platform::spiEnd();
+        spiStarted_ = false;
+    }
 }
 
 void BusManager::release() {

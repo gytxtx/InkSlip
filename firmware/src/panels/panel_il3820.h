@@ -24,7 +24,7 @@ public:
     bool waitIdle(uint32_t timeoutMs = 4500u);
     void setInverted(bool inverted) override { inverted_ = inverted; }
     void powerOff() override;
-    void hibernate() override;
+    core::Status hibernate() override;
 
 private:
     bool resetHardware();

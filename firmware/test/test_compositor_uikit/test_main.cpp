@@ -28,7 +28,7 @@ public:
     }
     void setInverted(bool inv) override { inverted = inv; }
     void powerOff() override {}
-    void hibernate() override {}
+    core::Status hibernate() override { return core::Status::Ok(); }
 
     bool failNextFlush = false;
     uint32_t flushCount = 0;
@@ -311,7 +311,7 @@ void test_async_panel_busy_completion_and_timeout_recovery() {
         }
         void setInverted(bool) override {}
         void powerOff() override {}
-        void hibernate() override {}
+        core::Status hibernate() override { return core::Status::Ok(); }
 
         bool busy = false;
         bool failOnComplete = false;

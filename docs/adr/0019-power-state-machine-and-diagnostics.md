@@ -16,11 +16,11 @@ status: accepted
      2. 调用当前页面 `persistBeforeModeChange()` 落盘阅读进度与书签；常规/空闲休眠下若落盘失败则中止休眠并恢复 `kActive` 状态提示重试（`kLowBattery` 低电紧急休眠除外）。
      3. 取消全部协作后台任务（`tasks_.cancelAll()`）。
      4. 调用栈顶页面 `onSuspend()` 与模块 `onDeactivate()`，释放 `WorkArena` 及活动流引用。
-     5. 置 `kDeepSleep` 并触发硬件休眠回调。
+     5. 在 `kPreparingSleep` 调用硬件收尾，只有成功或低电量紧急兜底才进入深睡。普通休眠或 StorageClear 收尾失败时终止 TransferMode，恢复可用 Screen、重建工作区、全刷并提示重试。
    - **硬件层（`main.cpp::handleSleep`）**：
      1. 关闭 Wi-Fi / 网络服务（`platform::stopNetwork()`）。
-     2. 卸载并关闭 MicroSD（`gSd.end()`），释放文件句柄。
-     3. 渲染 `StandbyScreen` 并以有限超时刷屏，随后发送面板休眠指令（`gPanel.hibernate()`）。
+     2. 取消未完成的上传并等待共享按键释放和已有刷新完成，限制等待时间。
+     3. 渲染 `StandbyScreen` 或 StorageClear 白屏，限时刷屏并检查面板休眠命令提交结果。成功后卸载 MicroSD，确保失败恢复时仍可读取书籍。
      4. 确保共享总线回到 `kIdle`（`gBus.release()`）。
      5. 进入芯片深度休眠（`platform::deepSleepForever()`）。
 3. **深睡唤醒恢复原则**：

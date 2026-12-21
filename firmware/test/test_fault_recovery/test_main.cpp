@@ -217,7 +217,7 @@ public:
     }
     void setInverted(bool) override {}
     void powerOff() override {}
-    void hibernate() override {}
+    core::Status hibernate() override { return core::Status::Ok(); }
 };
 
 // Fake bus arbiter verifying bounded retries and guaranteed kIdle release on acquisition failure.

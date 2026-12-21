@@ -22,7 +22,7 @@ public:
     }
     void setInverted(bool inv) override { inverted = inv; }
     void powerOff() override {}
-    void hibernate() override {}
+    core::Status hibernate() override { return core::Status::Ok(); }
     uint32_t flushes = 0;
     core::RefreshMode lastMode = core::RefreshMode::kNone;
     bool inverted = false;
@@ -671,7 +671,7 @@ void test_cooperative_tasks_budget_cancel_error_and_panel_busy_deferral() {
         bool pollComplete() override { return !busy; }
         void setInverted(bool) override {}
         void powerOff() override {}
-        void hibernate() override {}
+        core::Status hibernate() override { return core::Status::Ok(); }
     };
 
     vfs::MountTable vfs;
@@ -810,6 +810,66 @@ void test_power_state_machine_deep_sleep_wake_recovery_and_diagnostics() {
         TEST_ASSERT_EQUAL_UINT32(savedOffset,
                                  static_cast<apps::ReaderScreen*>(rt2.topScreen())->currentOffset());
     }
+}
+
+void test_failed_standby_restores_reader_and_allows_retry() {
+    MemBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    uint8_t data[1800];
+    std::memset(data, 'a', sizeof(data));
+    TEST_ASSERT_TRUE(vfs.writeAll("/books/retry.txt", data, sizeof(data)));
+
+    struct Probe { bool clear = false; bool ready = false; } probe;
+    runtime::RuntimeHooks hooks{};
+    hooks.userData = &probe;
+    hooks.onSleep = [](void* user, core::SleepReason, bool clear) {
+        auto& p = *static_cast<Probe*>(user);
+        p.clear = clear;
+        return p.ready ? core::Status::Ok() : core::Status::Fail(core::ErrorCode::kTimeout);
+    };
+    runtime::AppRuntime rt{};
+    rt.init(&vfs, core::kCapWifi, hooks);
+    apps::registerAllApps(rt);
+    static gfx::StaticFramebuffer<296, 128> fb;
+    auto canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    DummyPanel panel;
+    rt.start(canvas.bounds(), 1000u);
+    rt.commands().push(core::Command::openBook("/books/retry.txt"));
+    rt.processCommands();
+    rt.render(canvas, font, panel);
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 1200u));
+    auto* reader = static_cast<apps::ReaderScreen*>(rt.topScreen());
+    const auto offset = reader->currentOffset();
+    TEST_ASSERT_GREATER_THAN_UINT32(0, offset);
+    for (bool transfer : {false, true}) {
+        if (transfer) {
+            rt.commands().push(core::Command::simple(core::CommandType::kEnterTransfer));
+            rt.processCommands();
+            TEST_ASSERT_TRUE(rt.state().transferActive);
+        }
+        const auto gen = rt.activeScreenGeneration();
+        TEST_ASSERT_FALSE(rt.prepareForSleep(core::SleepReason::kManual));
+        TEST_ASSERT_FALSE(rt.sleepRequested());
+        TEST_ASSERT_FALSE(rt.state().transferActive);
+        TEST_ASSERT_TRUE(rt.powerState() == services::PowerState::kActive);
+        TEST_ASSERT_TRUE(rt.lastError().code == core::ErrorCode::kTimeout);
+        TEST_ASSERT_NOT_EQUAL_UINT32(gen, rt.activeScreenGeneration());
+        TEST_ASSERT_EQUAL_PTR(reader, rt.topScreen());
+        TEST_ASSERT_NOT_NULL(rt.arena().reader());
+        TEST_ASSERT_TRUE(rt.render(canvas, font, panel) == core::RefreshMode::kFullClean);
+        TEST_ASSERT_EQUAL_UINT32(offset, reader->currentOffset());
+    }
+    rt.commands().push(core::Command::simple(core::CommandType::kStorageClear));
+    rt.processCommands();
+    TEST_ASSERT_TRUE(probe.clear);
+    TEST_ASSERT_FALSE(rt.sleepRequested());
+    probe.ready = true;
+    TEST_ASSERT_TRUE(rt.prepareForSleep(core::SleepReason::kManual));
+    TEST_ASSERT_FALSE(probe.clear);
+    TEST_ASSERT_TRUE(rt.sleepRequested());
 }
 
 void test_random_navigation_and_repeated_turns() {
@@ -992,6 +1052,7 @@ int main() {
     RUN_TEST(test_work_arena_generation_handles_stale_events_and_stack_limits);
     RUN_TEST(test_storage_failure_during_reader_to_transfer_aborts_cleanly_and_allows_retry);
     RUN_TEST(test_cooperative_tasks_budget_cancel_error_and_panel_busy_deferral);
+    RUN_TEST(test_failed_standby_restores_reader_and_allows_retry);
     RUN_TEST(test_random_navigation_and_repeated_turns);
     RUN_TEST(test_power_state_machine_deep_sleep_wake_recovery_and_diagnostics);
     RUN_TEST(test_transfer_mode_sd_read_only_toggle_and_reader_page_index_cache);

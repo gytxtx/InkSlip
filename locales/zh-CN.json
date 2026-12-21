@@ -242,7 +242,8 @@
         "readError": "读取失败 - 存储不可用",
         "readErrorHint": "按返回或主页键恢复",
         "stackFull": "界面栈已满",
-        "sleepAborted": "保存失败 - 已取消休眠"
+        "sleepAborted": "保存失败 - 已取消休眠",
+        "standbyFailed": "休眠失败 - 请重试"
       }
     },
     "weekdays": ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],

@@ -25,6 +25,8 @@ public:
     bool acquire(BusMode mode);
     bool trySensor(BusMode mode);
     void release();
+    bool waitSharedKeysReleased(uint32_t timeoutMs) const;
+    void stopSpi();
 
     BusMode mode() const { return mode_; }
     bool isMiddleKeySafeToRead() const;
