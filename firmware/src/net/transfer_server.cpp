@@ -28,6 +28,7 @@ using HttpServer = WebServer;
 #include "net/wifi_manager.h"
 #include "platform/platform_hal.h"
 #include "request_policy.h"
+#include "resource_package.h"
 
 namespace net {
 
@@ -96,6 +97,9 @@ public:
         server_.on(api::kPathFsDelete, HTTP_DELETE, []() { self().handleFsDelete(); });
         server_.on(api::kPathBookStateGet, HTTP_GET, []() { self().handleBookStateGet(); });
         server_.on(api::kPathBookStateDelete, HTTP_DELETE, []() { self().handleBookStateDelete(); });
+        server_.on(api::kPathFontsList, HTTP_GET, []() { self().handleFontsList(); });
+        server_.on(api::kPathFontsSetActive, HTTP_PUT, []() { self().handleFontsSetActive(); });
+        server_.on(api::kPathFontsInstallSystem, HTTP_POST, []() { self().handleFontsInstallSystem(); });
         server_.on(api::kPathWeatherPut, HTTP_PUT, []() { self().handleWeatherPut(); });
         server_.on(api::kPathMemoGet, HTTP_GET, []() { self().handleMemoGet(); });
         server_.on(api::kPathMemoPut, HTTP_PUT, []() { self().handleMemoPut(); });
@@ -587,6 +591,120 @@ private:
         reader::BookRepository repo(*rt_.vfs());
         if (!repo.deleteBookState(path)) {
             sendError(api::kErrNotFound, api::kErrNotFoundStatus);
+            return;
+        }
+        sendOk();
+    }
+
+    bool appendFonts(const char* dir, bool system, runtime::TransferWorkspace& ws, size_t& count) {
+        if (!rt_.vfs() || count >= runtime::TransferWorkspace::kMaxFileEntries) return true;
+        core::VfsDirEntry entries[runtime::TransferWorkspace::kMaxFileEntries];
+        const size_t n = rt_.vfs()->listDir(dir, entries,
+                                             runtime::TransferWorkspace::kMaxFileEntries);
+        for (size_t i = 0; i < n && count < runtime::TransferWorkspace::kMaxFileEntries; ++i) {
+            if (entries[i].isDir || !vfs::hasExtensionIgnoreCase(entries[i].name, ".rfnt")) continue;
+            char path[vfs::MountTable::kMaxPathLen];
+            if (!vfs::joinPath(dir, entries[i].name, path, sizeof(path))) continue;
+            std::snprintf(ws.fileEntries[count].name, sizeof(ws.fileEntries[count].name), "%s", path);
+            ws.fileEntries[count].size = entries[i].size;
+            ws.fileEntries[count].isDir = system;
+            ++count;
+        }
+        return true;
+    }
+
+    void handleFontsList() {
+        if (!authorize(services::AuthLevel::kToken, false)) return;
+        runtime::TransferWorkspace* ws = rt_.arena().transfer();
+        if (!ws || !rt_.vfs()) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        size_t count = 0u;
+        appendFonts(vfs::kSystemFontsDir, true, *ws, count);
+        appendFonts(vfs::kFontsDir, false, *ws, count);
+        appendFonts(vfs::kSdFontsDir, false, *ws, count);
+        beginJson(200);
+        JsonWriter w;
+        w.begin(sink, &server_);
+        w.objectStart();
+        w.key(PGM_C(api::kModelFontsListResponseActivePath));
+        w.str(rt_.config().activeFontPath);
+        w.key(PGM_C(api::kModelFontsListResponseEntries));
+        w.arrayStart();
+        for (size_t i = 0; i < count; ++i) {
+            const auto& entry = ws->fileEntries[i];
+            w.objectStart();
+            w.key(PGM_C(api::kModelFontEntryPath));
+            w.str(entry.name);
+            w.key(PGM_C(api::kModelFontEntrySize));
+            w.u32(entry.size);
+            const bool system = vfs::pathHasPrefix(entry.name, vfs::kSystemFontsDir);
+            w.key(PGM_C(api::kModelFontEntrySystem));
+            w.boolean(system);
+            w.key(PGM_C(api::kModelFontEntryValid));
+            w.boolean(services::ResourcePackageValidator::validateRfntFile(*rt_.vfs(), entry.name).ok());
+            w.objectEnd();
+        }
+        w.arrayEnd();
+        w.objectEnd();
+        endJson(w);
+    }
+
+    void handleFontsSetActive() {
+        if (!authorize(services::AuthLevel::kToken, true)) return;
+        String body = server_.arg(String(F("plain")));
+        char raw[vfs::MountTable::kMaxPathLen];
+        char path[vfs::MountTable::kMaxPathLen];
+        if (body.length() == 0u || body.length() > 220u ||
+            !services::jsonFindString(body.c_str(), "path", raw, sizeof(raw)) ||
+            !vfs::normalizePath(raw, path, sizeof(path)) ||
+            (!vfs::isUserVisiblePath(path) && !vfs::pathHasPrefix(path, vfs::kSystemFontsDir)) ||
+            services::ResourcePackageValidator::validateRfntFile(*rt_.vfs(), path).ok() == false) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        std::snprintf(rt_.config().activeFontPath, sizeof(rt_.config().activeFontPath), "%s", path);
+        if (!rt_.commands().push(core::Command::simple(core::CommandType::kSaveConfig))) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        sendOk();
+    }
+
+    void handleFontsInstallSystem() {
+        if (!authorize(services::AuthLevel::kToken, true)) return;
+        if (!rt_.vfs()) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        const char* source = rt_.vfs()->exists("/mnt/sd/fonts/fusion12.rfnt")
+                                 ? "/mnt/sd/fonts/fusion12.rfnt"
+                                 : (rt_.vfs()->exists("/fonts/fusion12.rfnt") ? "/fonts/fusion12.rfnt" : nullptr);
+        runtime::TransferWorkspace* ws = rt_.arena().transfer();
+        if (!source || !ws || !ws->bookStream.open(*rt_.vfs(), source)) {
+            sendError(api::kErrNotFound, api::kErrNotFoundStatus);
+            return;
+        }
+        core::IStreamWriter* writer = rt_.vfs()->openWriteStream("/usr/fonts/.fusion12.tmp");
+        if (!writer) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        bool ok = true;
+        uint32_t offset = 0u;
+        while (offset < ws->bookStream.size()) {
+            const size_t want = (ws->bookStream.size() - offset) < sizeof(ws->ioBuf)
+                                    ? ws->bookStream.size() - offset : sizeof(ws->ioBuf);
+            const size_t got = ws->bookStream.readAt(offset, ws->ioBuf, want);
+            if (got == 0u || !writer->write(ws->ioBuf, got)) { ok = false; break; }
+            offset += static_cast<uint32_t>(got);
+            platform::yieldCpu();
+        }
+        if (ok) ok = writer->commit(); else writer->abort();
+        if (!ok || !services::ResourcePackageValidator::installValidatedFont(
+                       *rt_.vfs(), "/usr/fonts/.fusion12.tmp", vfs::kSystemDefaultFont).ok()) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
             return;
         }
         sendOk();

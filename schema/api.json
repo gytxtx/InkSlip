@@ -94,6 +94,16 @@
       { "key": "resumeOffset", "type": "u32" },
       { "key": "preference", "type": "u32" },
       { "key": "bookmarks", "type": "u32[]" }
+    ],
+    "fontEntry": [
+      { "key": "path", "type": "string" },
+      { "key": "size", "type": "u32" },
+      { "key": "system", "type": "bool" },
+      { "key": "valid", "type": "bool" }
+    ],
+    "fontsListResponse": [
+      { "key": "activePath", "type": "string" },
+      { "key": "entries", "type": "fontEntry[]" }
     ]
   },
   "endpoints": [

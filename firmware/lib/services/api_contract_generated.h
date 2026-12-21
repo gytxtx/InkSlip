@@ -125,5 +125,11 @@ inline constexpr char kModelBookStateResponseHasResume[] INKSLIP_PROGMEM = "hasR
 inline constexpr char kModelBookStateResponseResumeOffset[] INKSLIP_PROGMEM = "resumeOffset";
 inline constexpr char kModelBookStateResponsePreference[] INKSLIP_PROGMEM = "preference";
 inline constexpr char kModelBookStateResponseBookmarks[] INKSLIP_PROGMEM = "bookmarks";
+inline constexpr char kModelFontEntryPath[] INKSLIP_PROGMEM = "path";
+inline constexpr char kModelFontEntrySize[] INKSLIP_PROGMEM = "size";
+inline constexpr char kModelFontEntrySystem[] INKSLIP_PROGMEM = "system";
+inline constexpr char kModelFontEntryValid[] INKSLIP_PROGMEM = "valid";
+inline constexpr char kModelFontsListResponseActivePath[] INKSLIP_PROGMEM = "activePath";
+inline constexpr char kModelFontsListResponseEntries[] INKSLIP_PROGMEM = "entries";
 
 }  // namespace api

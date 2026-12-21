@@ -277,3 +277,15 @@ export interface BookStateResponse {
   preference: number;
   bookmarks: number[];
 }
+
+export interface FontEntry {
+  path: string;
+  size: number;
+  system: boolean;
+  valid: boolean;
+}
+
+export interface FontsListResponse {
+  activePath: string;
+  entries: FontEntry[];
+}
