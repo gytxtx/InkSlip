@@ -52,6 +52,7 @@
 | --- | --- |
 | TransferMode（传书模式） | 按需开启 Wi-Fi 和本地 HTTP 服务的运行状态。TransferScreen 是它的交互界面 |
 | AP（热点） / STA（站点） | AP 由设备提供热点，STA 由设备加入已有网络。热点密码只用于入网 |
+| Captive Portal（强制门户） | AP 模式下将 DNS 查询指向设备并把门户探测或未知导航重定向到 Web 控制台认证页的机制。仅 AP 会话启用 |
 | Pairing PIN（配对码） | 设备为传书会话生成的六位数字字符串，通过 `POST /api/auth` 换取令牌 |
 | AuthToken（会话令牌） | 配对成功后签发的临时凭据，放在 `X-Reader-Token` 请求头中 |
 | Emergency Font（应急字库） | 编译进固件的最小点阵字库，覆盖可打印 ASCII 和界面文案 |

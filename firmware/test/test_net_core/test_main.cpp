@@ -4,6 +4,7 @@
 
 #include "api_codecs.h"
 #include "auth_service.h"
+#include "captive_portal_policy.h"
 #include "chunked_json_writer.h"
 #include "json_extract.h"
 #include "request_policy.h"
@@ -474,6 +475,51 @@ void test_memo_slip_json_roundtrip_and_limits() {
         "{\"title\":\"0123456789012345678901234567890123456789\"}", slip));
 }
 
+// ---- Captive portal policy ----
+
+void test_captive_portal_host_matching() {
+    TEST_ASSERT_TRUE(isPortalHostLocal(nullptr, "192.168.4.1"));
+    TEST_ASSERT_TRUE(isPortalHostLocal("", "192.168.4.1"));
+    TEST_ASSERT_TRUE(isPortalHostLocal("192.168.4.1", "192.168.4.1"));
+    TEST_ASSERT_TRUE(isPortalHostLocal("192.168.4.1:80", "192.168.4.1"));
+    TEST_ASSERT_FALSE(isPortalHostLocal("192.168.4.10", "192.168.4.1"));
+    TEST_ASSERT_FALSE(isPortalHostLocal("captive.apple.com", "192.168.4.1"));
+    TEST_ASSERT_FALSE(isPortalHostLocal("192.168.4.1.evil", "192.168.4.1"));
+    TEST_ASSERT_FALSE(isPortalHostLocal("192.168.4.1@evil", "192.168.4.1"));
+    TEST_ASSERT_FALSE(isPortalHostLocal("192.168.4.1", ""));
+}
+
+void test_captive_portal_api_paths_are_exempt() {
+    TEST_ASSERT_TRUE(isApiContractPath("/api"));
+    TEST_ASSERT_TRUE(isApiContractPath("/api/"));
+    TEST_ASSERT_TRUE(isApiContractPath("/api/auth"));
+    TEST_ASSERT_FALSE(isApiContractPath("/apix"));
+    TEST_ASSERT_FALSE(isApiContractPath("/"));
+    TEST_ASSERT_FALSE(isApiContractPath("/generate_204"));
+    TEST_ASSERT_FALSE(isApiContractPath(nullptr));
+}
+
+void test_captive_portal_redirect_policy() {
+    // AP navigation requests through hijacked hosts redirect to the local console.
+    TEST_ASSERT_TRUE(shouldRedirectPortalRequest(true, true, "/", "captive.apple.com", "192.168.4.1"));
+    TEST_ASSERT_FALSE(shouldRedirectPortalRequest(true, true, "/", "192.168.4.1", "192.168.4.1"));
+    TEST_ASSERT_FALSE(shouldRedirectPortalRequest(true, true, "/", "192.168.4.1:80", "192.168.4.1"));
+    // STA mode must never hijack LAN host headers.
+    TEST_ASSERT_FALSE(shouldRedirectPortalRequest(false, true, "/", "captive.apple.com", "192.168.4.1"));
+    // Non-navigation methods and API routes keep their normal responses.
+    TEST_ASSERT_FALSE(shouldRedirectPortalRequest(true, false, "/", "captive.apple.com", "192.168.4.1"));
+    TEST_ASSERT_FALSE(shouldRedirectPortalRequest(true, true, "/api/system", "captive.apple.com", "192.168.4.1"));
+
+    // Unknown OS probe paths and browser assets redirect; API 404s stay JSON.
+    TEST_ASSERT_TRUE(shouldRedirectMissingPortalPath(true, true, "/generate_204"));
+    TEST_ASSERT_TRUE(shouldRedirectMissingPortalPath(true, true, "/hotspot-detect.html"));
+    TEST_ASSERT_TRUE(shouldRedirectMissingPortalPath(true, true, "/connecttest.txt"));
+    TEST_ASSERT_TRUE(shouldRedirectMissingPortalPath(true, true, "/favicon.ico"));
+    TEST_ASSERT_FALSE(shouldRedirectMissingPortalPath(true, true, "/api/unknown"));
+    TEST_ASSERT_FALSE(shouldRedirectMissingPortalPath(true, false, "/generate_204"));
+    TEST_ASSERT_FALSE(shouldRedirectMissingPortalPath(false, true, "/generate_204"));
+}
+
 void test_weather_json_parse_valid_and_invalid() {
     WeatherSnapshot snap{};
     TEST_ASSERT_TRUE(parseWeatherJson(
@@ -546,6 +592,9 @@ int main() {
     RUN_TEST(test_policy_csrf_and_token);
     RUN_TEST(test_policy_user_path_isolation);
     RUN_TEST(test_policy_move_validation);
+    RUN_TEST(test_captive_portal_host_matching);
+    RUN_TEST(test_captive_portal_api_paths_are_exempt);
+    RUN_TEST(test_captive_portal_redirect_policy);
     RUN_TEST(test_json_nested_structure_and_commas);
     RUN_TEST(test_json_escaping_and_utf8);
     RUN_TEST(test_json_chunking_preserves_content_across_small_buffer);

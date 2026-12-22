@@ -1,6 +1,7 @@
 #include "net/transfer_server.h"
 
 #include <Arduino.h>
+#include <DNSServer.h>
 
 #include <cstdio>
 #include <cstring>
@@ -22,6 +23,7 @@ using HttpServer = WebServer;
 #include "app_runtime.h"
 #include "auth_service.h"
 #include "boards/board_select.h"
+#include "captive_portal_policy.h"
 #include "chunked_json_writer.h"
 #include "config_store.h"
 #include "file_browser.h"
@@ -118,7 +120,7 @@ public:
         server_.on(api::kPathSystemCacheClear, HTTP_POST, []() { self().handleCacheClear(); });
         server_.on(api::kPathSystemAction, HTTP_POST, []() { self().handleSystemAction(); });
         server_.on("/", HTTP_GET, []() { self().handleRoot(); });
-        server_.onNotFound([]() { self().sendError(api::kErrNotFound, api::kErrNotFoundStatus); });
+        server_.onNotFound([]() { self().handleNotFound(); });
         server_.begin();
         publishPending_ = true;
         return true;
@@ -129,12 +131,14 @@ public:
         if (modeChanged) publishPending_ = true;
         if (wifi_.mode() == WifiManager::Mode::kOff) {
             // SoftAP fallback failed after a STA timeout: nothing left to serve.
+            stopCaptiveDns();
             if (!failureReported_) {
                 failureReported_ = true;
                 reportFailure(rt_, nowMs);
             }
             return;
         }
+        tickCaptiveDns();
         publishWorkspace();
         server_.handleClient();
         pollTimeSync(nowMs);
@@ -142,6 +146,7 @@ public:
 
     void shutdown() {
         stopTimeSync();
+        stopCaptiveDns();
         server_.stop();
         wifi_.stop();
         auth_.end();
@@ -261,13 +266,78 @@ private:
         }
     }
 
+    // ---- captive portal ----
+
+    void tickCaptiveDns() {
+        if (wifi_.mode() != WifiManager::Mode::kAp) {
+            stopCaptiveDns();
+            return;
+        }
+        if (!dnsStarted_) {
+            if (dnsAttempted_) return;
+            dnsAttempted_ = true;
+            unsigned a = 0u, b = 0u, c = 0u, d = 0u;
+            char extra = '\0';
+            if (std::sscanf(wifi_.ip(), "%u.%u.%u.%u%c", &a, &b, &c, &d, &extra) != 4 ||
+                a > 255u || b > 255u || c > 255u || d > 255u) {
+                return;
+            }
+            const IPAddress apIp(static_cast<uint8_t>(a), static_cast<uint8_t>(b),
+                                 static_cast<uint8_t>(c), static_cast<uint8_t>(d));
+            if (!dns_.start(53u, String(F("*")), apIp)) return;
+            dnsStarted_ = true;
+        }
+        // Bound work per loop iteration; phone probes usually send A and AAAA together.
+        for (uint8_t i = 0u; i < 4u; ++i) dns_.processNextRequest();
+    }
+
+    void stopCaptiveDns() {
+        if (dnsStarted_) {
+            dns_.stop();
+            dnsStarted_ = false;
+        }
+        dnsAttempted_ = false;
+    }
+
+    void sendPortalRedirect() {
+        char location[32];
+        std::snprintf(location, sizeof(location), "http://%s/", wifi_.ip());
+        server_.sendHeader(String(F("Cache-Control")), api::kHeaderCacheControl);
+        server_.sendHeader(String(F("Location")), String(location));
+        server_.send_P(302, PSTR("text/html; charset=utf-8"),
+                       PSTR("<!doctype html><a href=\"/\">InkSlip</a>"));
+    }
+
+    bool isApMode() const { return wifi_.mode() == WifiManager::Mode::kAp; }
+
+    bool redirectPortalHost(const char* path) {
+        const String host = server_.hostHeader();
+        if (!services::shouldRedirectPortalRequest(isApMode(), true, path, host.c_str(),
+                                                   wifi_.ip())) {
+            return false;
+        }
+        sendPortalRedirect();
+        return true;
+    }
+
     // ---- handlers ----
 
     void handleRoot() {
+        if (redirectPortalHost("/")) return;
         server_.sendHeader(String(F("Cache-Control")), api::kHeaderCacheControl);
         server_.sendHeader(String(F("Content-Encoding")), String(F("gzip")));
         server_.send_P(200, PSTR("text/html; charset=utf-8"),
                        reinterpret_cast<const char*>(kWebUiHtmlGzip), kWebUiHtmlGzipLen);
+    }
+
+    void handleNotFound() {
+        const String path = server_.uri();
+        const bool getOrHead = server_.method() == HTTP_GET || server_.method() == HTTP_HEAD;
+        if (services::shouldRedirectMissingPortalPath(isApMode(), getOrHead, path.c_str())) {
+            sendPortalRedirect();
+            return;
+        }
+        sendError(api::kErrNotFound, api::kErrNotFoundStatus);
     }
 
     void handleAuth() {
@@ -1134,6 +1204,9 @@ private:
     runtime::AppRuntime& rt_;
     HttpServer server_;
     WifiManager wifi_;
+    DNSServer dns_;
+    bool dnsStarted_ = false;
+    bool dnsAttempted_ = false;
     services::AuthService auth_;
     core::IStreamWriter* uploadWriter_ = nullptr;
     char uploadPath_[vfs::MountTable::kMaxPathLen]{};

@@ -13,7 +13,7 @@ ESP8266 是基线目标。共享逻辑使用纯 C++17，在 `firmware/lib/` 内�
 | [src/main.cpp](../firmware/src/main.cpp) | 组装依赖、注册应用、初始化外设、运行事件循环。原生分支提供模拟存储、面板和脚本入口 |
 | [src/boards](../firmware/src/boards/)、[src/platform](../firmware/src/platform/) | 板型能力、引脚、显示尺寸、时钟、复位、功耗、遥测和 OTA 平台钩子 |
 | [src/drivers](../firmware/src/drivers/)、[src/panels](../firmware/src/panels/) | 实现总线仲裁、采样、LittleFS、MicroSD 和 IL3820 面板协议 |
-| [src/net](../firmware/src/net/) | `WifiManager` 管理 AP / STA，`TransferServer` 注册路由、处理 HTTP 和上传回调 |
+| [src/net](../firmware/src/net/) | `WifiManager` 管理 AP / STA，`TransferServer` 注册路由、处理 HTTP、上传回调与 AP 强制门户 DNS |
 | [lib/apps](../firmware/lib/apps/) | 首页、文件、阅读、时钟、天气、传书、设置的 Screen 实例，以及待机画面绘制 |
 | [lib/runtime](../firmware/lib/runtime/) | `AppRuntime` 负责导航、命令处理、任务、工作区、配置和运行时状态。通过钩子请求平台副作用 |
 | [lib/compositor](../firmware/lib/compositor/)、[lib/uikit](../firmware/lib/uikit/)、[lib/gfx](../firmware/lib/gfx/) | 图层合成、刷新调度、控件、对话框、Canvas、字体、二维码与 Lucide 图标 |
@@ -112,7 +112,7 @@ Emergency Font 随固件提供可打印 ASCII 和界面所需字符。界面使�
 
 AppRuntime 按 [ADR-0023](adr/0023-clock-and-resume.md) 延迟保存上次功能，启动时先进入首页再按能力和资源恢复。自动翻页只持久化间隔，运行计时与停止状态留在内存。ClockScreen 按 UTC 分钟调度全刷，离开时恢复常规刷新策略。
 
-传书会话由 `src/net/` 管理。STA 超时后回退到 AP。六位 Pairing PIN 换取 AuthToken，退出时停止服务并清理会话。请求策略、文件路径限制、离线资源安装和当前 OTA 平台差异见 [API 指南](api.md)。管理台是自包含的 Preact 单文件应用，gzip 小于 60 KB，由 `GET /` 提供，不嵌入完整字库，不加载外部脚本或样式，设备请求经 `enqueue()` 串行发送。
+传书会话由 `src/net/` 管理。STA 超时后回退到 AP。仅 AP 会话启用通配 DNS 和强制门户重定向：热点下非 `/api` 的导航与门户探测请求跳转到设备根地址，由现有 Web 控制台配对页完成 Pin 认证，API 请求保持 JSON 响应语义。六位 Pairing PIN 换取 AuthToken，退出时停止 HTTP 与 DNS 服务并清理会话。请求策略、文件路径限制、离线资源安装和当前 OTA 平台差异见 [API 指南](api.md)。管理台是自包含的 Preact 单文件应用，gzip 小于 60 KB，由 `GET /` 提供，不嵌入完整字库，不加载外部脚本或样式，设备请求经 `enqueue()` 串行发送。
 
 ## 硬件与休眠
 

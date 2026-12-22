@@ -31,3 +31,4 @@ ADR 保存决策背景、备选方案和影响。`status: accepted` 表示方案
 | 0023 | 运行时 | [桌面时钟与上次功能恢复](0023-clock-and-resume.md) | 约束校时、恢复入口与跳页资源 |
 | 0024 | 字库 | [分离 UI 字库与阅读字库](0024-ui-and-reading-font-split.md) | 常驻轻量界面字库缓存，双流上限与独立分页身份 |
 | 0025 | 字库 | [UI 字库默认使用系统外置字库](0025-default-ui-external-font.md) | 修订 0024，空界面路径先尝试 `/usr/fonts/fusion12.rfnt`，失败回退 Emergency Font |
+| 0026 | 传书 | [AP 模式强制门户认证](0026-ap-captive-portal.md) | 仅 AP 会话启用通配 DNS 和探测重定向，复用 Pairing PIN 认证页，API 路径保持不变 |
