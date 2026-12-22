@@ -844,6 +844,16 @@ void test_failed_standby_restores_reader_and_allows_retry() {
     auto* reader = static_cast<apps::ReaderScreen*>(rt.topScreen());
     const auto offset = reader->currentOffset();
     TEST_ASSERT_GREATER_THAN_UINT32(0, offset);
+    flash.failWrites = true;
+    const core::Action sleep[] = {core::Action::kConfirm, core::Action::kPrev,
+                                  core::Action::kPrev, core::Action::kConfirm};
+    for (const auto action : sleep) rt.dispatchEvent(core::Event::makeAction(action, 1250u));
+    TEST_ASSERT_FALSE(rt.sleepRequested());
+    TEST_ASSERT_TRUE(reader->hasPendingUnsavedProgress());
+    TEST_ASSERT_EQUAL_UINT32(offset, reader->currentOffset());
+    TEST_ASSERT_NOT_NULL(rt.arena().reader());
+    TEST_ASSERT_TRUE(rt.lastError().code == core::ErrorCode::kIoError);
+    flash.failWrites = false;
     for (bool transfer : {false, true}) {
         if (transfer) {
             rt.commands().push(core::Command::simple(core::CommandType::kEnterTransfer));
@@ -867,7 +877,8 @@ void test_failed_standby_restores_reader_and_allows_retry() {
     TEST_ASSERT_TRUE(probe.clear);
     TEST_ASSERT_FALSE(rt.sleepRequested());
     probe.ready = true;
-    TEST_ASSERT_TRUE(rt.prepareForSleep(core::SleepReason::kManual));
+    for (const auto action : sleep) rt.dispatchEvent(core::Event::makeAction(action, 1500u));
+    TEST_ASSERT_TRUE(rt.requestedSleepReason() == core::SleepReason::kManual);
     TEST_ASSERT_FALSE(probe.clear);
     TEST_ASSERT_TRUE(rt.sleepRequested());
 }

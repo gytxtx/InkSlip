@@ -79,8 +79,7 @@ void test_compositor_4layer_damage_and_overlay_recovery() {
     compositor::SystemBarState bar{};
     std::snprintf(bar.title, sizeof(bar.title), "InkSlip");
     std::snprintf(bar.clockText, sizeof(bar.clockText), "21:15");
-    bar.batteryPct = 88;
-    bar.batteryValid = true;
+    bar.battery = compositor::BatteryIndicator::from(true, 88, 4.0f, 0);
     bar.sdMounted = true;
     comp.updateSystemBar(bar);
 
@@ -225,8 +224,7 @@ void test_partial_redraw_matches_full_redraw_byte_for_byte_and_flush_recovery() 
     compositor::SystemBarState bar{};
     std::snprintf(bar.title, sizeof(bar.title), "InkSlip");
     std::snprintf(bar.clockText, sizeof(bar.clockText), "12:00");
-    bar.batteryPct = 75;
-    bar.batteryValid = true;
+    bar.battery = compositor::BatteryIndicator::from(true, 75, 3.9f, 0);
 
     compInc.setViewport(cInc.bounds());
     compInc.setScreen(&screen, true);

@@ -78,6 +78,8 @@ public:
         kAutoTurn,
         kFullCleanEvery,
         kInvertDisplay,
+        kBatteryDisplay,
+        kSleepNow,
         kManualClean,
         kStorageClear,
         kStandbyMode,
@@ -121,6 +123,8 @@ private:
     static constexpr uint16_t kDlgQuickHold = 411u;
     static constexpr uint16_t kDlgRightKeyPin = 412u;
     static constexpr uint16_t kDlgBatteryCal = 413u;
+
+    static constexpr uint16_t kDlgBatteryDisplay = 414u;
 
     uint16_t activeItemCount() const;
     SettingId settingAt(uint16_t index) const;

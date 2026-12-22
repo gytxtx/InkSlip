@@ -24,6 +24,13 @@ static const ConfigChoice kChoices_orientation[] INKSLIP_PROGMEM = {
     {"portrait", 1u},
 };
 
+static const ConfigChoice kChoices_batteryDisplay[] INKSLIP_PROGMEM = {
+    {"icon_percent", 0u},
+    {"icon", 1u},
+    {"percent", 2u},
+    {"voltage", 3u},
+};
+
 static const ConfigChoice kChoices_startupScreen[] INKSLIP_PROGMEM = {
     {"launcher", 0u},
     {"reader", 1u},
@@ -70,6 +77,7 @@ static const ConfigFieldMeta kFieldMeta[] INKSLIP_PROGMEM = {
     {"activeFontPath", ConfigAccess::kPublic, ConfigType::kText, 0u, static_cast<uint16_t>(offsetof(Config, activeFontPath)), 0, 96u, nullptr, nullptr, 0u},
     {"fullCleanEveryPages", ConfigAccess::kPublic, ConfigType::kU16, 0u, static_cast<uint16_t>(offsetof(Config, fullCleanEveryPages)), 1, 100u, nullptr, nullptr, 0u},
     {"invertDisplay", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, invertDisplay)), 0, 1u, nullptr, nullptr, 0u},
+    {"batteryDisplay", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, batteryDisplay)), 0, 4u, kChoices_batteryDisplay, nullptr, 0u},
     {"startupScreen", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, startupScreen)), 0, 2u, kChoices_startupScreen, nullptr, 0u},
     {"standbyMode", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, standbyMode)), 0, 4u, kChoices_standbyMode, nullptr, 0u},
     {"autoSleepMinutes", ConfigAccess::kPublic, ConfigType::kU16, 0u, static_cast<uint16_t>(offsetof(Config, autoSleepMinutes)), 0, 120u, nullptr, nullptr, 0u},
@@ -150,6 +158,7 @@ void configInitDefaults(Config& cfg, bool preserveNetworkAndBook) {
     std::memset(cfg.activeFontPath, 0, sizeof(cfg.activeFontPath));
     cfg.fullCleanEveryPages = 10u;
     cfg.invertDisplay = false;
+    cfg.batteryDisplay = 0u;
     cfg.startupScreen = 0u;
     cfg.standbyMode = 0u;
     cfg.autoSleepMinutes = 10u;

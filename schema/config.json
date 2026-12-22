@@ -63,7 +63,7 @@
       "access": "public",
       "group": "reading",
       "default": true,
-      "description": "Display the Compositor-managed SystemBar during reading."
+      "description": "Display the ReaderStatusBar during reading."
     },
     {
       "id": "activeFontPath",
@@ -91,6 +91,21 @@
       "group": "display",
       "default": false,
       "description": "Invert monochrome panel polarity (dark background mode)."
+    },
+    {
+      "id": "batteryDisplay",
+      "type": "choice",
+      "enumName": "BatteryDisplay",
+      "access": "public",
+      "group": "display",
+      "default": "icon_percent",
+      "choices": [
+        { "name": "icon_percent", "cppName": "kIconPercent", "value": 0 },
+        { "name": "icon", "cppName": "kIcon", "value": 1 },
+        { "name": "percent", "cppName": "kPercent", "value": 2 },
+        { "name": "voltage", "cppName": "kVoltage", "value": 3 }
+      ],
+      "description": "Battery indicator in the system and reading UI."
     },
     {
       "id": "startupScreen",

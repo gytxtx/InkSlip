@@ -636,6 +636,7 @@ constexpr SettingsScreen::SettingId kGrpReadingItems[] = {
 constexpr SettingsScreen::SettingId kGrpDisplayItems[] = {
     SettingsScreen::SettingId::kFullCleanEvery,
     SettingsScreen::SettingId::kInvertDisplay,
+    SettingsScreen::SettingId::kBatteryDisplay,
     SettingsScreen::SettingId::kManualClean,
     SettingsScreen::SettingId::kStorageClear,
 };
@@ -643,6 +644,7 @@ constexpr SettingsScreen::SettingId kGrpPowerItems[] = {
     SettingsScreen::SettingId::kStandbyMode,
     SettingsScreen::SettingId::kAutoSleep,
     SettingsScreen::SettingId::kLowPowerIdle,
+    SettingsScreen::SettingId::kSleepNow,
 };
 constexpr SettingsScreen::SettingId kGrpHardwareItems[] = {
     SettingsScreen::SettingId::kTimeZone,
@@ -661,8 +663,8 @@ constexpr SettingsScreen::SettingId kGrpSystemItems[] = {
 
 constexpr SettingsGroupDef kSettingsGroups[5] = {
     {services::i18n::StrId::kSettingsGrpReading, gfx::icons::kType16, kGrpReadingItems, 8u},
-    {services::i18n::StrId::kSettingsGrpDisplay, gfx::icons::kMoon16, kGrpDisplayItems, 4u},
-    {services::i18n::StrId::kSettingsGrpPower, gfx::icons::kPower16, kGrpPowerItems, 3u},
+    {services::i18n::StrId::kSettingsGrpDisplay, gfx::icons::kMoon16, kGrpDisplayItems, 5u},
+    {services::i18n::StrId::kSettingsGrpPower, gfx::icons::kPower16, kGrpPowerItems, 4u},
     {services::i18n::StrId::kSettingsGrpHardware, gfx::icons::kClock16, kGrpHardwareItems, 5u},
     {services::i18n::StrId::kSettingsGrpSystem, gfx::icons::kInfo16, kGrpSystemItems, 5u},
 };
@@ -676,6 +678,17 @@ const char* settingsLayoutLabel(uint8_t layoutVal, services::i18n::Lang lang) {
         case services::LayoutPreset::kLarge: return tr(lang, StrId::kSettingsLayoutLrg);
         case services::LayoutPreset::kStandard:
         default: return tr(lang, StrId::kSettingsLayoutStd);
+    }
+}
+
+const char* batteryDisplayLabel(uint8_t val, services::i18n::Lang lang) {
+    using services::i18n::StrId;
+    using services::i18n::tr;
+    switch (static_cast<services::BatteryDisplay>(val)) {
+        case services::BatteryDisplay::kIcon: return tr(lang, StrId::kSettingsBatteryIcon);
+        case services::BatteryDisplay::kPercent: return tr(lang, StrId::kSettingsBatteryPercent);
+        case services::BatteryDisplay::kVoltage: return tr(lang, StrId::kSettingsBatteryVoltage);
+        default: return tr(lang, StrId::kSettingsBatteryBoth);
     }
 }
 
@@ -848,6 +861,14 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
                 }
                 break;
+            case kDlgBatteryDisplay:
+                if (v >= 0 && v < 4 && v != ctx.config.batteryDisplay) {
+                    ctx.config.batteryDisplay = static_cast<uint8_t>(v);
+                    if (!ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig))) {
+                        ctx.compositor.showToast(tr(lang, StrId::kErrorSaveFailed), ctx.state.nowMs);
+                    }
+                }
+                break;
             case kDlgBatteryCal:
                 if (v >= -500 && v <= 500) {
                     ctx.config.batteryCalMv = v;
@@ -976,6 +997,19 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     ctx.config.invertDisplay = !ctx.config.invertDisplay;
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
                     ctx.compositor.invalidate(list_.rowRect(list_.selected()));
+                    break;
+                case SettingId::kBatteryDisplay: {
+                    const char* labels[4];
+                    for (uint8_t i = 0; i < 4; ++i) labels[i] = batteryDisplayLabel(i, lang);
+                    ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::OptionPicker>(
+                        kDlgBatteryDisplay, tr(lang, StrId::kSettingsBatteryDisplay),
+                        labels, 4u, ctx.config.batteryDisplay));
+                    break;
+                }
+                case SettingId::kSleepNow:
+                    if (!ctx.commands.push(core::Command::sleep(core::SleepReason::kManual))) {
+                        ctx.compositor.showToast(tr(lang, StrId::kErrorStandbyFailed), ctx.state.nowMs);
+                    }
                     break;
                 case SettingId::kManualClean:
                     ctx.commands.push(core::Command::simple(core::CommandType::kFullRefresh));
@@ -1234,6 +1268,13 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
             case SettingId::kManualClean:
                 return {tr(lang, StrId::kSettingsManualClean), tr(lang, StrId::kCommonRun),
                         gfx::icons::kRotateCcw16, false, false};
+            case SettingId::kBatteryDisplay:
+                return {tr(lang, StrId::kSettingsBatteryDisplay),
+                        batteryDisplayLabel(cfg_ ? cfg_->batteryDisplay : 0u, lang),
+                        gfx::icons::kPower16, false, true};
+            case SettingId::kSleepNow:
+                return {tr(lang, StrId::kSettingsSleepNow), tr(lang, StrId::kCommonRun),
+                        gfx::icons::kMoon16, false, false};
             case SettingId::kStandbyMode: {
                 const StrId modeIds[4] = {
                     StrId::kSettingsStandbyCard, StrId::kSettingsStandbyFreeze,

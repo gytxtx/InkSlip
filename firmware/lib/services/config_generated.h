@@ -25,6 +25,13 @@ enum class Orientation : uint8_t {
     kPortrait = 1u,
 };
 
+enum class BatteryDisplay : uint8_t {
+    kIconPercent = 0u,
+    kIcon = 1u,
+    kPercent = 2u,
+    kVoltage = 3u,
+};
+
 enum class StartupScreen : uint8_t {
     kLauncher = 0u,
     kReader = 1u,
@@ -72,6 +79,7 @@ struct Config {
     char activeFontPath[96];
     uint16_t fullCleanEveryPages;
     bool invertDisplay;
+    uint8_t batteryDisplay;  // BatteryDisplay
     uint8_t startupScreen;  // StartupScreen
     uint8_t standbyMode;  // StandbyMode
     uint16_t autoSleepMinutes;
@@ -115,7 +123,7 @@ struct ConfigFieldMeta {
     bool isString() const { return type == ConfigType::kText || type == ConfigType::kChoice; }
 };
 
-inline constexpr size_t kConfigFieldCount = 24u;
+inline constexpr size_t kConfigFieldCount = 25u;
 
 size_t configFieldCount();
 ConfigFieldMeta configFieldAt(size_t index);

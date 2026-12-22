@@ -36,25 +36,13 @@ void registerAllApps(runtime::AppRuntime& rt) {
 
 namespace {
 void drawStandbyHeader(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect vp,
-                       const char* title, const runtime::AppState& state) {
+                       const char* title, const runtime::AppState& state, uint8_t display) {
     const int16_t h = vp.h >= 200 ? 22 : 18;
     const int16_t marginX = vp.w >= 360 ? 10 : 6;
     const int16_t textY = static_cast<int16_t>((h - 2 - 12) / 2);
-    int16_t rightEdge = static_cast<int16_t>(vp.w - marginX);
-
-    if (state.batteryValid) {
-        const uint8_t pct = state.batteryPct > 100u ? 100u : state.batteryPct;
-        char pctBuf[8];
-        std::snprintf(pctBuf, sizeof(pctBuf), "%u%%", static_cast<unsigned>(pct));
-        const uint16_t pw = font.measureText(pctBuf);
-        const int16_t batX = static_cast<int16_t>(rightEdge - 18);
-        const int16_t px = static_cast<int16_t>(batX - 3 - static_cast<int16_t>(pw));
-        if (px > marginX + 24) {
-            uikit::drawBatteryIcon(canvas, batX, static_cast<int16_t>((h - 2 - 9) / 2), pct, true);
-            font.drawText(canvas, px, textY, pctBuf, true);
-            rightEdge = static_cast<int16_t>(px - 6);
-        }
-    }
+    const auto battery = compositor::BatteryIndicator::from(state.batteryValid, state.batteryPct,
+                                                           state.batteryVolts, display);
+    const int16_t rightEdge = battery.draw(canvas, font, marginX + 24, vp.w - marginX, textY);
     if (title && title[0] && rightEdge > marginX + 12) {
         font.drawTextEllipsis(canvas, marginX, textY,
                               static_cast<uint16_t>(rightEdge - marginX), title, true);
@@ -98,7 +86,7 @@ bool renderMemoSlipStandby(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                                       : services::i18n::tr(lang, services::i18n::StrId::kStandbyMemoDefaultTitle);
 
     canvas.clear(true);
-    drawStandbyHeader(canvas, font, vp, title, state);
+    drawStandbyHeader(canvas, font, vp, title, state, cfg.batteryDisplay);
 
     const int16_t top = static_cast<int16_t>((vp.h >= 200 ? 22 : 18) + 6);
     const int16_t contentH = static_cast<int16_t>(vp.h - top - 6);
@@ -135,7 +123,7 @@ void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 
     if (reason == core::SleepReason::kLowBattery) {
         canvas.clear(true);
-        drawStandbyHeader(canvas, font, vp, tr(lang, StrId::kStandbyLowBatTitle), state);
+        drawStandbyHeader(canvas, font, vp, tr(lang, StrId::kStandbyLowBatTitle), state, cfg.batteryDisplay);
         const int16_t midY = static_cast<int16_t>(headerH + (bottomRuleY - headerH) / 2);
         canvas.drawBitmap1BppProgmem(12, static_cast<int16_t>(midY - 12),
                                      gfx::icons::kBatteryLow24, 24, 24, true);
@@ -177,7 +165,7 @@ void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 
     // Default: Divider-based desktop-bookmark ProgressCard standby screen (ADR-0022).
     canvas.clear(true);
-    drawStandbyHeader(canvas, font, vp, tr(lang, StrId::kStandbyHeader), state);
+    drawStandbyHeader(canvas, font, vp, tr(lang, StrId::kStandbyHeader), state, cfg.batteryDisplay);
 
     const bool large = (vp.h >= 200);
     const int16_t iconX = large ? 14 : 10;

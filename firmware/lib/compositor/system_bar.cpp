@@ -5,11 +5,50 @@
 
 namespace compositor {
 
+static void drawBatteryIcon(gfx::Canvas& canvas, int16_t x, int16_t y, uint8_t percent, bool black) {
+    if (percent > 100u) percent = 100u;
+    canvas.drawRect(x, y, 16, 9, black);
+    canvas.fillRect(static_cast<int16_t>(x + 16), static_cast<int16_t>(y + 3), 2, 3, black);
+    int16_t fillW = static_cast<int16_t>((static_cast<uint16_t>(percent) * 12u + 50u) / 100u);
+    if (percent > 0u && fillW == 0) fillW = 1;
+    if (fillW > 0) {
+        canvas.fillRect(static_cast<int16_t>(x + 2), static_cast<int16_t>(y + 2), fillW, 5, black);
+    }
+}
+
+BatteryIndicator BatteryIndicator::from(bool valid, uint8_t percent, float volts, uint8_t display) {
+    if (!valid) return {};
+    const auto style = static_cast<services::BatteryDisplay>(display);
+    if (style == services::BatteryDisplay::kVoltage) {
+        if (!(volts > 0.0f && volts < 10.0f)) return {};
+        return {static_cast<uint16_t>(volts * 100.0f + 0.5f), style, true};
+    }
+    return {static_cast<uint16_t>(percent > 100u ? 100u : percent), style, true};
+}
+
+int16_t BatteryIndicator::draw(gfx::Canvas& canvas, const gfx::FontRenderer& font,
+                               int16_t left, int16_t right, int16_t textY) const {
+    if (!valid) return right;
+    using services::BatteryDisplay;
+    const bool icon = style == BatteryDisplay::kIcon || style == BatteryDisplay::kIconPercent;
+    char label[8]{};
+    if (style == BatteryDisplay::kVoltage) {
+        std::snprintf(label, sizeof(label), "%u.%02uV", value / 100u, value % 100u);
+    } else if (style != BatteryDisplay::kIcon) {
+        std::snprintf(label, sizeof(label), "%u%%", static_cast<unsigned>(value));
+    }
+    const int16_t x = static_cast<int16_t>(right - (icon ? 18 : 0) -
+                                            (icon && label[0] ? 3 : 0) - font.measureText(label));
+    if (x < left) return right;
+    if (icon) drawBatteryIcon(canvas, right - 18, textY + 2, static_cast<uint8_t>(value), true);
+    if (label[0]) font.drawText(canvas, x, textY, label, true);
+    return static_cast<int16_t>(x - 6);
+}
+
 bool SystemBar::setState(const SystemBarState& next) {
     if (std::strcmp(state_.title, next.title) == 0 &&
         std::strcmp(state_.clockText, next.clockText) == 0 &&
-        state_.batteryPct == next.batteryPct &&
-        state_.batteryValid == next.batteryValid &&
+        state_.battery == next.battery &&
         state_.sdMounted == next.sdMounted &&
         state_.transferActive == next.transferActive) {
         return false;
@@ -34,27 +73,7 @@ void SystemBar::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     int16_t rightEdge = static_cast<int16_t>(bar.right() - marginX);
 
     // Right-to-left crisp status cluster: [AP] [SD] [HH:MM] [85% icon]
-    if (state_.batteryValid) {
-        const uint8_t pct = state_.batteryPct > 100u ? 100u : state_.batteryPct;
-        char bat[8];
-        std::snprintf(bat, sizeof(bat), "%u%%", static_cast<unsigned>(pct));
-        const uint16_t pw = font.measureText(bat);
-        const int16_t batX = static_cast<int16_t>(rightEdge - 18);
-        const int16_t px = static_cast<int16_t>(batX - 3 - static_cast<int16_t>(pw));
-        if (px > marginX + 24) {
-            const int16_t batY = static_cast<int16_t>((contentH - 9) / 2);
-            // 18x9 square-corner battery icon (ADR-0022).
-            canvas.drawRect(batX, batY, 16, 9, true);
-            canvas.fillRect(static_cast<int16_t>(batX + 16), static_cast<int16_t>(batY + 3), 2, 3, true);
-            int16_t fillW = static_cast<int16_t>((static_cast<uint16_t>(pct) * 12u + 50u) / 100u);
-            if (pct > 0u && fillW == 0) fillW = 1;
-            if (fillW > 0) {
-                canvas.fillRect(static_cast<int16_t>(batX + 2), static_cast<int16_t>(batY + 2), fillW, 5, true);
-            }
-            font.drawText(canvas, px, textY, bat, true);
-            rightEdge = static_cast<int16_t>(px - 6);
-        }
-    }
+    rightEdge = state_.battery.draw(canvas, font, marginX + 24, rightEdge, textY);
 
     if (state_.clockText[0]) {
         const uint16_t cw = font.measureText(state_.clockText);

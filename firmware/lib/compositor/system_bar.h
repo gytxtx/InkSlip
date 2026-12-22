@@ -2,14 +2,29 @@
 
 #include <cstdint>
 #include "layer.h"
+#include "config_generated.h"
 
 namespace compositor {
+
+// Keep only the visible value so ADC noise below display precision causes no refresh.
+struct BatteryIndicator {
+    uint16_t value = 0; // percentage or hundredths of a volt
+    services::BatteryDisplay style{};
+    bool valid = false;
+
+    static BatteryIndicator from(bool valid, uint8_t percent, float volts, uint8_t display);
+    bool operator==(const BatteryIndicator& other) const {
+        return value == other.value && style == other.style && valid == other.valid;
+    }
+    // Right-align within the available span, returning its new right edge (12 px font).
+    int16_t draw(gfx::Canvas& canvas, const gfx::FontRenderer& font, int16_t left,
+                 int16_t right, int16_t textY) const;
+};
 
 struct SystemBarState {
     char title[32]{};
     char clockText[8]{};     // e.g. "21:10"
-    uint8_t batteryPct = 0u;
-    bool batteryValid = false;
+    BatteryIndicator battery{};
     bool sdMounted = false;
     bool transferActive = false;
 };

@@ -66,8 +66,8 @@ ESP8266 是基线目标。共享逻辑使用纯 C++17，在 `firmware/lib/` 内�
 | 顺序 | 图层 | 约束 |
 | --- | --- | --- |
 | L0 | Screen | 阅读界面自行绘制底部 ReaderStatusBar，由 `showSystemBar` 控制显隐 |
-| L1 | SystemBar | 全局状态栏，Reader 禁用该层 |
-| L2 | Overlay | `AppRuntime` 的 OverlaySlot 托管通用对话框，阅读菜单由 ReaderScreen 持有。合成器借用当前图层 |
+| L1 | SystemBar | 全局状态栏，Reader 禁用该层。与阅读底栏、菜单及待机标题共用 BatteryIndicator |
+| L2 | Overlay | `AppRuntime` 的 OverlaySlot 托管通用对话框，阅读菜单由 ReaderScreen 持有，通过当前工作区句柄绘制摘要。保留画面模式先提交菜单关闭后的重绘，再请求手动休眠。合成器借用当前图层 |
 | L3 | Toast | 非阻塞提示，到期后标脏原区域 |
 
 通用对话框包括 `ConfirmDialog`、`ActionSheet`、`OptionPicker`、`StepperDialog` 和 `MessageBox`。界面焦点移动和浮层消失需同时考虑旧、新边界。合成器合并脏区，在裁剪区内自底向上重绘相交图层。相同状态和时间下，局部重绘须与完整重绘逐字节一致。视觉与交互约定见 [ADR-0022](adr/0022-eink-ui-design-system-and-interaction.md)。

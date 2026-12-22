@@ -458,6 +458,13 @@ void test_settings_screen_exposes_all_configurable_options() {
     act(core::Action::kNext);     // 10 -> 15
     act(core::Action::kConfirm);  // Save
     TEST_ASSERT_EQUAL_UINT16(15u, rt.config().fullCleanEveryPages);
+    act(core::Action::kNext);
+    act(core::Action::kNext);
+    act(core::Action::kConfirm);  // Battery display
+    act(core::Action::kPrev);     // Icon + % -> Voltage
+    act(core::Action::kConfirm);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::BatteryDisplay::kVoltage),
+                            rt.config().batteryDisplay);
     act(core::Action::kBack);     // Back to root (selected = 1)
 
     // Group 2: Power & Standby
@@ -522,6 +529,7 @@ void test_settings_screen_exposes_all_configurable_options() {
     TEST_ASSERT_FALSE(loaded.enableKinsoku);
     TEST_ASSERT_FALSE(loaded.wrapAsciiWords);
     TEST_ASSERT_EQUAL_UINT16(15u, loaded.fullCleanEveryPages);
+    TEST_ASSERT_EQUAL_UINT8(rt.config().batteryDisplay, loaded.batteryDisplay);
     TEST_ASSERT_FALSE(loaded.lowPowerIdle);
     TEST_ASSERT_EQUAL_INT16(60, loaded.utcOffsetMinutes);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::QuickHoldAction::kTransfer), loaded.quickHoldAction);
@@ -531,10 +539,116 @@ void test_settings_screen_exposes_all_configurable_options() {
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::StartupScreen::kReader), loaded.startupScreen);
 }
 
+template <uint16_t W, uint16_t H>
+static void verify_reader_menu(bool portrait) {
+    SimBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    const char* path = "/books/long-title-for-the-menu-summary-with-no-room-left.txt";
+    const char* book = "Chapter 1 Long chapter heading in a narrow viewport\nSample text\n";
+    TEST_ASSERT_TRUE(vfs.writeAll(path, reinterpret_cast<const uint8_t*>(book), std::strlen(book)));
+    runtime::AppRuntime rt;
+    rt.init(&vfs, core::kCapNone);
+    apps::registerAllApps(rt);
+    rt.config().orientation = portrait ? 1 : 0;
+    rt.config().showSystemBar = !portrait;
+    rt.config().standbyMode = static_cast<uint8_t>(services::StandbyMode::kFreezePage);
+    rt.config().quickHoldAction = static_cast<uint8_t>(services::QuickHoldAction::kTransfer);
+    static gfx::StaticFramebuffer<W, H> fb, snapshot;
+    auto canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    NullPanel panel;
+    uint32_t now = 1000;
+    rt.start(canvas.bounds(), now);
+    rt.commands().push(core::Command::openBook(path));
+    rt.processCommands();
+    auto act = [&](core::Action a) { rt.dispatchEvent(core::Event::makeAction(a, ++now)); };
+    auto compare = [&]() {
+        rt.render(canvas, font, panel);
+        snapshot = fb;
+        rt.compositor().invalidateFull(false);
+        rt.render(canvas, font, panel);
+        TEST_ASSERT_EQUAL_MEMORY(snapshot.bytes, fb.bytes, sizeof(fb.bytes));
+    };
+    compare();
+    act(core::Action::kConfirm);
+    TEST_ASSERT_NOT_NULL(rt.compositor().activeOverlay());
+    compare();
+    auto& state = rt.mutableState();
+    state.timeValid = state.batteryValid = true;
+    state.utcSeconds = 3600;
+    state.batteryPct = 100;
+    state.batteryVolts = 4.175f;
+    for (unsigned i = 0; i < 4; ++i) {
+        rt.config().batteryDisplay = i;
+        rt.tick(++now);
+        TEST_ASSERT_TRUE(rt.compositor().hasDamage());
+        compare();
+        rt.tick(++now);
+        TEST_ASSERT_FALSE(rt.compositor().hasDamage());
+    }
+    rt.compositor().showToast("Test", now, 10);
+    compare();
+    now += 20;
+    rt.tick(now);
+    compare();
+    act(core::Action::kBack);
+    compare();
+    const auto body = fb;
+    act(core::Action::kConfirm);
+    act(core::Action::kPrev);
+    act(core::Action::kPrev);
+    compare();
+    act(core::Action::kConfirm);
+    rt.tick(++now);
+    TEST_ASSERT_FALSE(rt.sleepRequested());
+    rt.render(canvas, font, panel);
+    TEST_ASSERT_EQUAL_MEMORY(body.bytes, fb.bytes, sizeof(fb.bytes));
+    rt.tick(++now);
+    TEST_ASSERT_TRUE(rt.sleepRequested());
+    TEST_ASSERT_TRUE(rt.requestedSleepReason() == core::SleepReason::kManual);
+    TEST_ASSERT_FALSE(rt.arena().hasOwner());
+}
+
+void test_reader_menu_redraw_and_freeze() {
+    verify_reader_menu<296, 128>(false);
+    verify_reader_menu<296, 128>(true);
+    verify_reader_menu<400, 300>(false);
+    verify_reader_menu<400, 300>(true);
+}
+
+void test_sleep_from_settings_and_battery_values() {
+    using compositor::BatteryIndicator;
+    const auto voltage = static_cast<uint8_t>(services::BatteryDisplay::kVoltage);
+    TEST_ASSERT_FALSE(BatteryIndicator::from(false, 90, 4, 0).valid);
+    TEST_ASSERT_TRUE(BatteryIndicator::from(true, 0, 3, 0).valid);
+    TEST_ASSERT_EQUAL_UINT16(100, BatteryIndicator::from(true, 255, 4, 0).value);
+    TEST_ASSERT_EQUAL_UINT16(418, BatteryIndicator::from(true, 0, 4.179f, voltage).value);
+    TEST_ASSERT_TRUE(BatteryIndicator::from(true, 90, 4.177f, voltage) ==
+                     BatteryIndicator::from(true, 91, 4.181f, voltage));
+    SimBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    runtime::AppRuntime rt;
+    rt.init(&vfs, core::kCapNone);
+    apps::registerAllApps(rt);
+    rt.start({0, 0, 296, 128}, 1000u);
+    rt.commands().push(core::Command::pushApp(core::AppId::kSettings));
+    rt.processCommands();
+    using A = core::Action;
+    const A actions[] = {A::kNext, A::kNext, A::kConfirm, A::kPrev, A::kConfirm};
+    for (auto a : actions) rt.dispatchEvent(core::Event::makeAction(a, 1010u));
+    TEST_ASSERT_TRUE(rt.sleepRequested());
+    TEST_ASSERT_TRUE(rt.requestedSleepReason() == core::SleepReason::kManual);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_all_7_apps_navigation_and_standby_on_dual_viewports);
     RUN_TEST(test_i18n_ui_switching_and_reader_experience_features);
     RUN_TEST(test_settings_screen_exposes_all_configurable_options);
+    RUN_TEST(test_reader_menu_redraw_and_freeze);
+    RUN_TEST(test_sleep_from_settings_and_battery_values);
     return UNITY_END();
 }

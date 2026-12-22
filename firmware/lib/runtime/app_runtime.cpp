@@ -270,8 +270,8 @@ void AppRuntime::syncSystemBar() {
     IScreen* top = topScreen();
     compositor::SystemBarState bar{};
     std::snprintf(bar.title, sizeof(bar.title), "%s", top ? top->barTitle() : "InkSlip");
-    bar.batteryPct = state_.batteryPct;
-    bar.batteryValid = state_.batteryValid;
+    bar.battery = compositor::BatteryIndicator::from(state_.batteryValid, state_.batteryPct,
+                                                      state_.batteryVolts, config_.batteryDisplay);
     bar.sdMounted = state_.sdMounted;
     bar.transferActive = state_.transferActive;
     if (state_.timeValid && (!top || top->wantsSystemBarClock())) {

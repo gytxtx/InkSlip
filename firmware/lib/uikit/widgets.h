@@ -111,10 +111,6 @@ private:
 void drawModeTile(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect rect,
                   const uint8_t* iconPgm, uint8_t iconSize, const char* label, bool selected);
 
-// 0px square-corner battery icon (18x9 px) with proportional fill 0..100.
-void drawBatteryIcon(gfx::Canvas& canvas, int16_t x, int16_t y, uint8_t percent,
-                     bool black = true);
-
 // Crisp 1-bit hollow degree ring + 'C' unit (12px font height, zero external glyph dependency).
 uint16_t drawDegreeC(gfx::Canvas& canvas, const gfx::FontRenderer& font, int16_t x, int16_t y,
                      bool black = true);

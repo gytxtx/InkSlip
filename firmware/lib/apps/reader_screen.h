@@ -38,15 +38,13 @@ private:
         kLayout,
     };
 
-    // Compact L2 Reader Menu Overlay (landscape 5-tile 20x20 dock / portrait 5-row 16x16 drawer).
+    // The menu borrows its owning Screen, never a pointer into WorkArena.
     class ReaderMenuOverlay final : public compositor::IOverlay {
     public:
-        static constexpr uint8_t kItemCount = 5u;
+        static constexpr uint8_t kItemCount = 6u;
 
-        void configure(uint16_t requestId, uint8_t locale, bool bookmarked) {
-            requestId_ = requestId;
-            locale_ = locale;
-            bookmarked_ = bookmarked;
+        void configure(const ReaderScreen& owner) {
+            owner_ = &owner;
             focus_ = 0u;
         }
 
@@ -56,10 +54,8 @@ private:
         bool onAction(core::Action action, core::DialogResultData& outResult, bool& outDismissed) override;
 
     private:
-        uint16_t requestId_ = 0u;
-        uint8_t locale_ = 0u;
+        const ReaderScreen* owner_ = nullptr;
         uint8_t focus_ = 0u;
-        bool bookmarked_ = false;
     };
 
     static constexpr uint16_t kDlgMenu = 301u;
@@ -73,7 +69,10 @@ private:
     void mountWorkspaceAndBook(runtime::ScreenContext& ctx, const char* bookPath, bool preserveOffset);
     void releaseWorkspace(runtime::ScreenContext& ctx);
     void loadExternalFont(runtime::ScreenContext& ctx, runtime::ReaderWorkspace* ws);
-    void syncStatusTelemetry(const runtime::AppState& state, int16_t utcOffsetMinutes);
+    void drawMenuSummary(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect box) const;
+    unsigned progressPercent(const runtime::ReaderWorkspace& ws) const;
+    void formatPage(const runtime::ReaderWorkspace& ws, char* out, size_t size) const;
+    bool syncStatusTelemetry(const runtime::AppState& state, int16_t utcOffsetMinutes);
     void enterSubView(SubView view, runtime::ScreenContext& ctx);
     void syncSubList(core::Rect viewport);
     void handleSubViewAction(core::Action action, runtime::ScreenContext& ctx);
@@ -127,8 +126,8 @@ private:
     reader::BookIdentity identity_{};
     char bookPath_[128]{};
     char clockText_[8]{};
-    uint8_t batteryPct_ = 0u;
-    bool batteryValid_ = false;
+    compositor::BatteryIndicator battery_{};
+    bool freezeAfterDismiss_ = false;
     bool showStatusBar_ = true;
     bool portrait_ = false;
     bool layoutDirty_ = true;
@@ -136,7 +135,7 @@ private:
     bool notifiedAutoTurnCap_ = false;
     uint32_t currentOffset_ = 0u;
     uint32_t currentPage_ = 0u;
-    uint32_t lastFooterMinute_ = 0u;
+    int16_t lastChapter_ = -1;
     uint8_t unsavedTurns_ = 0u;
     core::Rect lastViewport_{};
     reader::PageLayout page_{};

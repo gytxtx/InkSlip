@@ -9,6 +9,7 @@ export type ConfigFieldType = 'text' | 'choice' | 'bool' | 'u8' | 'u16' | 'i16' 
 
 export type LayoutPreset = "standard" | "compact" | "comfort" | "large";
 export type Orientation = "landscape" | "portrait";
+export type BatteryDisplay = "icon_percent" | "icon" | "percent" | "voltage";
 export type StartupScreen = "launcher" | "reader";
 export type StandbyMode = "progress_card" | "freeze_page" | "memo_slip" | "wallpaper";
 export type QuickHoldAction = "sleep" | "transfer" | "full_clean";
@@ -26,6 +27,7 @@ export interface PublicConfig {
   activeFontPath: string;
   fullCleanEveryPages: number;
   invertDisplay: boolean;
+  batteryDisplay: BatteryDisplay;
   startupScreen: StartupScreen;
   standbyMode: StandbyMode;
   autoSleepMinutes: number;
@@ -50,6 +52,7 @@ export interface ConfigPatch {
   activeFontPath?: string;
   fullCleanEveryPages?: number;
   invertDisplay?: boolean;
+  batteryDisplay?: BatteryDisplay;
   startupScreen?: StartupScreen;
   standbyMode?: StandbyMode;
   autoSleepMinutes?: number;
@@ -75,6 +78,7 @@ export const PUBLIC_CONFIG_DEFAULTS: PublicConfig = {
   activeFontPath: "",
   fullCleanEveryPages: 10,
   invertDisplay: false,
+  batteryDisplay: "icon_percent",
   startupScreen: "launcher",
   standbyMode: "progress_card",
   autoSleepMinutes: 10,
@@ -113,6 +117,7 @@ export const CONFIG_FIELD_SPECS: readonly ConfigFieldSpec[] = [
   { id: "activeFontPath", type: "text", access: "public", group: "reading", defaultValue: "", maxLength: 95 },
   { id: "fullCleanEveryPages", type: "u16", access: "public", group: "display", defaultValue: 10, min: 1, max: 100 },
   { id: "invertDisplay", type: "bool", access: "public", group: "display", defaultValue: false },
+  { id: "batteryDisplay", type: "choice", access: "public", group: "display", defaultValue: "icon_percent", choices: ["icon_percent", "icon", "percent", "voltage"] },
   { id: "startupScreen", type: "choice", access: "public", group: "system", defaultValue: "launcher", choices: ["launcher", "reader"] },
   { id: "standbyMode", type: "choice", access: "public", group: "power", defaultValue: "progress_card", choices: ["progress_card", "freeze_page", "memo_slip", "wallpaper"] },
   { id: "autoSleepMinutes", type: "u16", access: "public", group: "power", defaultValue: 10, min: 0, max: 120 },

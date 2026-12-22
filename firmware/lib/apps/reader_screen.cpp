@@ -91,23 +91,89 @@ void drawSubViewHeader(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
     }
     font.setTargetPixelSize(prevPx);
 }
+
+int16_t chapterAt(const reader::ChapterScanner& chapters, uint32_t offset) {
+    if (chapters.cursor() <= offset && !chapters.isComplete()) return -2;
+    for (uint16_t i = chapters.count(); i > 0; --i) {
+        if (chapters.entry(i - 1).byteOffset <= offset) return static_cast<int16_t>(i - 1);
+    }
+    return -1;
+}
+
+int16_t summaryHeight(core::Rect vp) { return vp.w < 200 ? 64 : 34; }
 }  // namespace
 
-// --- ReaderMenuOverlay (L2 bottom 5-tile dock in landscape / 5-row drawer in portrait) ---
+unsigned ReaderScreen::progressPercent(const runtime::ReaderWorkspace& ws) const {
+    return ws.doc.size() ? static_cast<unsigned>(static_cast<uint64_t>(page_.nextOffset) * 100u /
+                                                 ws.doc.size()) : 100u;
+}
+
+void ReaderScreen::formatPage(const runtime::ReaderWorkspace& ws, char* out, size_t size) const {
+    const auto& index = ws.pageIndex;
+    const unsigned long number = currentPage_ + 1u;
+    if (!index.isComplete() && index.nextOffset() <= currentOffset_) {
+        std::snprintf(out, size, services::i18n::tr(activeLang(cfgRef_), services::i18n::StrId::kReaderIndexingFmt),
+                      progressPercent(ws));
+    } else if (index.isComplete() && index.indexedPages()) {
+        std::snprintf(out, size, "%lu/%lu", number, static_cast<unsigned long>(index.indexedPages()));
+    } else {
+        std::snprintf(out, size, "P.%lu", number);
+    }
+}
+
+void ReaderScreen::drawMenuSummary(gfx::Canvas& canvas, const gfx::FontRenderer& font,
+                                   core::Rect box) const {
+    const auto* ws = workspace();
+    if (!ws) return;
+    using services::i18n::StrId;
+    using services::i18n::tr;
+    const auto lang = activeLang(cfgRef_);
+    const bool narrow = box.w < 200;
+    const int16_t x = box.w >= 360 ? 10 : 6;
+    const int16_t y = box.y + 8;
+    const int16_t right = box.right() - x;
+    const int16_t timeY = narrow ? y + 45 : y;
+    const uint8_t prevPx = font.pixelSize();
+    font.setTargetPixelSize(12);
+    int16_t edge = battery_.draw(canvas, font, x + 36, right, timeY);
+    const char* time = clockText_[0] ? clockText_ : "--:--";
+    const int16_t timeX = narrow ? x : static_cast<int16_t>(edge - font.measureText(time));
+    font.drawText(canvas, timeX, timeY, time, true);
+
+    char page[32];
+    formatPage(*ws, page, sizeof(page));
+    const int16_t pageY = narrow ? y + 30 : y + 16;
+    edge = right;
+    if (ws->pageIndex.isComplete() || ws->pageIndex.nextOffset() > currentOffset_) {
+        char pct[8];
+        std::snprintf(pct, sizeof(pct), "%u%%", progressPercent(*ws));
+        edge -= font.measureText(pct);
+        font.drawText(canvas, edge, pageY, pct, true);
+        edge -= 8;
+    }
+    const int16_t pageX = narrow ? x : static_cast<int16_t>(edge - font.measureText(page));
+    font.drawTextEllipsis(canvas, pageX, pageY, edge - pageX, page, true);
+
+    // User text may need glyphs outside the Emergency Font.
+    const gfx::FontRenderer textFont(ws->externalFont.isOpen()
+                                          ? static_cast<const gfx::IFontSource*>(&ws->externalFont)
+                                          : font.primarySource(), font.primarySource());
+    textFont.setTargetPixelSize(12);
+    textFont.drawTextEllipsis(canvas, x, y, (narrow ? right : timeX - 8) - x, barTitle(), true);
+    const int16_t idx = chapterAt(ws->chapters, currentOffset_);
+    const auto* chapter = idx >= 0 ? ws->chapters.entry(idx).title
+                                   : tr(lang, idx == -2 ? StrId::kReaderScanning : StrId::kReaderNoChapter);
+    textFont.drawTextEllipsis(canvas, x, y + 15, (narrow ? right : pageX - 8) - x, chapter, true);
+    font.setTargetPixelSize(prevPx);
+}
 
 core::Rect ReaderScreen::ReaderMenuOverlay::bounds(core::Rect viewport) const {
     if (viewport.empty()) return {};
-    const bool portrait = viewport.h > viewport.w;
-    if (portrait) {
-        // 3px white moat + 2px top divider + 5px gap + 5*22px rows + 6px bottom pad
-        const int16_t h = static_cast<int16_t>(3 + 2 + 5 + kItemCount * 22 + 6);
-        const int16_t clampedH = h < viewport.h ? h : viewport.h;
-        return {0, static_cast<int16_t>(viewport.h - clampedH), viewport.w, clampedH};
-    }
-    // Landscape: 3px white moat + 2px top divider + 4px gap + tileH (42 or 52) + 4px bottom pad
-    const int16_t tileH = viewport.h >= 200 ? 52 : 42;
-    const int16_t h = static_cast<int16_t>(3 + 2 + 4 + tileH + 4);
-    return {0, static_cast<int16_t>(viewport.h - h), viewport.w, h};
+    const int16_t dockH = viewport.h > viewport.w ? 16 + kItemCount * 22
+                                                 : 13 + (viewport.h >= 200 ? 52 : 42);
+    const int16_t h = dockH + summaryHeight(viewport);
+    return h < viewport.h ? core::Rect{0, static_cast<int16_t>(viewport.h - h), viewport.w, h}
+                          : viewport;
 }
 
 void ReaderScreen::ReaderMenuOverlay::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
@@ -115,22 +181,29 @@ void ReaderScreen::ReaderMenuOverlay::render(gfx::Canvas& canvas, const gfx::Fon
     const core::Rect box = bounds(viewport);
     if (box.empty()) return;
 
-    const auto lang = services::i18n::langFromConfig(locale_);
+    if (!owner_) return;
+    const auto lang = activeLang(owner_->cfgRef_);
+    const auto* ws = owner_->workspace();
+    const bool bookmarked = ws && ws->state.containsBookmark(owner_->currentOffset_);
     using services::i18n::StrId;
     using services::i18n::tr;
 
     // 3px white moat at top + 2px crisp black divider (ADR-0022).
     canvas.fillRect(box, false);
-    const int16_t divY = static_cast<int16_t>(box.y + 3);
+    int16_t divY = static_cast<int16_t>(box.y + 3);
     canvas.drawHLine(box.x, divY, box.w, true);
     canvas.drawHLine(box.x, static_cast<int16_t>(divY + 1), box.w, true);
 
+    owner_->drawMenuSummary(canvas, font, box);
+    divY += summaryHeight(viewport);
+    canvas.drawDottedHLine(6, divY, box.w - 12, 2, true);
     const char* labels[kItemCount] = {
-        tr(lang, StrId::kReaderToc),
+        tr(lang, StrId::kReaderTocShort),
         tr(lang, StrId::kReaderJump),
-        tr(lang, StrId::kReaderType),
+        tr(lang, StrId::kReaderTypeShort),
         tr(lang, StrId::kReaderBooks),
-        tr(lang, bookmarked_ ? StrId::kReaderBookmarked : StrId::kReaderBookmarkAdd),
+        tr(lang, StrId::kReaderSleep),
+        tr(lang, bookmarked ? StrId::kReaderMarked : StrId::kReaderMark),
     };
 
     const bool portrait = viewport.h > viewport.w;
@@ -140,7 +213,8 @@ void ReaderScreen::ReaderMenuOverlay::render(gfx::Canvas& canvas, const gfx::Fon
             gfx::icons::kJump16,
             gfx::icons::kType16,
             gfx::icons::kLibrary16,
-            bookmarked_ ? gfx::icons::kBookmarkCheck16 : gfx::icons::kBookmark16,
+            gfx::icons::kMoon16,
+            bookmarked ? gfx::icons::kBookmarkCheck16 : gfx::icons::kBookmark16,
         };
         const uint8_t prevPx = font.pixelSize();
         font.setTargetPixelSize(12);
@@ -170,13 +244,14 @@ void ReaderScreen::ReaderMenuOverlay::render(gfx::Canvas& canvas, const gfx::Fon
         return;
     }
 
-    // Landscape 5-tile 20x20 icon dock with exact-edge pixel distribution.
+    // Landscape six-tile icon dock with exact-edge pixel distribution.
     const uint8_t* icons20[kItemCount] = {
         gfx::icons::kToc20,
         gfx::icons::kProgress20,
         gfx::icons::kLayout20,
         gfx::icons::kBook20,
-        bookmarked_ ? gfx::icons::kBookmarkCheck20 : gfx::icons::kBookmark20,
+        gfx::icons::kMoon16,
+        bookmarked ? gfx::icons::kBookmarkCheck20 : gfx::icons::kBookmark20,
     };
     const int16_t marginX = viewport.w >= 360 ? 10 : 4;
     const int16_t gap = viewport.w >= 360 ? 6 : 3;
@@ -188,7 +263,7 @@ void ReaderScreen::ReaderMenuOverlay::render(gfx::Canvas& canvas, const gfx::Fon
         const int16_t x0 = static_cast<int16_t>(marginX + (static_cast<int32_t>(i) * spanW) / kItemCount);
         const int16_t x1 = static_cast<int16_t>(marginX + (static_cast<int32_t>(i + 1u) * spanW) / kItemCount - gap);
         const core::Rect trRect{x0, tileY, static_cast<int16_t>(x1 > x0 ? x1 - x0 : 1), tileH};
-        uikit::drawModeTile(canvas, font, trRect, icons20[i], 20u, labels[i], i == focus_);
+        uikit::drawModeTile(canvas, font, trRect, icons20[i], i == 4 ? 16u : 20u, labels[i], i == focus_);
     }
 }
 
@@ -204,12 +279,12 @@ bool ReaderScreen::ReaderMenuOverlay::onAction(core::Action action, core::Dialog
             return true;
         case core::Action::kConfirm:
             outDismissed = true;
-            outResult = {requestId_, static_cast<int16_t>(focus_), true};
+            outResult = {kDlgMenu, static_cast<int16_t>(focus_), true};
             return true;
         case core::Action::kBack:
         case core::Action::kHome:
             outDismissed = true;
-            outResult = {requestId_, -1, false};
+            outResult = {kDlgMenu, -1, false};
             return true;
         default:
             return false;
@@ -256,19 +331,23 @@ const char* ReaderScreen::barTitle() const {
     return services::i18n::tr(activeLang(cfgRef_), services::i18n::StrId::kLauncherReader);
 }
 
-void ReaderScreen::syncStatusTelemetry(const runtime::AppState& state, int16_t utcOffsetMinutes) {
-    batteryPct_ = state.batteryPct;
-    batteryValid_ = state.batteryValid;
+bool ReaderScreen::syncStatusTelemetry(const runtime::AppState& state, int16_t utcOffsetMinutes) {
+    const auto next = compositor::BatteryIndicator::from(state.batteryValid, state.batteryPct,
+                                                         state.batteryVolts, cfgRef_->batteryDisplay);
+    const bool changed = !(next == battery_);
+    battery_ = next;
+    char time[sizeof(clockText_)]{};
     if (state.timeValid) {
         const int64_t localSec = static_cast<int64_t>(state.utcSeconds) +
                                  static_cast<int64_t>(utcOffsetMinutes) * 60;
         const int64_t modDay = ((localSec % 86400) + 86400) % 86400;
         const unsigned hh = static_cast<unsigned>(modDay / 3600);
         const unsigned mm = static_cast<unsigned>((modDay % 3600) / 60);
-        std::snprintf(clockText_, sizeof(clockText_), "%02u:%02u", hh, mm);
-    } else {
-        clockText_[0] = '\0';
+        std::snprintf(time, sizeof(time), "%02u:%02u", hh, mm);
     }
+    if (std::strcmp(time, clockText_) == 0) return changed;
+    std::memcpy(clockText_, time, sizeof(time));
+    return true;
 }
 
 void ReaderScreen::loadExternalFont(runtime::ScreenContext& ctx, runtime::ReaderWorkspace* ws) {
@@ -340,13 +419,14 @@ void ReaderScreen::mountWorkspaceAndBook(runtime::ScreenContext& ctx, const char
             chapterTask_.bind(arenaRef_, wsHandle_);
             (void)ctx.tasks.schedule(&chapterTask_, ctx.screenGeneration);
             ctx.readingRun.onEnterReader(ctx.state.nowMs);
-            lastFooterMinute_ = ctx.readingRun.activeMinutes();
+            lastChapter_ = chapterAt(ws->chapters, currentOffset_);
         }
     }
 }
 
 void ReaderScreen::releaseWorkspace(runtime::ScreenContext& ctx) {
     ctx.readingRun.onLeaveReader(ctx.state.nowMs);
+    freezeAfterDismiss_ = false;
     ctx.tasks.cancelTask(&chapterTask_);
     (void)ctx.arena.release(wsHandle_);
     arenaRef_ = nullptr;
@@ -824,7 +904,7 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
     cfgRef_ = &ctx.config;
     readingRunRef_ = &ctx.readingRun;
     autoTurnRef_ = &ctx.autoTurn;
-    syncStatusTelemetry(ctx.state, ctx.config.utcOffsetMinutes);
+    const bool statusChanged = syncStatusTelemetry(ctx.state, ctx.config.utcOffsetMinutes);
     runtime::ReaderWorkspace* ws = workspace();
     if (!ws) return;
 
@@ -832,18 +912,43 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
     using services::i18n::StrId;
     using services::i18n::tr;
 
+    const auto vp = ctx.compositor.viewport();
+    auto invalidateStatus = [&]() {
+        if (subView_ != SubView::kBody) return;
+        if (ctx.compositor.activeOverlay() == &menuOverlay_) {
+            ctx.compositor.invalidate(menuOverlay_.bounds(vp));
+        } else if (showStatusBar_) {
+            const int16_t h = statusBarHeightFor(vp);
+            ctx.compositor.invalidate({0, static_cast<int16_t>(vp.h - h), vp.w, h});
+        }
+    };
+    const int16_t chapter = chapterAt(ws->chapters, currentOffset_);
+    if (statusChanged || chapter != lastChapter_) invalidateStatus();
+    lastChapter_ = chapter;
+    auto sleepNow = [&]() {
+        if (!ctx.commands.push(core::Command::sleep(core::SleepReason::kManual))) {
+            ctx.compositor.showToast(tr(lang, StrId::kErrorStandbyFailed), ctx.state.nowMs);
+        }
+    };
+
+    if (freezeAfterDismiss_) {
+        if (ev.type == core::EventType::kTick) {
+            if (!ctx.compositor.lastFlushStatus().ok()) {
+                ctx.compositor.showToast(tr(lang, StrId::kErrorStandbyFailed), ctx.state.nowMs);
+            } else if (ctx.compositor.hasDamage()) {
+                return;
+            } else {
+                sleepNow(); // The platform waits for panel completion before freezing the frame.
+            }
+            freezeAfterDismiss_ = false;
+            return;
+        }
+        freezeAfterDismiss_ = false;
+    }
+
     if (ev.type == core::EventType::kTick) {
         if (ws->doc.isOpen()) {
             ctx.readingRun.tick(ev.timestampMs);
-            const uint32_t mins = ctx.readingRun.activeMinutes();
-            if (mins != lastFooterMinute_ && subView_ == SubView::kBody &&
-                showStatusBar_ && ctx.compositor.activeOverlay() == nullptr) {
-                lastFooterMinute_ = mins;
-                const core::Rect vp = ctx.compositor.viewport();
-                const int16_t sbH = statusBarHeightFor(vp);
-                ctx.compositor.invalidate({0, static_cast<int16_t>(vp.h - sbH), vp.w, sbH});
-            }
-
             const bool inReaderBody = (subView_ == SubView::kBody) && !layoutDirty_ && !page_.readError &&
                                       ctx.compositor.activeOverlay() == nullptr;
             const bool atEof = page_.reachedEof || page_.nextOffset >= ws->doc.size();
@@ -871,11 +976,7 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
             if (subView_ == SubView::kBody) ctx.compositor.invalidateFull(false);
         } else if (ws->pageIndex.nextOffset() > currentOffset_ || ws->pageIndex.isComplete()) {
             currentPage_ = ws->pageIndex.locatePageByOffset(*ws->doc.stream(), paginator, currentOffset_);
-            if (subView_ == SubView::kBody && showStatusBar_) {
-                const core::Rect vp = ctx.compositor.viewport();
-                const int16_t sbH = statusBarHeightFor(vp);
-                ctx.compositor.invalidate({0, static_cast<int16_t>(vp.h - sbH), vp.w, sbH});
-            }
+            invalidateStatus();
         }
         return;
     }
@@ -928,7 +1029,15 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
                 case 3:  // Books (FilesScreen)
                     ctx.commands.push(core::Command::pushApp(core::AppId::kFiles));
                     break;
-                case 4: {  // Bookmark toggle (1-step)
+                case 4:
+                    if (ctx.config.standbyMode == static_cast<uint8_t>(services::StandbyMode::kFreezePage)) {
+                        ctx.compositor.dismissToast();
+                        freezeAfterDismiss_ = true;
+                    } else {
+                        sleepNow();
+                    }
+                    break;
+                case 5: {  // Bookmark toggle (1-step)
                     if (ws->state.bookmarkCount() >= reader::BookState::kMaxBookmarks &&
                         !ws->state.containsBookmark(currentOffset_)) {
                         ctx.commands.push(core::Command::toast(tr(lang, StrId::kReaderBookmarkFull)));
@@ -1112,8 +1221,7 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
             }
             break;
         case core::Action::kConfirm: {
-            const bool isBm = ws->state.containsBookmark(currentOffset_);
-            menuOverlay_.configure(kDlgMenu, ctx.config.locale, isBm);
+            menuOverlay_.configure(*this);
             ctx.compositor.setOverlay(&menuOverlay_);
             break;
         }
@@ -1181,10 +1289,6 @@ void ReaderScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 
 void ReaderScreen::drawReaderStatusBar(runtime::ReaderWorkspace& ws, gfx::Canvas& canvas,
                                        const gfx::FontRenderer& font, core::Rect viewport) {
-    const auto lang = activeLang(cfgRef_);
-    using services::i18n::StrId;
-    using services::i18n::tr;
-
     const int16_t sbH = statusBarHeightFor(viewport);
     const int16_t marginX = viewport.w >= 360 ? 10 : 6;
     const int16_t barY = static_cast<int16_t>(viewport.h - sbH);
@@ -1196,10 +1300,7 @@ void ReaderScreen::drawReaderStatusBar(runtime::ReaderWorkspace& ws, gfx::Canvas
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
     const int16_t textY = static_cast<int16_t>(barY + 1 + (sbH - 1 - 12) / 2);
-    const unsigned pct = ws.doc.size() > 0u
-                             ? static_cast<unsigned>((static_cast<uint64_t>(page_.nextOffset) * 100u) /
-                                                     ws.doc.size())
-                             : 100u;
+    const unsigned pct = progressPercent(ws);
 
     // Left cluster: micro-icons (bookmark 12x12, auto-turn 12x12) + page/chapter
     int16_t leftX = marginX;
@@ -1215,12 +1316,7 @@ void ReaderScreen::drawReaderStatusBar(runtime::ReaderWorkspace& ws, gfx::Canvas
     // Right cluster: [bar] [pct%] [HH:MM] [battery]
     int16_t rightEdge = static_cast<int16_t>(viewport.w - marginX);
     const bool wide = (viewport.w >= 200);
-    if (wide && batteryValid_) {
-        const int16_t batX = static_cast<int16_t>(rightEdge - 18);
-        uikit::drawBatteryIcon(canvas, batX, static_cast<int16_t>(barY + 1 + (sbH - 1 - 9) / 2),
-                               batteryPct_, true);
-        rightEdge = static_cast<int16_t>(batX - 5);
-    }
+    rightEdge = battery_.draw(canvas, font, leftX + 20, rightEdge, textY);
     if (clockText_[0]) {
         const uint16_t cw = font.measureText(clockText_);
         const int16_t cx = static_cast<int16_t>(rightEdge - static_cast<int16_t>(cw));
@@ -1248,42 +1344,15 @@ void ReaderScreen::drawReaderStatusBar(runtime::ReaderWorkspace& ws, gfx::Canvas
     }
 
     // Left text: page number (+ chapter or title on landscape)
-    char leftBuf[64]{};
-    if (!ws.pageIndex.isComplete() && ws.pageIndex.nextOffset() <= currentOffset_) {
-        std::snprintf(leftBuf, sizeof(leftBuf), tr(lang, StrId::kReaderIndexingFmt), pct);
-    } else if (wide) {
-        const char* chapTitle = nullptr;
-        for (uint16_t i = 0; i < ws.chapters.count(); ++i) {
-            if (ws.chapters.entry(i).byteOffset <= currentOffset_) {
-                chapTitle = ws.chapters.entry(i).title;
-            } else {
-                break;
-            }
+    char page[32];
+    formatPage(ws, page, sizeof(page));
+    if (rightEdge > leftX + 8) {
+        leftX += font.drawTextEllipsis(canvas, leftX, textY, rightEdge - leftX, page, true) + 5;
+        if (wide && rightEdge > leftX + 12) {
+            const int16_t idx = chapterAt(ws.chapters, currentOffset_);
+            font.drawTextEllipsis(canvas, leftX, textY, rightEdge - leftX,
+                                  idx >= 0 ? ws.chapters.entry(idx).title : ws.doc.title(), true);
         }
-        const char* label = (chapTitle && chapTitle[0]) ? chapTitle : ws.doc.title();
-        if (ws.pageIndex.isComplete() && ws.pageIndex.indexedPages() > 0u) {
-            std::snprintf(leftBuf, sizeof(leftBuf), "%lu/%lu %.40s",
-                          static_cast<unsigned long>(currentPage_ + 1u),
-                          static_cast<unsigned long>(ws.pageIndex.indexedPages()),
-                          label ? label : "");
-        } else {
-            std::snprintf(leftBuf, sizeof(leftBuf), "P.%lu %.40s",
-                          static_cast<unsigned long>(currentPage_ + 1u),
-                          label ? label : "");
-        }
-    } else {
-        if (ws.pageIndex.isComplete() && ws.pageIndex.indexedPages() > 0u) {
-            std::snprintf(leftBuf, sizeof(leftBuf), "%lu/%lu",
-                          static_cast<unsigned long>(currentPage_ + 1u),
-                          static_cast<unsigned long>(ws.pageIndex.indexedPages()));
-        } else {
-            std::snprintf(leftBuf, sizeof(leftBuf), "P.%lu",
-                          static_cast<unsigned long>(currentPage_ + 1u));
-        }
-    }
-    if (leftBuf[0] && rightEdge > leftX + 8) {
-        font.drawTextEllipsis(canvas, leftX, textY,
-                              static_cast<uint16_t>(rightEdge - leftX), leftBuf, true);
     }
     font.setTargetPixelSize(prevPx);
 }

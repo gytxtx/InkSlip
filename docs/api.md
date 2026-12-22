@@ -52,7 +52,7 @@ Invoke-RestMethod -Uri "$base/api/fs/file?path=$path" -Headers $headers -OutFile
 | `POST /api/system/action` | `{"action":"exitTransfer"}`，最多 96 B。另可用 `sleep`、`reboot`、`storageClear`。收纳清屏会刷白并休眠 |
 | `POST /api/system/cache/clear` | 请求清理 `/var/cache/idx` 下的分页索引，保留 BookState |
 | `GET /api/config` | 只返回 `public` 字段 |
-| `PATCH /api/config` | 最多 512 B。例如 `{"layout":"compact","fontPixelSize":16,"utcOffsetMinutes":480}` |
+| `PATCH /api/config` | 最多 512 B。`batteryDisplay` 可选 `icon_percent`（默认）、`icon`、`percent` 或 `voltage`。例如 `{"layout":"compact","fontPixelSize":16,"utcOffsetMinutes":480}` |
 | `POST /api/config/reset` | 当前实现重置设置，保留 Wi-Fi 名称、密码、最近书籍路径和偏移 |
 | `GET /api/wifi/scan` | 扫描结果 `networks` 最多 12 项 |
 

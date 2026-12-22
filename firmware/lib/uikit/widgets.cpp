@@ -258,17 +258,6 @@ void drawModeTile(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect
     font.setTargetPixelSize(prevPx);
 }
 
-void drawBatteryIcon(gfx::Canvas& canvas, int16_t x, int16_t y, uint8_t percent, bool black) {
-    if (percent > 100u) percent = 100u;
-    canvas.drawRect(x, y, 16, 9, black);
-    canvas.fillRect(static_cast<int16_t>(x + 16), static_cast<int16_t>(y + 3), 2, 3, black);
-    int16_t fillW = static_cast<int16_t>((static_cast<uint16_t>(percent) * 12u + 50u) / 100u);
-    if (percent > 0u && fillW == 0) fillW = 1;
-    if (fillW > 0) {
-        canvas.fillRect(static_cast<int16_t>(x + 2), static_cast<int16_t>(y + 2), fillW, 5, black);
-    }
-}
-
 uint16_t drawDegreeC(gfx::Canvas& canvas, const gfx::FontRenderer& font, int16_t x, int16_t y,
                      bool black) {
     // 3x3 hollow square ring at top-left + 'C' in 12px font (100% crisp on 1-bit E-ink).
