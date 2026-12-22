@@ -71,9 +71,11 @@ public:
     services::AutoTurnController& autoTurn() { return autoTurn_; }
     const services::AutoTurnController& autoTurn() const { return autoTurn_; }
 
-    // Reloads the permanent UI External Font when activeUiFontPath changes. When retryFailed is
-    // true, a previously failed path is retried after a user save without reopening a valid font.
-    bool reloadUiFont(bool retryFailed = false);
+    // Reloads the permanent UI External Font when activeUiFontPath changes. Empty path selects
+    // /usr/fonts/fusion12.rfnt (falling back to Emergency Font if unavailable). When retryFailed
+    // is true, a previously failed path is retried after a user save without reopening a valid
+    // font. force reopens even when the effective path is unchanged (e.g. system font replaced).
+    bool reloadUiFont(bool retryFailed = false, bool force = false);
     const gfx::IFontSource* uiFontSource() const {
         return uiFont_.font.isOpen() ? static_cast<const gfx::IFontSource*>(&uiFont_.font) : nullptr;
     }

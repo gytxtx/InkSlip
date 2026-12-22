@@ -81,7 +81,7 @@ Invoke-RestMethod -Uri "$base/api/fs/file?path=$path" -Headers $headers -OutFile
 | `DELETE /api/fs` | `?path=…` 直接删除文件或空目录。不支持 `soft=1`，传入时返回 400 |
 | `GET /api/books/state` | `?path=…` 指向书籍文件，返回字节偏移、编码偏好和书签 |
 | `DELETE /api/books/state` | `?path=…`，移除进度和关联索引。应在原书仍可打开时执行，内容相同的副本也可能受影响 |
-| `GET /api/fonts` | 查看阅读与界面活动路径（`activePath`、`activeUiPath`）和字库，依次扫描 `/usr/fonts`、`/fonts`、`/mnt/sd/fonts`，合计最多 16 项 |
+| `GET /api/fonts` | 查看阅读与界面活动路径（`activePath`、`activeUiPath`；空值表示默认使用 `/usr/fonts/fusion12.rfnt`）和字库，依次扫描 `/usr/fonts`、`/fonts`、`/mnt/sd/fonts`，合计最多 16 项 |
 | `PUT /api/fonts/active` | `{"path":"/fonts/custom.rfnt","target":"reading"}`，最多 220 B；`target` 为 `reading` 或 `ui`，缺省 `reading`。校验后请求保存选择 |
 | `POST /api/fonts/system` | 从设备已有文件安装系统字库，无需上传请求体。先找 `/mnt/sd/fonts/fusion12.rfnt`，不存在时再找 `/fonts/fusion12.rfnt` |
 

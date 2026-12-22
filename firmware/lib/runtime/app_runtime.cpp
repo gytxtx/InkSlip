@@ -21,17 +21,18 @@ bool AppRuntime::screenSnapshot(const uint8_t*& data, size_t& bytes, uint16_t& w
     return hooks_.onScreenSnapshot(hooks_.userData, data, bytes, width, height);
 }
 
-bool AppRuntime::reloadUiFont(bool retryFailed) {
-    const char* path = config_.activeUiFontPath;
-    const uint32_t hash = path[0] ? core::fnv1a32(path) : 0u;
-    if (uiFont_.attempted && uiFont_.pathHash == hash) {
+bool AppRuntime::reloadUiFont(bool retryFailed, bool force) {
+    const char* path =
+        config_.activeUiFontPath[0] ? config_.activeUiFontPath : vfs::kSystemDefaultFont;
+    const uint32_t hash = core::fnv1a32(path);
+    if (!force && uiFont_.attempted && uiFont_.pathHash == hash) {
         if (uiFont_.font.isOpen() || !retryFailed) return uiFont_.font.isOpen();
     }
     uiFont_.font.close();
     uiFont_.stream.close();
     uiFont_.attempted = true;
     uiFont_.pathHash = hash;
-    if (!vfs_ || path[0] == '\0') return false;
+    if (!vfs_) return false;
     if (uiFont_.stream.open(*vfs_, path) && uiFont_.font.open(&uiFont_.stream)) {
         return true;
     }

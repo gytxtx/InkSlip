@@ -489,7 +489,7 @@
     "fonts": {
       "title": "外置字库 (/fonts/*.rfnt)",
       "pageDesc": "管理 /fonts/ 下的外置字库，分别切换阅读字库与界面字库或恢复默认字库。",
-      "desc": "阅读字库默认加载 /usr/fonts/，界面字库默认使用固件内嵌应急字库；缺失或损坏时均回退至应急字库。上传 .rfnt 后可分别切换阅读字库与界面字库。",
+      "desc": "阅读字库与界面字库默认加载 /usr/fonts/，缺失或损坏时均回退至应急字库。上传 .rfnt 后可分别切换阅读字库与界面字库。",
       "nameTooLong": "字库文件名（含扩展名）不能超过 63 个 UTF-8 字节。",
       "uploadBtn": "上传 .rfnt 字库",
       "uploadOk": "字库已上传至 /fonts/",
@@ -607,7 +607,7 @@
       "lblReadingFont": "阅读字库",
       "lblUiFont": "界面字库",
       "optReadingFontDefault": "系统默认字库",
-      "optUiFontDefault": "内置应急字库",
+      "optUiFontDefault": "系统默认字库",
       "lblLayout": "排版预设",
       "optLayoutStd": "标准（默认）",
       "optLayoutCmp": "紧凑（窄边距）",

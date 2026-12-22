@@ -1071,7 +1071,7 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     char optBuf[uikit::OptionPicker::kMaxOptions][20]{};
                     const char* opts[uikit::OptionPicker::kMaxOptions]{};
                     std::snprintf(optBuf[0], sizeof(optBuf[0]), "%s",
-                                  tr(lang, StrId::kSettingsFontEmergency));
+                                  tr(lang, StrId::kSettingsFontDefault));
                     opts[0] = optBuf[0];
                     uint8_t count = 1u;
                     uint8_t cur = 0u;
@@ -1411,7 +1411,7 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                 if (cfg_ && cfg_->activeUiFontPath[0] != '\0') {
                     std::snprintf(valBuf, sizeof(valBuf), "%.20s", vfs::baseName(cfg_->activeUiFontPath));
                 } else {
-                    std::snprintf(valBuf, sizeof(valBuf), "%s", tr(lang, StrId::kSettingsFontEmergency));
+                    std::snprintf(valBuf, sizeof(valBuf), "%s", tr(lang, StrId::kSettingsFontDefault));
                 }
                 return {tr(lang, StrId::kSettingsUiFont), valBuf, gfx::icons::kType16,
                         cfg_ && cfg_->activeUiFontPath[0] != '\0', true};

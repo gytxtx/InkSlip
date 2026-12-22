@@ -985,6 +985,48 @@ void test_ui_font_and_reading_font_are_independent_with_fallbacks() {
     TEST_ASSERT_NULL(rt.uiFontSource());
 }
 
+void test_ui_font_default_uses_system_external_and_falls_back() {
+    SimBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    TEST_ASSERT_TRUE(vfs.mkdir("/usr/fonts"));
+    TEST_ASSERT_TRUE(vfs.mkdir("/fonts"));
+    uint8_t rfnt[256]{};
+    const size_t rfntLen = buildTestRfnt(rfnt, sizeof(rfnt));
+    TEST_ASSERT_GREATER_THAN_UINT(0u, rfntLen);
+    TEST_ASSERT_TRUE(vfs.writeAll(vfs::kSystemDefaultFont, rfnt, rfntLen));
+
+    runtime::AppRuntime rt;
+    rt.init(&vfs, core::kCapNone);
+    TEST_ASSERT_EQUAL_STRING("", rt.config().activeUiFontPath);
+    TEST_ASSERT_NOT_NULL(rt.uiFontSource());
+    TEST_ASSERT_EQUAL_UINT8(16u, rt.uiFontSource()->pixelSize());
+
+    // An explicit UI font path overrides the system default.
+    TEST_ASSERT_TRUE(vfs.writeAll("/fonts/ui.rfnt", rfnt, rfntLen));
+    std::snprintf(rt.config().activeUiFontPath, sizeof(rt.config().activeUiFontPath), "/fonts/ui.rfnt");
+    rt.commands().push(core::Command::simple(core::CommandType::kSaveConfig));
+    rt.processCommands();
+    TEST_ASSERT_TRUE(vfs.remove(vfs::kSystemDefaultFont));
+    TEST_ASSERT_NOT_NULL(rt.uiFontSource());
+
+    // Empty path returns to the missing system default and falls back to Emergency Font.
+    rt.config().activeUiFontPath[0] = '\0';
+    rt.commands().push(core::Command::simple(core::CommandType::kSaveConfig));
+    rt.processCommands();
+    TEST_ASSERT_NULL(rt.uiFontSource());
+
+    // Reinstalling the system font is picked up; a forced reload clears stale open state.
+    TEST_ASSERT_TRUE(vfs.writeAll(vfs::kSystemDefaultFont, rfnt, rfntLen));
+    rt.commands().push(core::Command::simple(core::CommandType::kSaveConfig));
+    rt.processCommands();
+    TEST_ASSERT_NOT_NULL(rt.uiFontSource());
+    const uint8_t badFont[] = {'R', 'F', 'N', 'T', 1, 12, 14, 12, 0xFF, 0xFF, 0x00, 0x00, 0, 0, 0, 0};
+    TEST_ASSERT_TRUE(vfs.writeAll(vfs::kSystemDefaultFont, badFont, sizeof(badFont)));
+    TEST_ASSERT_FALSE(rt.reloadUiFont(true, true));
+    TEST_ASSERT_NULL(rt.uiFontSource());
+}
+
 void test_files_screen_assigns_reading_and_ui_fonts_independently() {
     SimBackend flash;
     vfs::MountTable vfs;
@@ -1047,6 +1089,7 @@ int main() {
     RUN_TEST(test_reader_menu_redraw_and_freeze);
     RUN_TEST(test_sleep_from_settings_and_battery_values);
     RUN_TEST(test_ui_font_and_reading_font_are_independent_with_fallbacks);
+    RUN_TEST(test_ui_font_default_uses_system_external_and_falls_back);
     RUN_TEST(test_files_screen_assigns_reading_and_ui_fonts_independently);
     return UNITY_END();
 }

@@ -490,7 +490,7 @@
     "fonts": {
       "title": "External Fonts (/fonts/*.rfnt)",
       "pageDesc": "Manage external fonts in /fonts/ and switch the reading and UI fonts independently.",
-      "desc": "Reading font defaults to /usr/fonts/ and UI font defaults to the embedded Emergency Font; either falls back to Emergency Font if missing or invalid. Upload .rfnt files to switch reading and UI fonts independently.",
+      "desc": "Reading and UI fonts default to /usr/fonts/ and fall back to Emergency Font if missing or invalid. Upload .rfnt files to switch reading and UI fonts independently.",
       "nameTooLong": "Font filenames including extension must fit within 63 UTF-8 bytes.",
       "uploadBtn": "Upload .rfnt Font",
       "uploadOk": "Font uploaded to /fonts/",
@@ -608,7 +608,7 @@
       "lblReadingFont": "Reading Font",
       "lblUiFont": "UI Font",
       "optReadingFontDefault": "System Default Font",
-      "optUiFontDefault": "Embedded Emergency Font",
+      "optUiFontDefault": "System Default Font",
       "lblLayout": "Layout Preset",
       "optLayoutStd": "Standard (Default)",
       "optLayoutCmp": "Compact (Narrow Margins)",

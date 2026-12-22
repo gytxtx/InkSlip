@@ -849,6 +849,12 @@ private:
             sendError(api::kErrInternal, api::kErrInternalStatus);
             return;
         }
+        // Empty activeUiFontPath selects the system default, so a font installation must
+        // reopen the permanent UI source to pick up the replaced file and clear stale caches.
+        const char* activeUi = rt_.config().activeUiFontPath;
+        if (activeUi[0] == '\0' || std::strcmp(activeUi, vfs::kSystemDefaultFont) == 0) {
+            (void)rt_.reloadUiFont(true, true);
+        }
         sendOk();
     }
 

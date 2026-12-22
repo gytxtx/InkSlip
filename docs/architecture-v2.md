@@ -104,7 +104,7 @@ FileBrowser 和通用文件接口只暴露最后两行的用户区。`/etc`、`/
 
 ### 字体与资源
 
-Emergency Font 随固件提供可打印 ASCII 和界面所需字符。界面默认使用 Emergency Font，可独立配置 `activeUiFontPath`；阅读正文使用 `activeFontPath`，依次回退 `/usr/fonts/fusion12.rfnt` 与 Emergency Font。界面字库由 `AppRuntime` 内常驻的 8 槽轻量流缓存持有，阅读字库仍在 `ReaderWorkspace` 中，同时最多打开两个字库流；阅读分页只使用阅读字库路径散列。完整 CJK 字库单独交付。字库来源、生成参数和大小见[字体说明](../tools/fonts/fusion-pixel/README.md)。[ADR-0018](adr/0018-resource-delivery-and-offline-recovery.md) 定义的空间预检和完整性检查能力与具体接口启用的检查需分别核对，[ADR-0024](adr/0024-ui-and-reading-font-split.md) 记录双字库与内存边界。
+Emergency Font 随固件提供可打印 ASCII 和界面所需字符。界面使用 `activeUiFontPath`，阅读正文使用 `activeFontPath`；两者为空时均先尝试 `/usr/fonts/fusion12.rfnt`，缺卡、缺字、文件损坏或读取失败时回退 Emergency Font。界面字库由 `AppRuntime` 内常驻的 8 槽轻量流缓存持有，阅读字库仍在 `ReaderWorkspace` 中，同时最多打开两个字库流；阅读分页只使用阅读字库路径散列。完整 CJK 字库单独交付。字库来源、生成参数和大小见[字体说明](../tools/fonts/fusion-pixel/README.md)。[ADR-0018](adr/0018-resource-delivery-and-offline-recovery.md) 定义的空间预检和完整性检查能力与具体接口启用的检查需分别核对，[ADR-0024](adr/0024-ui-and-reading-font-split.md) 记录双字库与内存边界。
 
 ## 传书与配置
 

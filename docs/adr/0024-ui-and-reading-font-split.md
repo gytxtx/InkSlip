@@ -6,6 +6,8 @@ status: accepted
 
 [ADR-0002](0002-external-full-cjk-font.md) | [ADR-0012](0012-mode-scoped-work-arena.md) | [ADR-0013](0013-resource-budget-and-telemetry.md) | [架构蓝图](../architecture-v2.md)
 
+> 本 ADR 中“界面默认保持 Emergency Font”与“界面字库不回退 `/usr/fonts/`”两项由 [ADR-0025](0025-default-ui-external-font.md) 修订：`activeUiFontPath` 为空时先尝试 `/usr/fonts/fusion12.rfnt`，失败或缺字时再回退 Emergency Font。双字库缓存、独立分页身份和常驻工作区决策不变。
+
 ## 背景
 
 界面文字与正文排版需要独立选择外置 `.rfnt` 字库。阅读字库仍由 `activeFontPath` 控制，界面默认保持内嵌 Emergency Font，以便缺卡、坏字库或文件读取失败时菜单、配对、错误提示和恢复路径始终可读。ESP8266 的静态 RAM 余量有限，不能为界面再常驻一套 36 槽阅读字库缓存；同时阅读分页的 `fontIdentity` 只能反映正文布局字库，不能随界面字库变化而失效。

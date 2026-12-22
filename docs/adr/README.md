@@ -30,3 +30,4 @@ ADR 保存决策背景、备选方案和影响。`status: accepted` 表示方案
 | 0022 | 交互 | [墨水屏视觉与双键操作](0022-eink-ui-design-system-and-interaction.md) | 统一阅读状态栏、菜单与双视口布局 |
 | 0023 | 运行时 | [桌面时钟与上次功能恢复](0023-clock-and-resume.md) | 约束校时、恢复入口与跳页资源 |
 | 0024 | 字库 | [分离 UI 字库与阅读字库](0024-ui-and-reading-font-split.md) | 常驻轻量界面字库缓存，双流上限与独立分页身份 |
+| 0025 | 字库 | [UI 字库默认使用系统外置字库](0025-default-ui-external-font.md) | 修订 0024，空界面路径先尝试 `/usr/fonts/fusion12.rfnt`，失败回退 Emergency Font |

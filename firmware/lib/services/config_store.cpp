@@ -47,7 +47,7 @@ bool loadSingleFile(const vfs::MountTable& vfs, const char* path, Config* out, u
         if (std::strncmp(line, "# version=", 10) == 0) {
             char* end = nullptr;
             const unsigned long ver = std::strtoul(line + 10, &end, 10);
-            // v2 -> v3 migration: defaults provide empty activeUiFontPath (Emergency Font).
+            // v2 -> v3 migration: defaults provide empty activeUiFontPath (system default font).
             if (sawVersion || *end || (ver != 2u && ver != kConfigSchemaVersion)) return false;
             sawVersion = true;
             fnv1aUpdateStr(computedCrc, line);

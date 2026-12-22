@@ -81,7 +81,7 @@
       "group": "reading",
       "default": "",
       "capacity": 96,
-      "description": "Active UI External Font VFS path (empty uses embedded Emergency Font)."
+      "description": "Active UI External Font VFS path (empty uses /usr/fonts/ default)."
     },
     {
       "id": "fullCleanEveryPages",

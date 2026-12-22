@@ -25,7 +25,7 @@ python tools/gen_builtin_fonts.py --rfnt-only --rfnt-charset full --rfnt-out too
 ## 选择和恢复
 
 1. 复制 `.rfnt` 到卡根目录的 `fonts/` 或通过[传书接口](../../../docs/api.md)放到内部 `/fonts/`。
-2. 在文件浏览里选择字库，可分别设为“阅读字库”或“界面字库”；设置页的“阅读字库 / 界面字库”也可分别选择。阅读器依次尝试 `activeFontPath`、`/usr/fonts/fusion12.rfnt`，两者都无法打开时使用 Emergency Font，部分正文可能缺字。界面字库 `activeUiFontPath` 为空或损坏时直接回退 Emergency Font，保证菜单和恢复提示可读。
+2. 在文件浏览里选择字库，可分别设为“阅读字库”或“界面字库”；设置页的“阅读字库 / 界面字库”也可分别选择。阅读器依次尝试 `activeFontPath`、`/usr/fonts/fusion12.rfnt`，两者都无法打开时使用 Emergency Font，部分正文可能缺字。界面依次尝试 `activeUiFontPath`、`/usr/fonts/fusion12.rfnt`，两者都无法打开、缺字或读取失败时回退 Emergency Font，保证菜单和恢复提示可读。
 3. 若希望脱离卡使用默认完整字库，可用资源镜像安装，或按[字库安装接口](../../../docs/api.md#文件书籍与字库)从现有文件恢复。写入整个文件系统会替换内部书籍和进度，务必先备份。
 4. 同路径替换字库后若分页异常，可在设置中清理分页缓存，再打开书籍。当前字体标识取自路径。
 
