@@ -73,6 +73,7 @@ public:
     enum class SettingId : uint8_t {
         kFontSize = 0,
         kExternalFont,
+        kUiFont,
         kLayout,
         kOrientation,
         kSystemBar,
@@ -147,6 +148,7 @@ private:
     static constexpr uint16_t kDlgDay = 419u;
     static constexpr uint16_t kDlgHour = 420u;
     static constexpr uint16_t kDlgMinute = 421u;
+    static constexpr uint16_t kDlgUiFont = 422u;
     telemetry::DateTime editUtc_{};
 
     uint16_t activeItemCount() const;

@@ -21,6 +21,25 @@ bool AppRuntime::screenSnapshot(const uint8_t*& data, size_t& bytes, uint16_t& w
     return hooks_.onScreenSnapshot(hooks_.userData, data, bytes, width, height);
 }
 
+bool AppRuntime::reloadUiFont(bool retryFailed) {
+    const char* path = config_.activeUiFontPath;
+    const uint32_t hash = path[0] ? core::fnv1a32(path) : 0u;
+    if (uiFont_.attempted && uiFont_.pathHash == hash) {
+        if (uiFont_.font.isOpen() || !retryFailed) return uiFont_.font.isOpen();
+    }
+    uiFont_.font.close();
+    uiFont_.stream.close();
+    uiFont_.attempted = true;
+    uiFont_.pathHash = hash;
+    if (!vfs_ || path[0] == '\0') return false;
+    if (uiFont_.stream.open(*vfs_, path) && uiFont_.font.open(&uiFont_.stream)) {
+        return true;
+    }
+    uiFont_.font.close();
+    uiFont_.stream.close();
+    return false;
+}
+
 void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeHooks& hooks) {
     vfs_ = vfs;
     hooks_ = hooks;
@@ -44,11 +63,16 @@ void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeH
     autoTurn_.reset();
     dismissActiveOverlay();
     arena_.release();
+    uiFont_.font.close();
+    uiFont_.stream.close();
+    uiFont_.pathHash = 0u;
+    uiFont_.attempted = false;
     sleepRequested_ = false;
     powerState_ = services::PowerState::kActive;
 
     services::configInitDefaults(config_, false);
     loadedConfig_ = vfs_ && services::ConfigStore::load(*vfs_, config_);
+    (void)reloadUiFont(true);
     if (vfs_) {
         vfs::VfsRecordStore weatherStore(*vfs_, vfs::kWeatherStatePath);
         (void)services::WeatherStore::load(weatherStore, state_.weather);
@@ -515,6 +539,7 @@ void AppRuntime::processCommands() {
                                            services::i18n::StrId::kErrorSaveFailed),
                         state_.nowMs, 2200u);
                 }
+                (void)reloadUiFont(true);
                 if (hooks_.onConfigChanged) hooks_.onConfigChanged(hooks_.userData);
                 syncScreenChrome(false);
                 break;
@@ -529,6 +554,7 @@ void AppRuntime::processCommands() {
                                            services::i18n::StrId::kErrorSaveFailed),
                         state_.nowMs, 2200u);
                 }
+                (void)reloadUiFont(true);
                 if (hooks_.onConfigChanged) hooks_.onConfigChanged(hooks_.userData);
                 syncScreenChrome(true);
                 break;
@@ -801,6 +827,7 @@ core::StaticMemoryLayout AppRuntime::staticMemoryLayout(size_t framebufferBytes)
     m.fontCacheBytes = sizeof(gfx::StreamRfntFont);
     m.pageIndexBytes = sizeof(reader::PageIndex);
     m.chapterTableBytes = sizeof(reader::ChapterScanner);
+    m.uiFontWorkspaceBytes = sizeof(UiFontWorkspace);
     return m;
 }
 

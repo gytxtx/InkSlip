@@ -98,6 +98,8 @@ struct StaticMemoryLayout {
     size_t fontCacheBytes;
     size_t pageIndexBytes;
     size_t chapterTableBytes;
+    // Permanent compact UI font source (inside AppRuntime, separate from ReaderWorkspace):
+    size_t uiFontWorkspaceBytes;
 };
 
 // Lightweight, zero-heap runtime memory & headroom snapshot (platform-independent).

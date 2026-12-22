@@ -81,8 +81,8 @@ Invoke-RestMethod -Uri "$base/api/fs/file?path=$path" -Headers $headers -OutFile
 | `DELETE /api/fs` | `?path=…` 直接删除。Schema 提及的 `soft=1` 当前返回 400，勿依赖回收站 |
 | `GET /api/books/state` | `?path=…` 指向书籍文件，返回字节偏移、编码偏好和书签 |
 | `DELETE /api/books/state` | `?path=…`，移除进度和关联索引。应在原书仍可打开时执行，内容相同的副本也可能受影响 |
-| `GET /api/fonts` | 查看活动路径和字库，依次扫描 `/usr/fonts`、`/fonts`、`/mnt/sd/fonts`，合计最多 16 项 |
-| `PUT /api/fonts/active` | `{"path":"/fonts/custom.rfnt"}`，最多 220 B。校验后请求保存选择 |
+| `GET /api/fonts` | 查看阅读与界面活动路径（`activePath`、`activeUiPath`）和字库，依次扫描 `/usr/fonts`、`/fonts`、`/mnt/sd/fonts`，合计最多 16 项 |
+| `PUT /api/fonts/active` | `{"path":"/fonts/custom.rfnt","target":"reading"}`，最多 220 B；`target` 为 `reading` 或 `ui`，缺省 `reading`。校验后请求保存选择 |
 | `POST /api/fonts/system` | 从设备已有文件安装系统字库，无需上传请求体。先找 `/mnt/sd/fonts/fusion12.rfnt`，不存在时再找 `/fonts/fusion12.rfnt` |
 
 **离线修复字库**　先[生成完整 RFNT](../tools/fonts/fusion-pixel/README.md)，再复制到卡的 `fonts/` 或经文件上传接口写入内部 `/fonts/`。检查卡上是否有优先级更高的旧文件。安装处理程序复制到 `/usr/fonts/.fusion12.tmp`，校验后改名发布。该接口当前没有接收直接上传的文件，也未传入预期的全文件校验值。安装后核对字库列表、活动路径并重开书验证。

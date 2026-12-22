@@ -647,6 +647,7 @@ struct SettingsGroupDef {
 constexpr SettingsScreen::SettingId kGrpReadingItems[] = {
     SettingsScreen::SettingId::kFontSize,
     SettingsScreen::SettingId::kExternalFont,
+    SettingsScreen::SettingId::kUiFont,
     SettingsScreen::SettingId::kLayout,
     SettingsScreen::SettingId::kOrientation,
     SettingsScreen::SettingId::kSystemBar,
@@ -745,7 +746,7 @@ const char* settingsRightKeyPinLabel(uint8_t val, services::i18n::Lang lang) {
 }
 
 // Deterministic bounded scan of user/SD external font files (each local buffer <= 256 B).
-// Visits (index 1..maxOpts-1, fullPath) for each discovered .rfnt file plus activeFontPath if custom.
+// Visits (index 1..maxOpts-1, fullPath) for each discovered .rfnt file plus activePath if custom.
 template <typename Visitor>
 void visitExternalFontCandidates(const vfs::MountTable& vfs, const char* activeFontPath, Visitor&& visit) {
     const char* dirs[2] = {vfs::kFontsDir, vfs::kSdFontsDir};
@@ -864,6 +865,25 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                                                 });
                     if (picked[0] != '\0') {
                         std::snprintf(ctx.config.activeFontPath, sizeof(ctx.config.activeFontPath),
+                                      "%s", picked);
+                        ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                    }
+                }
+                break;
+            case kDlgUiFont:
+                if (v == 0) {
+                    ctx.config.activeUiFontPath[0] = '\0';
+                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                } else if (v > 0) {
+                    char picked[sizeof(ctx.config.activeUiFontPath)]{};
+                    visitExternalFontCandidates(ctx.vfs, ctx.config.activeUiFontPath,
+                                                [&](uint8_t idx, const char* path) {
+                                                    if (static_cast<int16_t>(idx) == v) {
+                                                        std::snprintf(picked, sizeof(picked), "%s", path);
+                                                    }
+                                                });
+                    if (picked[0] != '\0') {
+                        std::snprintf(ctx.config.activeUiFontPath, sizeof(ctx.config.activeUiFontPath),
                                       "%s", picked);
                         ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
                     }
@@ -1045,6 +1065,31 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                                                 });
                     ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::OptionPicker>(
                         kDlgExternalFont, tr(lang, StrId::kSettingsFont), opts, count, cur));
+                    break;
+                }
+                case SettingId::kUiFont: {
+                    char optBuf[uikit::OptionPicker::kMaxOptions][20]{};
+                    const char* opts[uikit::OptionPicker::kMaxOptions]{};
+                    std::snprintf(optBuf[0], sizeof(optBuf[0]), "%s",
+                                  tr(lang, StrId::kSettingsFontEmergency));
+                    opts[0] = optBuf[0];
+                    uint8_t count = 1u;
+                    uint8_t cur = 0u;
+                    visitExternalFontCandidates(ctx.vfs, ctx.config.activeUiFontPath,
+                                                [&](uint8_t idx, const char* path) {
+                                                    if (idx < uikit::OptionPicker::kMaxOptions) {
+                                                        std::snprintf(optBuf[idx], sizeof(optBuf[idx]),
+                                                                      "%s", vfs::baseName(path));
+                                                        opts[idx] = optBuf[idx];
+                                                        if (ctx.config.activeUiFontPath[0] != '\0' &&
+                                                            std::strcmp(ctx.config.activeUiFontPath, path) == 0) {
+                                                            cur = idx;
+                                                        }
+                                                        if (idx + 1u > count) count = static_cast<uint8_t>(idx + 1u);
+                                                    }
+                                                });
+                    ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::OptionPicker>(
+                        kDlgUiFont, tr(lang, StrId::kSettingsUiFont), opts, count, cur));
                     break;
                 }
                 case SettingId::kLayout:
@@ -1362,6 +1407,14 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                 }
                 return {tr(lang, StrId::kSettingsFont), valBuf, gfx::icons::kType16,
                         cfg_ && cfg_->activeFontPath[0] != '\0', true};
+            case SettingId::kUiFont:
+                if (cfg_ && cfg_->activeUiFontPath[0] != '\0') {
+                    std::snprintf(valBuf, sizeof(valBuf), "%.20s", vfs::baseName(cfg_->activeUiFontPath));
+                } else {
+                    std::snprintf(valBuf, sizeof(valBuf), "%s", tr(lang, StrId::kSettingsFontEmergency));
+                }
+                return {tr(lang, StrId::kSettingsUiFont), valBuf, gfx::icons::kType16,
+                        cfg_ && cfg_->activeUiFontPath[0] != '\0', true};
             case SettingId::kLayout:
                 return {tr(lang, StrId::kSettingsLayout),
                         settingsLayoutLabel(cfg_ ? cfg_->layout : 0u, lang),

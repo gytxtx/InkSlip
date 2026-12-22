@@ -132,6 +132,7 @@ inline constexpr char kModelFontEntrySize[] INKSLIP_PROGMEM = "size";
 inline constexpr char kModelFontEntrySystem[] INKSLIP_PROGMEM = "system";
 inline constexpr char kModelFontEntryValid[] INKSLIP_PROGMEM = "valid";
 inline constexpr char kModelFontsListResponseActivePath[] INKSLIP_PROGMEM = "activePath";
+inline constexpr char kModelFontsListResponseActiveUiPath[] INKSLIP_PROGMEM = "activeUiPath";
 inline constexpr char kModelFontsListResponseEntries[] INKSLIP_PROGMEM = "entries";
 inline constexpr char kModelWifiNetworkSsid[] INKSLIP_PROGMEM = "ssid";
 inline constexpr char kModelWifiNetworkRssi[] INKSLIP_PROGMEM = "rssi";

@@ -351,6 +351,9 @@ void test_runtime_resource_budget_and_telemetry() {
         static_cast<uint32_t>(layout.readerWorkspaceBytes + layout.filesWorkspaceBytes +
                               layout.transferWorkspaceBytes),
         static_cast<uint32_t>(layout.workArenaBytes));
+    TEST_ASSERT_GREATER_THAN_UINT32(0u, static_cast<uint32_t>(layout.uiFontWorkspaceBytes));
+    TEST_ASSERT_LESS_THAN_UINT32(static_cast<uint32_t>(layout.fontCacheBytes),
+                                 static_cast<uint32_t>(layout.uiFontWorkspaceBytes));
 
     vfs::MountTable vfs;
     runtime::AppRuntime rt;

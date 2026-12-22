@@ -109,6 +109,13 @@ int16_t chapterAt(const reader::ChapterScanner& chapters, uint32_t offset) {
 }
 
 int16_t summaryHeight(core::Rect vp) { return vp.w < 200 ? 64 : 34; }
+
+// Main UI font chains always end in the embedded Emergency Font. Keep reader pagination and
+// body rendering independent from any custom UI font while sharing that Emergency fallback.
+const gfx::IFontSource* readerFallbackSource(const gfx::FontRenderer& font) {
+    const gfx::IFontSource* fallback = font.fallbackSource();
+    return fallback ? fallback : font.primarySource();
+}
 }  // namespace
 
 unsigned ReaderScreen::progressPercent(const runtime::ReaderWorkspace& ws) const {
@@ -162,10 +169,16 @@ void ReaderScreen::drawMenuSummary(gfx::Canvas& canvas, const gfx::FontRenderer&
     const int16_t pageX = narrow ? x : static_cast<int16_t>(edge - font.measureText(page));
     font.drawTextEllipsis(canvas, pageX, pageY, edge - pageX, page, true);
 
-    // User text may need glyphs outside the Emergency Font.
-    const gfx::FontRenderer textFont(ws->externalFont.isOpen()
-                                          ? static_cast<const gfx::IFontSource*>(&ws->externalFont)
-                                          : font.primarySource(), font.primarySource());
+    // User text may need glyphs outside the Emergency Font. Use the Reading External Font when
+    // available, otherwise the active UI font chain, with Emergency Font as the final fallback.
+    const gfx::IFontSource* titlePrimary =
+        ws->externalFont.isOpen() ? static_cast<const gfx::IFontSource*>(&ws->externalFont)
+                                  : font.primarySource();
+    const gfx::IFontSource* titleFallback =
+        ws->externalFont.isOpen()
+            ? readerFallbackSource(font)
+            : (font.fallbackSource() ? font.fallbackSource() : font.primarySource());
+    const gfx::FontRenderer textFont(titlePrimary, titleFallback);
     textFont.setTargetPixelSize(12);
     textFont.drawTextEllipsis(canvas, x, y, (narrow ? right : timeX - 8) - x, barTitle(), true);
     const int16_t idx = chapterAt(ws->chapters, currentOffset_);
@@ -857,10 +870,11 @@ void ReaderScreen::openPageIndexForLayout(runtime::ReaderWorkspace& ws, uint32_t
 void ReaderScreen::reflowCurrentPage(const gfx::FontRenderer& font, core::Rect viewport) {
     runtime::ReaderWorkspace* ws = workspace();
     if (!ws || !ws->doc.isOpen() || !cfgRef_) return;
+    const gfx::IFontSource* fallback = readerFallbackSource(font);
     const gfx::FontRenderer activeFont(
         ws->externalFont.isOpen() ? static_cast<const gfx::IFontSource*>(&ws->externalFont)
-                                  : font.primarySource(),
-        font.primarySource());
+                                  : fallback,
+        fallback);
     activeFont.setTargetPixelSize(cfgRef_->fontPixelSize);
 
     const reader::LayoutConfig lc = buildLayoutConfig(viewport, *cfgRef_, ws->fontId);
@@ -1425,10 +1439,11 @@ void ReaderScreen::drawReaderStatusBar(runtime::ReaderWorkspace& ws, gfx::Canvas
 void ReaderScreen::drawPage(runtime::ReaderWorkspace& workspace, gfx::Canvas& canvas,
                             const gfx::FontRenderer& font, core::Rect viewport, core::Rect damage) {
     auto* ws = &workspace;
+    const gfx::IFontSource* fallback = readerFallbackSource(font);
     const gfx::FontRenderer activeFont(
         ws->externalFont.isOpen() ? static_cast<const gfx::IFontSource*>(&ws->externalFont)
-                                  : font.primarySource(),
-        font.primarySource());
+                                  : fallback,
+        fallback);
     const uint8_t targetPx = cfgRef_ ? cfgRef_->fontPixelSize : 12u;
     activeFont.setTargetPixelSize(targetPx);
 

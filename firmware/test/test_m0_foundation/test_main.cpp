@@ -27,7 +27,7 @@ void test_config_bss_and_defaults() {
     TEST_ASSERT_TRUE(std::is_standard_layout<services::Config>::value);
 
     services::configInitDefaults(gStaticConfig);
-    TEST_ASSERT_EQUAL_UINT16(2u, services::kConfigSchemaVersion);
+    TEST_ASSERT_EQUAL_UINT16(3u, services::kConfigSchemaVersion);
     TEST_ASSERT_EQUAL_UINT8(12u, gStaticConfig.fontPixelSize);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LayoutPreset::kStandard), gStaticConfig.layout);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::Orientation::kLandscape), gStaticConfig.orientation);
@@ -43,6 +43,8 @@ void test_config_bss_and_defaults() {
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LocaleId::kZhCn), gStaticConfig.locale);
     TEST_ASSERT_EQUAL_INT16(0, gStaticConfig.utcOffsetMinutes);
     TEST_ASSERT_EQUAL_STRING("", gStaticConfig.wifiSsid);
+    TEST_ASSERT_EQUAL_STRING("", gStaticConfig.activeFontPath);
+    TEST_ASSERT_EQUAL_STRING("", gStaticConfig.activeUiFontPath);
     TEST_ASSERT_EQUAL_STRING("", gStaticConfig.lastBookPath);
     TEST_ASSERT_EQUAL_UINT32(0u, gStaticConfig.lastBookOffset);
 }
@@ -61,6 +63,17 @@ void test_config_parse_format_and_validation() {
     TEST_ASSERT_FALSE(services::configParseField(cfg, fontIdx, "25"));
     TEST_ASSERT_TRUE(services::configFormatField(cfg, fontIdx, buf, sizeof(buf)));
     TEST_ASSERT_EQUAL_STRING("16", buf);
+
+    // Reading and UI font paths are independent text fields.
+    const size_t readerFontIdx = services::findConfigField("activeFontPath");
+    const size_t uiFontIdx = services::findConfigField("activeUiFontPath");
+    TEST_ASSERT_TRUE(readerFontIdx < services::configFieldCount());
+    TEST_ASSERT_TRUE(uiFontIdx < services::configFieldCount());
+    TEST_ASSERT_NOT_EQUAL_UINT(readerFontIdx, uiFontIdx);
+    TEST_ASSERT_TRUE(services::configParseField(cfg, readerFontIdx, "/fonts/read.rfnt"));
+    TEST_ASSERT_TRUE(services::configParseField(cfg, uiFontIdx, "/fonts/ui.rfnt"));
+    TEST_ASSERT_EQUAL_STRING("/fonts/read.rfnt", cfg.activeFontPath);
+    TEST_ASSERT_EQUAL_STRING("/fonts/ui.rfnt", cfg.activeUiFontPath);
 
     // Choice round-trip
     const size_t standbyIdx = services::findConfigField("standbyMode");

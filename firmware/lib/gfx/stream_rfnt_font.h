@@ -7,12 +7,17 @@
 namespace gfx {
 
 // Streaming external .rfnt font backed by IReadStream (SD / LittleFS / PC file)
-// with fixed-capacity LRU glyph cache (zero heap allocation, ~3.2 KB RAM).
-class StreamRfntFont : public IFontSource {
+// with fixed-capacity LRU glyph cache (zero heap allocation).
+// Parameterized so the permanent UI font can use a smaller cache than ReaderWorkspace.
+template <uint16_t CacheSlots, size_t MaxGlyphBytes>
+class BasicStreamRfntFont : public IFontSource {
 public:
-    static constexpr uint16_t kCacheSlots = 36;
-    static constexpr size_t   kMaxGlyphBytes = 72;  // Supports up to 24x24 1-bit CJK glyphs (72 B)
+    static constexpr uint16_t kCacheSlots = CacheSlots;
+    static constexpr size_t   kMaxGlyphBytes = MaxGlyphBytes;
     static constexpr uint8_t  kPunctCacheCount = 26;
+    static_assert(CacheSlots > 0u, "StreamRfntFont needs at least one cache slot");
+    static_assert(MaxGlyphBytes > 0u && MaxGlyphBytes <= 255u,
+                  "StreamRfntFont glyph cache size must fit uint8_t");
 
     bool open(const core::IReadStream* stream);
     void close();
@@ -58,5 +63,10 @@ private:
     mutable uint32_t cacheHits_ = 0;
     mutable uint32_t cacheMisses_ = 0;
 };
+
+// ReaderWorkspace uses the full 36-slot cache; permanent UI font uses 8 slots to stay within
+// the ESP8266 baseline static RAM ceiling while keeping two open font streams at most.
+using StreamRfntFont = BasicStreamRfntFont<36u, 72u>;
+using UiStreamRfntFont = BasicStreamRfntFont<8u, 72u>;
 
 }  // namespace gfx

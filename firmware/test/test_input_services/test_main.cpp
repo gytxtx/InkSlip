@@ -397,6 +397,45 @@ void test_i18n_catalog_lookup_and_locale_helpers() {
     TEST_ASSERT_EQUAL_UINT(sizeof(buf), n);
 }
 
+void test_config_v2_migrates_with_empty_ui_font_path() {
+    MemVfs backend;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &backend, false));
+
+    char body[256];
+    std::snprintf(body, sizeof(body),
+                  "# version=2\n"
+                  "fontPixelSize=18\n"
+                  "activeFontPath=/fonts/legacy.rfnt\n"
+                  "layout=compact\n");
+    uint32_t crc = 2166136261u;
+    for (const char* p = body; *p; ++p) {
+        crc ^= static_cast<uint8_t>(*p);
+        crc *= 16777619u;
+    }
+    char full[320];
+    const int n = std::snprintf(full, sizeof(full), "%s# crc=%08lx\n",
+                                body, static_cast<unsigned long>(crc));
+    TEST_ASSERT_GREATER_THAN_INT(0, n);
+    TEST_ASSERT_TRUE(vfs.writeAll(vfs::kConfigPath,
+                                  reinterpret_cast<const uint8_t*>(full),
+                                  static_cast<size_t>(n)));
+
+    services::Config loaded{};
+    TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, loaded));
+    TEST_ASSERT_EQUAL_UINT8(18u, loaded.fontPixelSize);
+    TEST_ASSERT_EQUAL_STRING("/fonts/legacy.rfnt", loaded.activeFontPath);
+    TEST_ASSERT_EQUAL_STRING("", loaded.activeUiFontPath);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LayoutPreset::kCompact), loaded.layout);
+
+    TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, loaded));
+    char header[16]{};
+    TEST_ASSERT_EQUAL_UINT(sizeof(header), vfs.readAt(vfs::kConfigPath, 0u,
+                                                      reinterpret_cast<uint8_t*>(header),
+                                                      sizeof(header)));
+    TEST_ASSERT_EQUAL_INT(0, std::strncmp(header, "# version=3", 11));
+}
+
 void test_auto_turn_and_reading_run_services() {
     services::AutoTurnController at;
     TEST_ASSERT_EQUAL_UINT16(0u, at.intervalSeconds());
@@ -444,6 +483,7 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_input_state_machine_and_keymaps);
     RUN_TEST(test_streaming_config_store_roundtrip_and_backup_recovery);
+    RUN_TEST(test_config_v2_migrates_with_empty_ui_font_path);
     RUN_TEST(test_weather_and_memo_slip_dual_copy_stores);
     RUN_TEST(test_lunar_telemetry_and_power_policy);
     RUN_TEST(test_resource_package_validation_space_and_atomic_recovery);

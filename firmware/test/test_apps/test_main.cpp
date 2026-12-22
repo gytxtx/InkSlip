@@ -170,6 +170,34 @@ public:
     uint32_t flushes = 0;
 };
 
+size_t buildTestRfnt(uint8_t* out, size_t cap) {
+    gfx::RfntHeader hdr{};
+    std::memcpy(hdr.magic, "RFNT", 4);
+    hdr.version = 1;
+    hdr.pixelSize = 16;
+    hdr.lineHeight = 18;
+    hdr.ascent = 14;
+    hdr.glyphCount = 2;
+    const uint32_t baseOff = sizeof(gfx::RfntHeader) + 2u * sizeof(gfx::RfntGlyphEntry);
+    const uint8_t bmpA[8] = {0x18, 0x24, 0x42, 0x7E, 0x42, 0x42, 0x42, 0x00};
+    const uint8_t bmpHan[32] = {
+        0xFF, 0xFF, 0x80, 0x01, 0x80, 0x01, 0x80, 0x01,
+        0x80, 0x01, 0x80, 0x01, 0x80, 0x01, 0x80, 0x01,
+        0x80, 0x01, 0x80, 0x01, 0x80, 0x01, 0x80, 0x01,
+        0x80, 0x01, 0x80, 0x01, 0x80, 0x01, 0xFF, 0xFF,
+    };
+    gfx::RfntGlyphEntry entries[2]{};
+    entries[0] = {0x41u, baseOff, 8, 8, 8, 2};
+    entries[1] = {0x9FA0u, baseOff + 8u, 16, 16, 16, 0};
+    const size_t total = baseOff + 8u + sizeof(bmpHan);
+    if (total > cap) return 0u;
+    std::memcpy(out, &hdr, sizeof(hdr));
+    std::memcpy(out + sizeof(hdr), entries, sizeof(entries));
+    std::memcpy(out + baseOff, bmpA, 8u);
+    std::memcpy(out + baseOff + 8u, bmpHan, sizeof(bmpHan));
+    return total;
+}
+
 }  // namespace
 
 void setUp() {}
@@ -408,6 +436,7 @@ void test_settings_screen_exposes_all_configurable_options() {
     TEST_ASSERT_TRUE(vfs.mkdir("/fonts"));
     const uint8_t dummyFont[16]{};
     TEST_ASSERT_TRUE(vfs.writeAll("/fonts/custom12.rfnt", dummyFont, sizeof(dummyFont)));
+    TEST_ASSERT_TRUE(vfs.writeAll("/fonts/ui12.rfnt", dummyFont, sizeof(dummyFont)));
 
     int configChangedCalls = 0;
     runtime::RuntimeHooks hooks{};
@@ -438,19 +467,25 @@ void test_settings_screen_exposes_all_configurable_options() {
 
     // Group 0: Reading & Type
     act(core::Action::kConfirm);  // Enter Reading group (item 0 = FontSize)
-    act(core::Action::kNext);     // item 1 = ExternalFont
-    act(core::Action::kConfirm);  // Open OptionPicker (0=Default, 1=custom12.rfnt)
+    act(core::Action::kNext);     // item 1 = Reading ExternalFont
+    act(core::Action::kConfirm);  // Open OptionPicker (0=Default, 1=custom12.rfnt, 2=ui12.rfnt)
     act(core::Action::kNext);     // Select custom12.rfnt
     act(core::Action::kConfirm);  // Apply
     TEST_ASSERT_EQUAL_STRING("/fonts/custom12.rfnt", rt.config().activeFontPath);
-    // Skip Layout(2), Orientation(3), SystemBar(4) -> Kinsoku(5)
+    act(core::Action::kNext);     // item 2 = UI Font
+    act(core::Action::kConfirm);  // Open OptionPicker (0=Emergency, 1=custom12, 2=ui12)
+    act(core::Action::kNext);
+    act(core::Action::kNext);     // Select ui12.rfnt
+    act(core::Action::kConfirm);  // Apply
+    TEST_ASSERT_EQUAL_STRING("/fonts/ui12.rfnt", rt.config().activeUiFontPath);
+    // Skip Layout(3), Orientation(4), SystemBar(5) -> Kinsoku(6)
     act(core::Action::kNext);
     act(core::Action::kNext);
     act(core::Action::kNext);
     act(core::Action::kNext);
     act(core::Action::kConfirm);  // Toggle enableKinsoku true -> false
     TEST_ASSERT_FALSE(rt.config().enableKinsoku);
-    act(core::Action::kNext);     // item 6 = WordWrap
+    act(core::Action::kNext);     // item 7 = WordWrap
     act(core::Action::kConfirm);  // Toggle wrapAsciiWords true -> false
     TEST_ASSERT_FALSE(rt.config().wrapAsciiWords);
     act(core::Action::kBack);     // Back to root (selected = 0)
@@ -530,6 +565,7 @@ void test_settings_screen_exposes_all_configurable_options() {
     services::configInitDefaults(loaded);
     TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, loaded));
     TEST_ASSERT_EQUAL_STRING("/fonts/custom12.rfnt", loaded.activeFontPath);
+    TEST_ASSERT_EQUAL_STRING("/fonts/ui12.rfnt", loaded.activeUiFontPath);
     TEST_ASSERT_FALSE(loaded.enableKinsoku);
     TEST_ASSERT_FALSE(loaded.wrapAsciiWords);
     TEST_ASSERT_EQUAL_UINT16(15u, loaded.fullCleanEveryPages);
@@ -864,6 +900,142 @@ void test_jump_rebuilds_old_window_and_preserves_position_on_read_failure() {
     TEST_ASSERT_TRUE(rdr->currentOffset() > 0);
 }
 
+void test_ui_font_and_reading_font_are_independent_with_fallbacks() {
+    SimBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    TEST_ASSERT_TRUE(vfs.mkdir("/fonts"));
+    uint8_t rfnt[256]{};
+    const size_t rfntLen = buildTestRfnt(rfnt, sizeof(rfnt));
+    TEST_ASSERT_GREATER_THAN_UINT(0u, rfntLen);
+    TEST_ASSERT_TRUE(vfs.writeAll("/fonts/ui.rfnt", rfnt, rfntLen));
+    TEST_ASSERT_TRUE(vfs.writeAll("/fonts/read.rfnt", rfnt, rfntLen));
+    const char* book = "Chapter 1\nA quick sample page for font independence.\n";
+    TEST_ASSERT_TRUE(vfs.writeAll("/books/hello.txt",
+                                  reinterpret_cast<const uint8_t*>(book), std::strlen(book)));
+
+    services::Config cfg{};
+    services::configInitDefaults(cfg);
+    std::snprintf(cfg.activeFontPath, sizeof(cfg.activeFontPath), "/fonts/read.rfnt");
+    std::snprintf(cfg.activeUiFontPath, sizeof(cfg.activeUiFontPath), "/fonts/ui.rfnt");
+    TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, cfg));
+
+    runtime::AppRuntime rt;
+    rt.init(&vfs, core::kCapNone);
+    apps::registerAllApps(rt);
+    TEST_ASSERT_NOT_NULL(rt.uiFontSource());
+    TEST_ASSERT_EQUAL_UINT8(16u, rt.uiFontSource()->pixelSize());
+
+    static gfx::StaticFramebuffer<296, 128> fb;
+    gfx::Canvas canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(rt.uiFontSource() ? rt.uiFontSource() : &emergency, &emergency);
+    NullPanel panel;
+    rt.start(canvas.bounds(), 1000u);
+    rt.render(canvas, font, panel);
+
+    rt.commands().push(core::Command::openBook("/books/hello.txt"));
+    rt.processCommands();
+    auto* ws = rt.arena().reader();
+    TEST_ASSERT_NOT_NULL(ws);
+    TEST_ASSERT_TRUE(ws->externalFont.isOpen());
+    TEST_ASSERT_EQUAL_UINT32(core::fnv1a32("/fonts/read.rfnt"), ws->fontId);
+    TEST_ASSERT_NOT_EQUAL(core::fnv1a32("/fonts/ui.rfnt"), ws->fontId);
+
+    // Corrupt UI font falls back to Emergency Font without disturbing the open Reading font.
+    const uint8_t badFont[] = {'R', 'F', 'N', 'T', 1, 12, 14, 12, 0xFF, 0xFF, 0x00, 0x00, 0, 0, 0, 0};
+    TEST_ASSERT_TRUE(vfs.writeAll("/fonts/bad.rfnt", badFont, sizeof(badFont)));
+    std::snprintf(rt.config().activeUiFontPath, sizeof(rt.config().activeUiFontPath),
+                  "/fonts/bad.rfnt");
+    rt.commands().push(core::Command::simple(core::CommandType::kSaveConfig));
+    rt.processCommands();
+    TEST_ASSERT_NULL(rt.uiFontSource());
+    TEST_ASSERT_NOT_NULL(rt.arena().reader());
+    TEST_ASSERT_TRUE(rt.arena().reader()->externalFont.isOpen());
+    TEST_ASSERT_EQUAL_UINT32(core::fnv1a32("/fonts/read.rfnt"), rt.arena().reader()->fontId);
+
+    gfx::FontRenderer fallbackFont(rt.uiFontSource() ? rt.uiFontSource() : &emergency, &emergency);
+    rt.tick(1100u);
+    rt.render(canvas, fallbackFont, panel);
+
+    rt.config().activeUiFontPath[0] = '\0';
+    rt.commands().push(core::Command::simple(core::CommandType::kSaveConfig));
+    rt.processCommands();
+    TEST_ASSERT_NULL(rt.uiFontSource());
+
+    std::snprintf(rt.config().activeUiFontPath, sizeof(rt.config().activeUiFontPath),
+                  "/fonts/ui.rfnt");
+    rt.commands().push(core::Command::simple(core::CommandType::kSaveConfig));
+    rt.processCommands();
+    TEST_ASSERT_NOT_NULL(rt.uiFontSource());
+    TEST_ASSERT_NOT_NULL(rt.arena().reader());
+    TEST_ASSERT_TRUE(rt.arena().reader()->externalFont.isOpen());
+    TEST_ASSERT_EQUAL_UINT32(core::fnv1a32("/fonts/read.rfnt"), rt.arena().reader()->fontId);
+
+    // Removing the UI font file mid-session: glyph misses fall back to Emergency Font for menus,
+    // and the next reload clears the stale source cleanly.
+    const gfx::IFontSource* staleUiFont = rt.uiFontSource();
+    TEST_ASSERT_TRUE(vfs.remove("/fonts/ui.rfnt"));
+    gfx::FontRenderer menuFont(staleUiFont, &emergency);
+    menuFont.setTargetPixelSize(12);
+    TEST_ASSERT_GREATER_THAN_UINT16(0u, menuFont.measureText("Settings"));
+    rt.render(canvas, menuFont, panel);
+    rt.config().activeUiFontPath[0] = '\0';
+    TEST_ASSERT_FALSE(rt.reloadUiFont(true));
+    TEST_ASSERT_NULL(rt.uiFontSource());
+}
+
+void test_files_screen_assigns_reading_and_ui_fonts_independently() {
+    SimBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    TEST_ASSERT_TRUE(vfs.mkdir("/fonts"));
+    uint8_t rfnt[256]{};
+    const size_t rfntLen = buildTestRfnt(rfnt, sizeof(rfnt));
+    TEST_ASSERT_GREATER_THAN_UINT(0u, rfntLen);
+    TEST_ASSERT_TRUE(vfs.writeAll("/fonts/a_ui.rfnt", rfnt, rfntLen));
+    TEST_ASSERT_TRUE(vfs.writeAll("/fonts/b_read.rfnt", rfnt, rfntLen));
+
+    runtime::AppRuntime rt;
+    rt.init(&vfs, core::kCapNone);
+    apps::registerAllApps(rt);
+    static gfx::StaticFramebuffer<296, 128> fb;
+    gfx::Canvas canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    NullPanel panel;
+    rt.start(canvas.bounds(), 1000u);
+    rt.commands().push(core::Command::pushApp(core::AppId::kFiles));
+    rt.processCommands();
+    rt.render(canvas, font, panel);
+
+    uint32_t t = 1100u;
+    auto act = [&](core::Action a) {
+        t += 50u;
+        rt.dispatchEvent(core::Event::makeAction(a, t));
+        rt.render(canvas, font, panel);
+    };
+    act(core::Action::kNext);     // book dir -> fonts dir
+    act(core::Action::kConfirm);  // enter /fonts, sorted a_ui.rfnt first
+    act(core::Action::kConfirm);  // open a_ui.rfnt action sheet
+    act(core::Action::kNext);     // item 0 Reading -> item 1 UI
+    act(core::Action::kConfirm);  // assign UI font
+    TEST_ASSERT_EQUAL_STRING("/fonts/a_ui.rfnt", rt.config().activeUiFontPath);
+    TEST_ASSERT_EQUAL_STRING("", rt.config().activeFontPath);
+    TEST_ASSERT_NOT_NULL(rt.uiFontSource());
+
+    act(core::Action::kNext);     // select b_read.rfnt
+    act(core::Action::kConfirm);  // open action sheet, focus item 0 Reading
+    act(core::Action::kConfirm);  // assign Reading font
+    TEST_ASSERT_EQUAL_STRING("/fonts/b_read.rfnt", rt.config().activeFontPath);
+    TEST_ASSERT_EQUAL_STRING("/fonts/a_ui.rfnt", rt.config().activeUiFontPath);
+
+    services::Config loaded{};
+    TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, loaded));
+    TEST_ASSERT_EQUAL_STRING("/fonts/b_read.rfnt", loaded.activeFontPath);
+    TEST_ASSERT_EQUAL_STRING("/fonts/a_ui.rfnt", loaded.activeUiFontPath);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_all_7_apps_navigation_and_standby_on_dual_viewports);
@@ -874,5 +1046,7 @@ int main() {
     RUN_TEST(test_jump_rebuilds_old_window_and_preserves_position_on_read_failure);
     RUN_TEST(test_reader_menu_redraw_and_freeze);
     RUN_TEST(test_sleep_from_settings_and_battery_values);
+    RUN_TEST(test_ui_font_and_reading_font_are_independent_with_fallbacks);
+    RUN_TEST(test_files_screen_assigns_reading_and_ui_fonts_independently);
     return UNITY_END();
 }

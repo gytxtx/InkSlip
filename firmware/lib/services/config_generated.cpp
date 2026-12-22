@@ -84,6 +84,7 @@ static const ConfigFieldMeta kFieldMeta[] INKSLIP_PROGMEM = {
     {"wrapAsciiWords", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, wrapAsciiWords)), 0, 1u, nullptr, nullptr, 0u},
     {"showSystemBar", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, showSystemBar)), 0, 1u, nullptr, nullptr, 0u},
     {"activeFontPath", ConfigAccess::kPublic, ConfigType::kText, 0u, static_cast<uint16_t>(offsetof(Config, activeFontPath)), 0, 96u, nullptr, nullptr, 0u},
+    {"activeUiFontPath", ConfigAccess::kPublic, ConfigType::kText, 0u, static_cast<uint16_t>(offsetof(Config, activeUiFontPath)), 0, 96u, nullptr, nullptr, 0u},
     {"fullCleanEveryPages", ConfigAccess::kPublic, ConfigType::kU16, 0u, static_cast<uint16_t>(offsetof(Config, fullCleanEveryPages)), 1, 100u, nullptr, nullptr, 0u},
     {"invertDisplay", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, invertDisplay)), 0, 1u, nullptr, nullptr, 0u},
     {"batteryDisplay", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, batteryDisplay)), 0, 4u, kChoices_batteryDisplay, nullptr, 0u},
@@ -176,6 +177,7 @@ void configInitDefaults(Config& cfg, bool preserveNetworkAndBook) {
     cfg.wrapAsciiWords = true;
     cfg.showSystemBar = true;
     std::memset(cfg.activeFontPath, 0, sizeof(cfg.activeFontPath));
+    std::memset(cfg.activeUiFontPath, 0, sizeof(cfg.activeUiFontPath));
     cfg.fullCleanEveryPages = 10u;
     cfg.invertDisplay = false;
     cfg.batteryDisplay = 0u;

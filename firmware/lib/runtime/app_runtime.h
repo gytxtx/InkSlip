@@ -14,6 +14,7 @@
 #include "resource_budget.h"
 #include "screen.h"
 #include "status.h"
+#include "ui_font.h"
 #include "work_arena.h"
 
 namespace runtime {
@@ -69,6 +70,13 @@ public:
     const services::ReadingRun& readingRun() const { return readingRun_; }
     services::AutoTurnController& autoTurn() { return autoTurn_; }
     const services::AutoTurnController& autoTurn() const { return autoTurn_; }
+
+    // Reloads the permanent UI External Font when activeUiFontPath changes. When retryFailed is
+    // true, a previously failed path is retried after a user save without reopening a valid font.
+    bool reloadUiFont(bool retryFailed = false);
+    const gfx::IFontSource* uiFontSource() const {
+        return uiFont_.font.isOpen() ? static_cast<const gfx::IFontSource*>(&uiFont_.font) : nullptr;
+    }
 
     // Resource accounting, power state, & diagnostics (ADR-0013, ADR-0019).
     void setTelemetry(const core::IResourceTelemetry* telemetry) { telemetry_ = telemetry; }
@@ -131,6 +139,7 @@ private:
     core::TaskRunner tasks_{};
     services::ReadingRun readingRun_{};
     services::AutoTurnController autoTurn_{};
+    UiFontWorkspace uiFont_{};
     WorkArena arena_{};
 
     IScreen* stack_[kMaxStackDepth]{};

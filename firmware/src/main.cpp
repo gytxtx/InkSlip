@@ -200,6 +200,11 @@ vfs::MountTable gSimVfs;
 runtime::AppRuntime gSimRuntime;
 gfx::EmergencyFont gSimFont;
 
+gfx::FontRenderer makeSimFont() {
+    const gfx::IFontSource* ui = gSimRuntime.uiFontSource();
+    return gfx::FontRenderer(ui ? ui : static_cast<const gfx::IFontSource*>(&gSimFont), &gSimFont);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -267,7 +272,7 @@ int main(int argc, char** argv) {
 
     gfx::Canvas canvas(gSimFb.bytes, vpW, vpH);
     canvas.clear(true);
-    gfx::FontRenderer font(&gSimFont);
+    gfx::FontRenderer font = makeSimFont();
     SimPanel panel;
 
     uint32_t nowMs = 1000u;
@@ -380,6 +385,12 @@ gfx::EmergencyFont gEmergencyFont;
 telemetry::Clock gClock;
 telemetry::BatteryFilter gBatFilter;
 
+gfx::FontRenderer makeFont() {
+    const gfx::IFontSource* ui = gRuntime.uiFontSource();
+    return gfx::FontRenderer(ui ? ui : static_cast<const gfx::IFontSource*>(&gEmergencyFont),
+                             &gEmergencyFont);
+}
+
 inline uint8_t batteryPercentFromVolts(float v) {
     if (v <= 3.30f) return 0u;
     if (v >= 4.15f) return 100u;
@@ -431,7 +442,7 @@ core::Status prepareStandby(core::SleepReason reason, bool clearScreen) {
     if (clearScreen) {
         canvas.clear(true);
     } else {
-        gfx::FontRenderer font(&gEmergencyFont);
+        gfx::FontRenderer font = makeFont();
         apps::renderStandbyScreen(canvas, font, gRuntime.config(), gRuntime.state(), gVfs, reason);
     }
     if (!gPanel.flush(canvas.data(), canvas.physWidth(), canvas.physHeight(), false,
@@ -526,7 +537,7 @@ void setup() {
     canvas.clear(true);
     gRuntime.start(canvas.bounds(), nowMs);
     if (!configOk) gRuntime.compositor().showToast("Check LittleFS / config", nowMs, 4000u);
-    gfx::FontRenderer font(&gEmergencyFont);
+    gfx::FontRenderer font = makeFont();
     gRuntime.render(canvas, font, gPanel);
     gLittleFs.finishReads();
     gTelemetry.report(gRuntime, gPanel, gSd, millis(), true);
@@ -595,7 +606,7 @@ void loop() {
 
     gRuntime.tick(nowMs);
     gfx::Canvas canvas = gFb.makeCanvas();
-    gfx::FontRenderer font(&gEmergencyFont);
+    gfx::FontRenderer font = makeFont();
     // A failed BUSY wait must not trigger back-to-back reset/refresh cycles.
     static uint32_t failedAt = 0;
     static bool retryPending = false;

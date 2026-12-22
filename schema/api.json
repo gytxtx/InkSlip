@@ -104,6 +104,7 @@
     ],
     "fontsListResponse": [
       { "key": "activePath", "type": "string" },
+      { "key": "activeUiPath", "type": "string" },
       { "key": "entries", "type": "fontEntry[]" }
     ],
     "wifiNetwork": [
@@ -268,7 +269,7 @@
       "path": "/api/fonts",
       "auth": "token",
       "requiresCsrfHeader": false,
-      "description": "List available External Font files across /usr/fonts, /fonts, and /mnt/sd/fonts plus active font status."
+      "description": "List available External Font files across /usr/fonts, /fonts, and /mnt/sd/fonts plus Reading and UI active font paths."
     },
     {
       "id": "fontsSetActive",
@@ -276,7 +277,7 @@
       "path": "/api/fonts/active",
       "auth": "token",
       "requiresCsrfHeader": true,
-      "description": "Select the active External Font VFS path."
+      "description": "Select the active Reading or UI External Font VFS path (target: reading or ui, default reading)."
     },
     {
       "id": "fontsInstallSystem",

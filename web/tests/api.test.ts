@@ -9,6 +9,7 @@ import {
   getSystemInfo,
   onUnauthorized,
   patchConfig,
+  setActiveFont,
   setAuthToken,
 } from '../src/api';
 
@@ -36,7 +37,7 @@ test('enqueue serializes concurrent tasks and recovers after failure', async () 
 });
 
 test('api attaches X-Reader on non-GET and X-Reader-Token on authenticated endpoints', async () => {
-  const calls: { url: string; method?: string; headers: Record<string, string> }[] = [];
+  const calls: { url: string; method?: string; headers: Record<string, string>; body?: string }[] = [];
   const origFetch = globalThis.fetch;
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -44,6 +45,7 @@ test('api attaches X-Reader on non-GET and X-Reader-Token on authenticated endpo
       url: String(input),
       method: init?.method,
       headers: (init?.headers as Record<string, string>) ?? {},
+      body: typeof init?.body === 'string' ? init.body : undefined,
     });
     if (String(input) === '/api/auth') {
       return new Response(JSON.stringify({ token: 'tok-123' }), { status: 200 });
@@ -66,6 +68,16 @@ test('api attaches X-Reader on non-GET and X-Reader-Token on authenticated endpo
     assert.equal(calls[2].method, 'PATCH');
     assert.equal(calls[2].headers['X-Reader'], '1');
     assert.equal(calls[2].headers['X-Reader-Token'], 'tok-123');
+
+    await setActiveFont('/fonts/ui.rfnt', 'ui');
+    assert.equal(calls[3].url, '/api/fonts/active');
+    assert.equal(calls[3].method, 'PUT');
+    assert.equal(calls[3].headers['X-Reader'], '1');
+    assert.equal(calls[3].headers['X-Reader-Token'], 'tok-123');
+    assert.deepEqual(JSON.parse(calls[3].body ?? '{}'), {
+      path: '/fonts/ui.rfnt',
+      target: 'ui',
+    });
   } finally {
     globalThis.fetch = origFetch;
     clearAuthToken();

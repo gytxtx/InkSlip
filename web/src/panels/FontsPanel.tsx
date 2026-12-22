@@ -23,6 +23,7 @@ interface FontsPanelProps {
 
 export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
   const [activePath, setActivePath] = useState('');
+  const [activeUiPath, setActiveUiPath] = useState('');
   const [entries, setEntries] = useState<FontEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -33,6 +34,7 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
     try {
       const res = await listFonts();
       setActivePath(res.activePath);
+      setActiveUiPath(res.activeUiPath);
       setEntries(res.entries);
     } catch {
       onToast(t.common.actionFail, 'err');
@@ -45,11 +47,12 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
     void refresh();
   }, []);
 
-  async function handleSelect(path: string) {
+  async function handleSelect(path: string, target: 'reading' | 'ui') {
     setBusy(true);
     try {
-      await setActiveFont(path);
-      setActivePath(path);
+      await setActiveFont(path, target);
+      if (target === 'ui') setActiveUiPath(path);
+      else setActivePath(path);
       onToast(t.fonts.switched, 'ok');
     } catch {
       onToast(t.fonts.switchFail, 'err');
@@ -144,6 +147,7 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
         <div class="rows">
           {entries.map((entry) => {
             const isActive = entry.path === activePath;
+            const isActiveUi = entry.path === activeUiPath;
             return (
               <div class="row" key={entry.path}>
                 <div class="row-name">
@@ -160,14 +164,25 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
                 <span class="row-size">{formatBytes(entry.size)}</span>
                 <div class="row-actions">
                   {isActive ? (
-                    <Badge icon={<Check size={12} />}>{t.fonts.active}</Badge>
+                    <Badge icon={<Check size={12} />}>{t.fonts.activeReading}</Badge>
                   ) : (
                     <Button
                       size="sm"
                       disabled={busy || !entry.valid}
-                      onClick={() => void handleSelect(entry.path)}
+                      onClick={() => void handleSelect(entry.path, 'reading')}
                     >
-                      {t.fonts.use}
+                      {t.fonts.useReading}
+                    </Button>
+                  )}
+                  {isActiveUi ? (
+                    <Badge icon={<Check size={12} />}>{t.fonts.activeUi}</Badge>
+                  ) : (
+                    <Button
+                      size="sm"
+                      disabled={busy || !entry.valid}
+                      onClick={() => void handleSelect(entry.path, 'ui')}
+                    >
+                      {t.fonts.useUi}
                     </Button>
                   )}
                 </div>

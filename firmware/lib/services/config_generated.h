@@ -9,7 +9,7 @@
 
 namespace services {
 
-inline constexpr uint16_t kConfigSchemaVersion = 2u;
+inline constexpr uint16_t kConfigSchemaVersion = 3u;
 inline constexpr uint8_t kReaderFontSizes[] = {12u, 14u, 16u, 18u, 20u, 24u};
 inline constexpr size_t kReaderFontSizeCount = 6u;
 
@@ -84,6 +84,7 @@ struct Config {
     bool wrapAsciiWords;
     bool showSystemBar;
     char activeFontPath[96];
+    char activeUiFontPath[96];
     uint16_t fullCleanEveryPages;
     bool invertDisplay;
     uint8_t batteryDisplay;  // BatteryDisplay
@@ -141,7 +142,7 @@ struct ConfigFieldMeta {
     bool isString() const { return type == ConfigType::kText || type == ConfigType::kChoice; }
 };
 
-inline constexpr size_t kConfigFieldCount = 36u;
+inline constexpr size_t kConfigFieldCount = 37u;
 
 size_t configFieldCount();
 ConfigFieldMeta configFieldAt(size_t index);

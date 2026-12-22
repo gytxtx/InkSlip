@@ -82,9 +82,13 @@ function mockSystem(): SystemInfo {
   };
 }
 
+let mockActiveFontPath = '/fonts/NotoSansCJK-Regular.rfnt';
+let mockActiveUiFontPath = '';
+
 function mockFonts(): FontsListResponse {
   return {
-    activePath: '/fonts/NotoSansCJK-Regular.rfnt',
+    activePath: mockActiveFontPath,
+    activeUiPath: mockActiveUiFontPath,
     entries: [
       { path: '/usr/fonts/EmergencyFont.rfnt', size: 14336, system: true, valid: true },
       { path: '/fonts/NotoSansCJK-Regular.rfnt', size: 7340032, system: false, valid: true },
@@ -191,6 +195,8 @@ async function mockJson<T>(
       return { ok: true } as T;
     case 'configReset':
       mockConfig = { ...PUBLIC_CONFIG_DEFAULTS, utcOffsetMinutes: 480, wifiSsid: 'InkSlip-Lab' };
+      mockActiveFontPath = '/fonts/NotoSansCJK-Regular.rfnt';
+      mockActiveUiFontPath = '';
       return { ok: true } as T;
     case 'fsList': {
       const path = query.path ?? '/books';
@@ -199,6 +205,12 @@ async function mockJson<T>(
     case 'bookStateGet':
       return { path: query.path ?? '', fileSize: 184320, hasResume: true, resumeOffset: 98304, preference: 1, bookmarks: [12288, 65536] } as T;
     case 'fontsList': return mockFonts() as T;
+    case 'fontsSetActive': {
+      const body = (options?.body ?? {}) as { path?: string; target?: string };
+      if (body.target === 'ui') mockActiveUiFontPath = body.path ?? '';
+      else mockActiveFontPath = body.path ?? '';
+      return { ok: true } as T;
+    }
     case 'memoGet': return mockMemo as T;
     case 'wifiScan':
       return { networks: [
@@ -402,8 +414,10 @@ export function listFonts(): Promise<FontsListResponse> {
   return requestJson<FontsListResponse>(API_ENDPOINTS.fontsList);
 }
 
-export function setActiveFont(path: string): Promise<OkResponse> {
-  return requestJson<OkResponse>(API_ENDPOINTS.fontsSetActive, { body: { path } });
+export type FontTarget = 'reading' | 'ui';
+
+export function setActiveFont(path: string, target: FontTarget = 'reading'): Promise<OkResponse> {
+  return requestJson<OkResponse>(API_ENDPOINTS.fontsSetActive, { body: { path, target } });
 }
 
 export function installSystemFont(): Promise<OkResponse> {

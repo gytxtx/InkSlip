@@ -31,6 +31,7 @@ public:
     uint8_t pixelSize() const;
     uint8_t lineHeight() const;
     const IFontSource* primarySource() const { return sources_[0]; }
+    const IFontSource* fallbackSource() const { return sources_[kMaxSources - 1u]; }
 
     // Measure one Unicode codepoint's advance width in pixels.
     uint8_t measureCodepoint(uint32_t cp) const;

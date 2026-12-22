@@ -44,6 +44,7 @@
 |---|---|---|---|---|
 | HW-05 | MicroSD 阶梯降频与热拔恢复 | 插入含长文本（> 1 MB UTF-8 & UTF-16LE）的 MicroSD，开书翻页后在阅读中途拔出 SD 卡 | 4M/1M/400k + `CMD16` 正常挂载；拔卡后翻页显示可恢复错误提示且 `Back`/`Home` 仍可操作，不触发 WDT 复位 | `PASS` 单板（4 MHz UTF-8 与热拔；UTF-16LE 待补测） |
 | HW-06 | 空机 `Emergency Font` 引导与外置字库切换 | 在备份过的测试机上用缺少系统字库的测试镜像启动，再安装 `fusion12.rfnt` | 空机状态下菜单、提示与设置完全可读；放入外置字库后正文 CJK 正常排版且无明显卡顿 | `PENDING HARDWARE VALIDATION` |
+| HW-20 | UI 字库与阅读字库独立切换与故障回退 | 分别将不同 `.rfnt` 设为阅读字库和界面字库，切换界面、打开书籍并拔卡，再设置损坏字库路径保存 | 菜单与界面只随 UI 字库变化，正文分页仅随阅读字库变化；缺卡、坏字库或读取失败时菜单和配对立即回退 Emergency Font 且不崩溃；记录切换时延、最小空闲堆、最大块与栈余量 | `PENDING HARDWARE VALIDATION` |
 | HW-07 | RTC / SHT30 / 电池 ADC 采样 | 观察时钟页时间、温湿度与系统栏电量，持续运行 10 分钟 | BL8025T/RX8025T `0xD7` UTC 读写一致；SHT30 CRC 校验通过；电池滤波读数稳定 | `PENDING HARDWARE VALIDATION` |
 | HW-08 | 深睡收尾与无 RAM 依赖唤醒 | 阅读中途翻至第 N 页，手动触发休眠后按键唤醒 | 休眠前展示配置 `StandbyScreen` 且面板进入 `hibernate()`；定时深睡（`GPIO16 -> EXT_RSTB`）唤醒后 `ResetReason == kDeepSleepWake`，甘草 015-03-A7-OTA 实机左键接 `CH_PD` 报 `kPowerOn` 并从 LittleFS 无 RAM 依赖恢复；记录深睡静态电流（目标 uA 级） | `PASS` 唤醒路径（静态电流待测） |
 | HW-09 | 阅读期堆/栈水位观测 | 连续翻页 50 次 + 后台协作章节扫描 + 打开菜单浮层 | 记录 `minFreeHeapBytes`、`largestFreeBlockBytes` 与 `stackHeadroomBytes`，确认无堆泄漏与栈告警 | `PENDING HARDWARE VALIDATION` |

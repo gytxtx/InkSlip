@@ -748,6 +748,8 @@ private:
         w.objectStart();
         w.key(PGM_C(api::kModelFontsListResponseActivePath));
         w.str(rt_.config().activeFontPath);
+        w.key(PGM_C(api::kModelFontsListResponseActiveUiPath));
+        w.str(rt_.config().activeUiFontPath);
         w.key(PGM_C(api::kModelFontsListResponseEntries));
         w.arrayStart();
         for (size_t i = 0; i < count; ++i) {
@@ -774,6 +776,17 @@ private:
         String body = server_.arg(String(F("plain")));
         char raw[vfs::MountTable::kMaxPathLen];
         char path[vfs::MountTable::kMaxPathLen];
+        char target[12] = "reading";
+        if (std::strstr(body.c_str(), "\"target\"") != nullptr &&
+            !services::jsonFindString(body.c_str(), "target", target, sizeof(target))) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        const bool uiFont = std::strcmp(target, "ui") == 0;
+        if (!uiFont && std::strcmp(target, "reading") != 0) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
         if (body.length() == 0u || body.length() > 220u ||
             !services::jsonFindString(body.c_str(), "path", raw, sizeof(raw)) ||
             !vfs::normalizePath(raw, path, sizeof(path)) ||
@@ -782,7 +795,13 @@ private:
             sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
             return;
         }
-        std::snprintf(rt_.config().activeFontPath, sizeof(rt_.config().activeFontPath), "%s", path);
+        if (uiFont) {
+            std::snprintf(rt_.config().activeUiFontPath, sizeof(rt_.config().activeUiFontPath),
+                          "%.95s", path);
+        } else {
+            std::snprintf(rt_.config().activeFontPath, sizeof(rt_.config().activeFontPath),
+                          "%.95s", path);
+        }
         if (!rt_.commands().push(core::Command::simple(core::CommandType::kSaveConfig))) {
             sendError(api::kErrInternal, api::kErrInternalStatus);
             return;

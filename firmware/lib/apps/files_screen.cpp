@@ -123,20 +123,34 @@ void FilesScreen::openFileActionSheet(runtime::ScreenContext& ctx) {
     const bool isActiveBook = !isFont && !isDeleted &&
                               ctx.config.lastBookPath[0] != '\0' &&
                               std::strcmp(ctx.config.lastBookPath, fullPath) == 0;
-    const bool isActiveFont = isFont &&
-                              ctx.config.activeFontPath[0] != '\0' &&
-                              std::strcmp(ctx.config.activeFontPath, fullPath) == 0;
+    const bool isActiveReadingFont = isFont &&
+                                     ctx.config.activeFontPath[0] != '\0' &&
+                                     std::strcmp(ctx.config.activeFontPath, fullPath) == 0;
+    const bool isActiveUiFont = isFont &&
+                                ctx.config.activeUiFontPath[0] != '\0' &&
+                                std::strcmp(ctx.config.activeUiFontPath, fullPath) == 0;
 
     const uint8_t* titleIcon = isFont ? gfx::icons::kType16
                                       : (isDeleted ? gfx::icons::kTrash16 : gfx::icons::kBookOpen16);
-    const char* items[3]{};
-    const uint8_t* icons[3]{};
-    const char* hints[3]{};
+    const char* items[4]{};
+    const uint8_t* icons[4]{};
+    const char* hints[4]{};
+    uint8_t itemCount = 3u;
 
     if (isFont) {
         items[0] = tr(lang, StrId::kFilesUseFont);
         icons[0] = gfx::icons::kType16;
-        hints[0] = isActiveFont ? tr(lang, StrId::kFilesTagActive) : nullptr;
+        hints[0] = isActiveReadingFont ? tr(lang, StrId::kFilesTagActive) : nullptr;
+        items[1] = tr(lang, StrId::kFilesUseUiFont);
+        icons[1] = gfx::icons::kType16;
+        hints[1] = isActiveUiFont ? tr(lang, StrId::kFilesTagActive) : nullptr;
+        items[2] = tr(lang, StrId::kFilesDelete);
+        icons[2] = gfx::icons::kTrash16;
+        hints[2] = nullptr;
+        items[3] = tr(lang, StrId::kCommonCancel);
+        icons[3] = gfx::icons::kParent16;
+        hints[3] = nullptr;
+        itemCount = 4u;
     } else if (isDeleted) {
         items[0] = tr(lang, StrId::kFilesRestore);
         icons[0] = gfx::icons::kRotateCcw16;
@@ -146,15 +160,17 @@ void FilesScreen::openFileActionSheet(runtime::ScreenContext& ctx) {
         icons[0] = gfx::icons::kBookOpen16;
         hints[0] = isActiveBook ? tr(lang, StrId::kFilesTagReading) : nullptr;
     }
-    items[1] = tr(lang, StrId::kFilesDelete);
-    icons[1] = gfx::icons::kTrash16;
-    hints[1] = nullptr;
-    items[2] = tr(lang, StrId::kCommonCancel);
-    icons[2] = gfx::icons::kParent16;
-    hints[2] = nullptr;
+    if (!isFont) {
+        items[1] = tr(lang, StrId::kFilesDelete);
+        icons[1] = gfx::icons::kTrash16;
+        hints[1] = nullptr;
+        items[2] = tr(lang, StrId::kCommonCancel);
+        icons[2] = gfx::icons::kParent16;
+        hints[2] = nullptr;
+    }
 
     auto* sheet = ctx.overlaySlot.emplace<uikit::ActionSheet>(
-        kDlgActions, ent.name, items, 3u, 0u, titleIcon, icons, hints);
+        kDlgActions, ent.name, items, itemCount, 0u, titleIcon, icons, hints);
     ctx.compositor.setOverlay(sheet);
 }
 
@@ -172,15 +188,29 @@ void FilesScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
         if (!buildSelectedPath(fullPath, sizeof(fullPath))) return;
 
         if (ev.data.dialog.requestId == kDlgActions) {
-            if (ev.data.dialog.value == 0) {
-                const auto& ent = ws->entries[list_.selected()];
-                if (ent.isDir) {
-                    reloadDir(ctx, fullPath);
-                } else if (vfs::hasExtensionIgnoreCase(fullPath, ".rfnt")) {
+            const int16_t value = ev.data.dialog.value;
+            if (vfs::hasExtensionIgnoreCase(fullPath, ".rfnt")) {
+                if (value == 0) {
                     std::snprintf(ctx.config.activeFontPath, sizeof(ctx.config.activeFontPath), "%.95s", fullPath);
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
                     ctx.commands.push(core::Command::toast(tr(lang, StrId::kFilesFontActivated)));
                     ctx.compositor.invalidate(ctx.compositor.contentRect());
+                } else if (value == 1) {
+                    std::snprintf(ctx.config.activeUiFontPath, sizeof(ctx.config.activeUiFontPath), "%.95s", fullPath);
+                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                    ctx.commands.push(core::Command::toast(tr(lang, StrId::kFilesUiFontActivated)));
+                    ctx.compositor.invalidate(ctx.compositor.contentRect());
+                } else if (value == 2) {
+                    auto* dlg = ctx.overlaySlot.emplace<uikit::ConfirmDialog>(
+                        kDlgDeleteConfirm, tr(lang, StrId::kFilesDeleteTitle), tr(lang, StrId::kFilesDeleteMsg),
+                        tr(lang, StrId::kCommonCancel), tr(lang, StrId::kFilesDelete), false,
+                        gfx::icons::kTrash16);
+                    ctx.compositor.setOverlay(dlg);
+                }
+            } else if (value == 0) {
+                const auto& ent = ws->entries[list_.selected()];
+                if (ent.isDir) {
+                    reloadDir(ctx, fullPath);
                 } else if (vfs::hasExtensionIgnoreCase(fullPath, ".del")) {
                     const size_t len = std::strlen(fullPath);
                     if (len > 4u) {
@@ -197,7 +227,7 @@ void FilesScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
                 } else {
                     ctx.commands.push(core::Command::openBook(fullPath));
                 }
-            } else if (ev.data.dialog.value == 1) {
+            } else if (value == 1) {
                 auto* dlg = ctx.overlaySlot.emplace<uikit::ConfirmDialog>(
                     kDlgDeleteConfirm, tr(lang, StrId::kFilesDeleteTitle), tr(lang, StrId::kFilesDeleteMsg),
                     tr(lang, StrId::kCommonCancel), tr(lang, StrId::kFilesDelete), false,
@@ -325,8 +355,11 @@ void FilesScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         const bool hasPath = vfs::joinPath(ws->currentDir, e.name, fullPath, sizeof(fullPath));
         const bool isReading = hasPath && cfg_ && cfg_->lastBookPath[0] != '\0' &&
                                std::strcmp(cfg_->lastBookPath, fullPath) == 0;
-        const bool isActiveFont = isFont && hasPath && cfg_ && cfg_->activeFontPath[0] != '\0' &&
-                                  std::strcmp(cfg_->activeFontPath, fullPath) == 0;
+        const bool isActiveFont = isFont && hasPath && cfg_ &&
+                                  ((cfg_->activeFontPath[0] != '\0' &&
+                                    std::strcmp(cfg_->activeFontPath, fullPath) == 0) ||
+                                   (cfg_->activeUiFontPath[0] != '\0' &&
+                                    std::strcmp(cfg_->activeUiFontPath, fullPath) == 0));
         if (isReading) {
             return {e.name, tr(lang, StrId::kFilesTagReading), icon, true, false};
         }

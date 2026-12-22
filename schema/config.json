@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "readerFontSizes": [12, 14, 16, 18, 20, 24],
   "fields": [
     {
@@ -72,7 +72,16 @@
       "group": "reading",
       "default": "",
       "capacity": 96,
-      "description": "Active External Font VFS path (empty uses /usr/fonts/ default)."
+      "description": "Active Reading External Font VFS path (empty uses /usr/fonts/ default)."
+    },
+    {
+      "id": "activeUiFontPath",
+      "type": "text",
+      "access": "public",
+      "group": "reading",
+      "default": "",
+      "capacity": 96,
+      "description": "Active UI External Font VFS path (empty uses embedded Emergency Font)."
     },
     {
       "id": "fullCleanEveryPages",

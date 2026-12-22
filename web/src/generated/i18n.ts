@@ -286,6 +286,10 @@ export interface Messages {
     readonly defaultDesc: string;
     readonly active: string;
     readonly use: string;
+    readonly activeReading: string;
+    readonly activeUi: string;
+    readonly useReading: string;
+    readonly useUi: string;
     readonly empty: string;
     readonly switched: string;
     readonly switchFail: string;
@@ -356,6 +360,10 @@ export interface Messages {
     readonly optLand: string;
     readonly optPort: string;
     readonly lblFontSize: string;
+    readonly lblReadingFont: string;
+    readonly lblUiFont: string;
+    readonly optReadingFontDefault: string;
+    readonly optUiFontDefault: string;
     readonly lblLayout: string;
     readonly optLayoutStd: string;
     readonly optLayoutCmp: string;
@@ -686,6 +694,10 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["fonts", "defaultDesc"],
   ["fonts", "active"],
   ["fonts", "use"],
+  ["fonts", "activeReading"],
+  ["fonts", "activeUi"],
+  ["fonts", "useReading"],
+  ["fonts", "useUi"],
   ["fonts", "empty"],
   ["fonts", "switched"],
   ["fonts", "switchFail"],
@@ -744,6 +756,10 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["settings", "optLand"],
   ["settings", "optPort"],
   ["settings", "lblFontSize"],
+  ["settings", "lblReadingFont"],
+  ["settings", "lblUiFont"],
+  ["settings", "optReadingFontDefault"],
+  ["settings", "optUiFontDefault"],
   ["settings", "lblLayout"],
   ["settings", "optLayoutStd"],
   ["settings", "optLayoutCmp"],
@@ -1072,7 +1088,7 @@ export const I18N: Record<LocaleCode, Messages> = {
       "文件正在使用中，无法修改或删除",
       "松开鼠标以上传到当前目录",
       "外置字库 (/fonts/*.rfnt)",
-      "系统默认加载 /usr/fonts/ 中的外置字库；缺少外置字库时自动回退至固件内嵌应急字库。上传 .rfnt 文件后可切换为正文字库。",
+      "阅读字库默认加载 /usr/fonts/，界面字库默认使用固件内嵌应急字库；缺失或损坏时均回退至应急字库。上传 .rfnt 后可分别切换阅读字库与界面字库。",
       "上传目标",
       "字库文件名（含扩展名）不能超过 40 个 UTF-8 字节。",
       "上传 .rfnt 字库",
@@ -1087,8 +1103,12 @@ export const I18N: Record<LocaleCode, Messages> = {
       "位于 /usr/fonts/，缺失时回退至应急字库",
       "使用中",
       "启用",
+      "阅读中",
+      "界面中",
+      "设为阅读",
+      "设为界面",
       "未在 /fonts/ 下找到 .rfnt 外置字库",
-      "外置字库已切换",
+      "字库选择已保存",
       "字库切换失败，请检查文件是否完整",
       "电子纸条与待机壁纸",
       "双稳态待机",
@@ -1145,6 +1165,10 @@ export const I18N: Record<LocaleCode, Messages> = {
       "横屏",
       "竖屏",
       "正文字号",
+      "阅读字库",
+      "界面字库",
+      "系统默认字库",
+      "内置应急字库",
       "排版预设",
       "标准（默认）",
       "紧凑（窄边距）",
@@ -1503,7 +1527,7 @@ export const I18N: Record<LocaleCode, Messages> = {
       "File is active and cannot be modified",
       "Drop files to upload to this folder",
       "External Fonts (/fonts/*.rfnt)",
-      "The system loads the default External Font from /usr/fonts/ and falls back to the embedded Emergency Font if missing. Upload .rfnt files to switch body font.",
+      "Reading font defaults to /usr/fonts/ and UI font defaults to the embedded Emergency Font; either falls back to Emergency Font if missing or invalid. Upload .rfnt files to switch reading and UI fonts independently.",
       "Upload To",
       "Font filenames including extension must fit within 40 UTF-8 bytes.",
       "Upload .rfnt Font",
@@ -1518,8 +1542,12 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Located in /usr/fonts/ (falls back to Emergency Font)",
       "Active",
       "Use",
+      "Reading",
+      "UI",
+      "Use for Reading",
+      "Use for UI",
       "No .rfnt External Fonts found in /fonts/",
-      "External font switched",
+      "Font selection saved",
       "Failed to switch font. Verify the file is valid.",
       "Memo Slip & Standby Wallpaper",
       "Bistable Standby",
@@ -1576,6 +1604,10 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Landscape",
       "Portrait",
       "Font Size",
+      "Reading Font",
+      "UI Font",
+      "System Default Font",
+      "Embedded Emergency Font",
       "Layout Preset",
       "Standard (Default)",
       "Compact (Narrow Margins)",

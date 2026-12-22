@@ -58,7 +58,8 @@ int findCommonPunctSlot(uint32_t cp) {
 
 }  // namespace
 
-uint16_t StreamRfntFont::nextTick() const {
+template <uint16_t CacheSlots, size_t MaxGlyphBytes>
+uint16_t BasicStreamRfntFont<CacheSlots, MaxGlyphBytes>::nextTick() const {
     if (useTick_ == 0xFFFFu) {
         // Halve ages on wrap so relative LRU ordering stays intact in 16 bits.
         for (uint16_t i = 0; i < kCacheSlots; ++i) {
@@ -69,7 +70,8 @@ uint16_t StreamRfntFont::nextTick() const {
     return ++useTick_;
 }
 
-bool StreamRfntFont::open(const core::IReadStream* stream) {
+template <uint16_t CacheSlots, size_t MaxGlyphBytes>
+bool BasicStreamRfntFont<CacheSlots, MaxGlyphBytes>::open(const core::IReadStream* stream) {
     close();
     if (!stream || stream->size() < sizeof(RfntHeader)) {
         return false;
@@ -154,7 +156,8 @@ bool StreamRfntFont::open(const core::IReadStream* stream) {
     return true;
 }
 
-void StreamRfntFont::close() {
+template <uint16_t CacheSlots, size_t MaxGlyphBytes>
+void BasicStreamRfntFont<CacheSlots, MaxGlyphBytes>::close() {
     stream_ = nullptr;
     header_ = {};
     std::memset(asciiAdv_, 0, sizeof(asciiAdv_));
@@ -168,7 +171,8 @@ void StreamRfntFont::close() {
     cacheMisses_ = 0;
 }
 
-bool StreamRfntFont::lowerBound(uint32_t codepoint, uint32_t& loOut,
+template <uint16_t CacheSlots, size_t MaxGlyphBytes>
+bool BasicStreamRfntFont<CacheSlots, MaxGlyphBytes>::lowerBound(uint32_t codepoint, uint32_t& loOut,
                                 RfntGlyphEntry& entryOut, uint32_t loStart) const {
     if (!stream_ || loStart >= header_.glyphCount) {
         loOut = header_.glyphCount;
@@ -209,12 +213,16 @@ bool StreamRfntFont::lowerBound(uint32_t codepoint, uint32_t& loOut,
            sizeof(entryOut);
 }
 
-bool StreamRfntFont::findEntry(uint32_t codepoint, RfntGlyphEntry& out) const {
+template <uint16_t CacheSlots, size_t MaxGlyphBytes>
+bool BasicStreamRfntFont<CacheSlots, MaxGlyphBytes>::findEntry(uint32_t codepoint,
+                                                               RfntGlyphEntry& out) const {
     uint32_t idx = 0;
     return lowerBound(codepoint, idx, out, 0) && out.codepoint == codepoint;
 }
 
-bool StreamRfntFont::measureAdvance(uint32_t codepoint, uint8_t& outAdvance) const {
+template <uint16_t CacheSlots, size_t MaxGlyphBytes>
+bool BasicStreamRfntFont<CacheSlots, MaxGlyphBytes>::measureAdvance(
+    uint32_t codepoint, uint8_t& outAdvance) const {
     if (!stream_) return false;
     if (codepoint >= 0x20u && codepoint <= 0x7Eu) {
         const uint8_t adv = asciiAdv_[codepoint - 0x20u];
@@ -255,8 +263,9 @@ bool StreamRfntFont::measureAdvance(uint32_t codepoint, uint8_t& outAdvance) con
     return false;
 }
 
-bool StreamRfntFont::loadGlyph(uint32_t codepoint, GlyphMetrics& out,
-                               uint8_t* scratchBuf, size_t scratchCap) const {
+template <uint16_t CacheSlots, size_t MaxGlyphBytes>
+bool BasicStreamRfntFont<CacheSlots, MaxGlyphBytes>::loadGlyph(
+    uint32_t codepoint, GlyphMetrics& out, uint8_t* scratchBuf, size_t scratchCap) const {
     if (!stream_) return false;
 
     // 1) Check fixed-capacity LRU cache
@@ -332,5 +341,8 @@ bool StreamRfntFont::loadGlyph(uint32_t codepoint, GlyphMetrics& out,
     out.bitmap = (bmpBytes > 0) ? scratchBuf : nullptr;
     return true;
 }
+
+template class BasicStreamRfntFont<36u, 72u>;
+template class BasicStreamRfntFont<8u, 72u>;
 
 }  // namespace gfx

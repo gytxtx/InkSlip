@@ -1,6 +1,6 @@
 # InkSlip v2 架构蓝图
 
-[项目首页](../README.md) | [术语表](../GLOSSARY.md) | [ADR-0001 至 ADR-0023](adr/README.md) | [开发与验证](development.md) | [实机记录](hardware-validation.md)
+[项目首页](../README.md) | [术语表](../GLOSSARY.md) | [ADR-0001 至 ADR-0024](adr/README.md) | [开发与验证](development.md) | [实机记录](hardware-validation.md)
 
 本文描述 v2 的模块边界、运行时约束和当前实现。设计依据保存在 ADR 中，构建目标以 [platformio.ini](../firmware/platformio.ini) 为准。已选定的设计可能分阶段落地，文末列出尚待交付或验证的部分。
 
@@ -104,7 +104,7 @@ FileBrowser 和通用文件接口只暴露最后两行的用户区。`/etc`、`/
 
 ### 字体与资源
 
-Emergency Font 随固件提供可打印 ASCII 和界面所需字符。正文先尝试用户指定的 External Font，再尝试系统默认字库，最后回退到应急字库。完整 CJK 字库单独交付。字库来源、生成参数和大小见[字体说明](../tools/fonts/fusion-pixel/README.md)。[ADR-0018](adr/0018-resource-delivery-and-offline-recovery.md) 定义的空间预检和完整性检查能力与具体接口启用的检查需分别核对。
+Emergency Font 随固件提供可打印 ASCII 和界面所需字符。界面默认使用 Emergency Font，可独立配置 `activeUiFontPath`；阅读正文使用 `activeFontPath`，依次回退 `/usr/fonts/fusion12.rfnt` 与 Emergency Font。界面字库由 `AppRuntime` 内常驻的 8 槽轻量流缓存持有，阅读字库仍在 `ReaderWorkspace` 中，同时最多打开两个字库流；阅读分页只使用阅读字库路径散列。完整 CJK 字库单独交付。字库来源、生成参数和大小见[字体说明](../tools/fonts/fusion-pixel/README.md)。[ADR-0018](adr/0018-resource-delivery-and-offline-recovery.md) 定义的空间预检和完整性检查能力与具体接口启用的检查需分别核对，[ADR-0024](adr/0024-ui-and-reading-font-split.md) 记录双字库与内存边界。
 
 ## 传书与配置
 
@@ -135,7 +135,7 @@ ESP8266 的 HSPI、Soft-I2C 和 ADC 访问都通过 [BusManager 与 BusGuard](..
 | `kCompactEsp32` | `esp32c3`，296×128 | 1,055,130 / 1,507,328 | 114,688 / 327,680 | 4,736 |
 | `kLargeEsp32` | `esp32`、`esp32s3`，400×300 | 1,055,130 / 1,507,328 | 114,688 / 327,680 | 15,000 |
 
-- WorkArena 上限 8,704 B，按最大同时存活集合含对齐计一次。OverlaySlot 上限 512 B，命令队列上限 1,280 B。它们已包含在运行时总量内。
+- WorkArena 上限 8,704 B，按最大同时存活集合含对齐计一次。OverlaySlot 上限 512 B，命令队列上限 1,280 B。常驻界面字库源由 `AppRuntime` 持有并计入运行时总量，不进入 WorkArena。
 - ESP8266 栈为 4 KiB，单个局部缓冲上限 256 B，还要检查嵌套调用和库函数累积开销。只读表与资源通过可移植边界放入 PROGMEM。超过 128 B 的静态缓冲应零初始化放入 `.bss`，预算脚本另查 `.data` 中超过 1,024 B 的对象。
 - Flash、静态 RAM、运行期堆与栈分别报告。`IResourceTelemetry` 提供分阶段采样。主机对象大小和静态余量均无法代替板上的最低空闲堆、最大连续块和栈余量。见 [ADR-0013](adr/0013-resource-budget-and-telemetry.md)。
 
