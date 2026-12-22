@@ -29,7 +29,11 @@ import {
   Upload,
   X,
 } from '../components/Icons';
-import { IconButton, Modal, ProgressBar } from '../components/Ui';
+import { Button, FileButton, IconButton } from '../components/ui/Button';
+import { CardFoot } from '../components/ui/Card';
+import { EmptyState, ProgressBar, StatGrid } from '../components/ui/Feedback';
+import { Dialog } from '../components/ui/Overlay';
+import { Segmented, type TabItem } from '../components/ui/Tabs';
 import type { BookStateResponse, FsEntry } from '../generated/schema';
 import type { ExtraMessages, Messages } from '../i18n';
 import type { ConfirmState, ToastTone } from '../types';
@@ -44,6 +48,7 @@ interface FilesPanelProps {
 }
 
 const ROOTS = ['/books', '/fonts', '/mnt/sd'] as const;
+type RootPath = (typeof ROOTS)[number];
 type SortKey = 'name' | 'size';
 type SortDir = 'asc' | 'desc';
 
@@ -120,7 +125,7 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
     return sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />;
   }
 
-  const rootLabels: Record<(typeof ROOTS)[number], string> = {
+  const rootLabels: Record<RootPath, string> = {
     '/books': t.files.rootBooks,
     '/fonts': t.files.rootFonts,
     '/mnt/sd': t.files.rootSd,
@@ -131,7 +136,10 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
     if (!root) return [];
     const rest = path.slice(root.length).split('/').filter(Boolean);
     return rest.reduce<Array<{ label: string; path: string }>>(
-      (segments, label) => [...segments, { label, path: joinVfsPath(segments.at(-1)?.path ?? root, label) }],
+      (segments, label) => [
+        ...segments,
+        { label, path: joinVfsPath(segments.at(-1)?.path ?? root, label) },
+      ],
       [{ label: rootLabels[root], path: root }],
     );
   }
@@ -158,7 +166,8 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
       if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
       const cmp =
         sortBy === 'size'
-          ? a.size - b.size || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+          ? a.size - b.size ||
+            a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
           : a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
       return sortDir === 'asc' ? cmp : -cmp;
     });
@@ -188,15 +197,6 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
     setUploadLabel('');
     onToast(t.transfer.uploadOk, 'ok');
     await refresh(dir);
-  }
-
-  async function handleUpload(ev: Event) {
-    const input = ev.currentTarget as HTMLInputElement;
-    const files = input.files;
-    if (!files || files.length === 0) return;
-    const list = Array.from(files);
-    input.value = '';
-    await uploadList(list);
   }
 
   function handleDrop(ev: DragEvent) {
@@ -306,9 +306,23 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
     setRenameName(entry.name);
   }
 
+  const activeRoot = ROOTS.find((root) => dir === root || dir.startsWith(`${root}/`)) ?? '/books';
+  const segments = pathSegments(dir);
+
+  const rootItems: TabItem<RootPath>[] = ROOTS.map((root) => {
+    const disabled = root === '/mnt/sd' && !sdMounted;
+    return {
+      id: root,
+      label: rootLabels[root],
+      icon: root === '/mnt/sd' ? <HardDrive size={13} /> : <Folder size={13} />,
+      disabled,
+      title: disabled ? t.files.sdUnavailable : root,
+    };
+  });
+
   return (
     <div
-      className={`card${dragging ? ' drop-active' : ''}`}
+      class="card files-zone"
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -316,37 +330,24 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
       onDragLeave={() => setDragging(false)}
       onDrop={handleDrop}
     >
-      <div className="toolbar">
-        <div className="path-navigation">
-          <div className="path-tabs">
-            {ROOTS.map((root) => {
-              const disabled = root === '/mnt/sd' && !sdMounted;
-              const active = dir === root || dir.startsWith(`${root}/`);
-              return (
-                <button
-                  key={root}
-                  type="button"
-                  className={`path-tab${active ? ' active' : ''}`}
-                  disabled={disabled}
-                  title={disabled ? t.files.sdUnavailable : root}
-                  onClick={() => switchRoot(root)}
-                >
-                  <HardDrive size={13} />
-                  {rootLabels[root]}
-                </button>
-              );
-            })}
-          </div>
-          <div className="breadcrumb-row">
+      <div class="files-toolbar">
+        <div class="files-row">
+          <div class="files-location">
+            <Segmented
+              items={rootItems}
+              value={activeRoot}
+              onChange={switchRoot}
+              label={t.files.title}
+            />
             {pathEditing ? (
               <form
-                className="path-input"
+                class="path-edit"
                 onSubmit={(ev) => {
                   handlePathSubmit(ev);
                   setPathEditing(false);
                 }}
               >
-                <ArrowLeft size={14} aria-hidden="true" />
+                <ArrowLeft size={14} />
                 <input
                   aria-label={dir}
                   value={pathInput}
@@ -359,74 +360,84 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
               </form>
             ) : (
               <>
-                <div className="breadcrumbs" aria-label={dir}>
-                  {pathSegments(dir).map((segment, index, segments) => (
-                    <span className="breadcrumb-item" key={segment.path}>
-                      {index > 0 && <span className="breadcrumb-separator">/</span>}
-                      <button
-                        type="button"
-                        className={index === segments.length - 1 ? 'current' : ''}
-                        onClick={() => switchRoot(segment.path)}
-                      >
-                        {segment.label}
-                      </button>
-                    </span>
-                  ))}
-                </div>
+                {segments.length > 1 && (
+                  <div class="crumbs" aria-label={dir}>
+                    {segments.map((segment, index) => (
+                      <span key={segment.path}>
+                        {index > 0 && <span class="crumb-sep"> / </span>}
+                        <button
+                          type="button"
+                          class="crumb"
+                          aria-current={index === segments.length - 1 ? 'page' : undefined}
+                          onClick={() => switchRoot(segment.path)}
+                        >
+                          {segment.label}
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <IconButton label={dir} onClick={() => setPathEditing(true)}>
                   <Pencil size={13} />
                 </IconButton>
               </>
             )}
           </div>
+
+          <div class="files-tools">
+            <FileButton
+              variant="primary"
+              label={t.files.uploadHere}
+              multiple
+              onFiles={(files) => void uploadList(files)}
+            >
+              <Upload size={14} />
+            </FileButton>
+            <IconButton label={t.files.newFolder} onClick={() => setMkdirOpen(true)}>
+              <FolderPlus size={16} />
+            </IconButton>
+            <IconButton
+              label={t.common.refresh}
+              onClick={() => void refresh(dir)}
+              disabled={loading}
+            >
+              <RefreshCw size={15} />
+            </IconButton>
+          </div>
         </div>
 
-        <div className="section-bar-actions">
-          <label className="button primary" style={{ cursor: 'pointer' }}>
-            <Upload size={14} />
-            {t.files.uploadHere}
-            <input type="file" multiple hidden onChange={handleUpload} />
-          </label>
-          <IconButton label={t.files.newFolder} onClick={() => setMkdirOpen(true)}>
-            <FolderPlus size={16} />
-          </IconButton>
-          <IconButton label={t.common.refresh} onClick={() => void refresh(dir)} disabled={loading}>
-            <RefreshCw size={15} />
-          </IconButton>
+        <div class="files-row">
+          <div class="search-field">
+            <Search size={14} />
+            <input
+              ref={searchRef}
+              value={query}
+              onInput={(e) => setQuery(e.currentTarget.value)}
+              placeholder={t.files.search}
+              aria-label={t.files.search}
+            />
+            {query && (
+              <IconButton label={t.aria.clearSearch} onClick={() => setQuery('')}>
+                <X size={14} />
+              </IconButton>
+            )}
+          </div>
         </div>
       </div>
 
-      {dragging && <div className="drop-banner">{t.files.dropOverlay}</div>}
+      {dragging && <div class="drop-overlay">{t.files.dropOverlay}</div>}
 
       {uploadPct !== null && (
-        <div className="card-pad" style={{ borderBottom: '1px solid var(--line-soft)' }}>
-          <div className="section-bar" style={{ marginBottom: '8px', fontSize: '12px' }}>
-            <span>{uploadLabel}</span>
-            <strong>{uploadPct}%</strong>
-          </div>
-          <ProgressBar value={uploadPct} />
+        <div class="upload-panel">
+          <ProgressBar value={uploadPct} label={uploadLabel} />
         </div>
       )}
 
-      <div className="search-box">
-        <Search size={14} />
-        <input
-          ref={searchRef}
-          value={query}
-          onInput={(e) => setQuery(e.currentTarget.value)}
-          placeholder={t.files.search}
-        />
-        {query && (
-          <IconButton label={t.aria.clearSearch} onClick={() => setQuery('')}>
-            <X size={14} />
-          </IconButton>
-        )}
-      </div>
-
-      <div className="file-head">
+      <div class="row row--head">
         <button
           type="button"
-          className={`sort-button${sortBy === 'name' ? ' active' : ''}`}
+          class="row-sort"
+          data-active={sortBy === 'name'}
           aria-label={`${t.files.sortName} - ${sortDir === 'asc' ? extra.sortAsc : extra.sortDesc}`}
           onClick={() => toggleSort('name')}
         >
@@ -435,7 +446,8 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
         </button>
         <button
           type="button"
-          className={`sort-button${sortBy === 'size' ? ' active' : ''}`}
+          class="row-sort row-sort--end row-sort--size"
+          data-active={sortBy === 'size'}
           aria-label={`${t.files.sortSize} - ${sortDir === 'asc' ? extra.sortAsc : extra.sortDesc}`}
           onClick={() => toggleSort('size')}
         >
@@ -446,84 +458,91 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
       </div>
 
       {filtered.length === 0 ? (
-        <div className="empty-state">
-          {loading ? t.common.loading : query ? t.files.noMatch : t.files.emptyDir}
-        </div>
+        <EmptyState
+          icon={<Folder size={22} />}
+          title={loading ? t.common.loading : query ? t.files.noMatch : t.files.emptyDir}
+        />
       ) : (
-        filtered.map((entry) => {
-          const isTxt = !entry.isDir && entry.name.toLowerCase().endsWith('.txt');
-          const sizeLabel = entry.isDir ? t.files.badgeDir : formatBytes(entry.size);
-          return (
-            <div className="file-row" key={entry.name}>
-              <button
-                type="button"
-                className="file-name"
-                onClick={() =>
-                  entry.isDir
-                    ? void refresh(joinVfsPath(dir, entry.name))
-                    : void handleDownload(entry)
-                }
-              >
-                {entry.isDir ? <Folder size={16} /> : <FileText size={16} />}
-                <span className="file-name-body">
-                  <span className="file-name-text">{entry.name}</span>
-                  <small className="file-meta">{sizeLabel}</small>
-                </span>
-              </button>
-              <span className="file-size">{sizeLabel}</span>
-              <div className="row-actions row-actions-desktop">
-                {isTxt && (
-                  <IconButton
-                    label={t.library.manageBookmarks}
-                    onClick={() => void handleInspectBook(entry)}
-                  >
-                    <BookOpen size={15} />
-                  </IconButton>
-                )}
-                {!entry.isDir && (
-                  <IconButton
-                    label={t.files.actDownload}
-                    onClick={() => void handleDownload(entry)}
-                  >
-                    <Download size={15} />
-                  </IconButton>
-                )}
-                <IconButton label={t.files.actRename} onClick={() => openRename(entry)}>
-                  <Pencil size={15} />
-                </IconButton>
-                <IconButton label={t.files.actPurge} danger onClick={() => handleDelete(entry)}>
-                  <Trash2 size={15} />
-                </IconButton>
-              </div>
-              <div className="row-actions row-actions-mobile">
-                <IconButton
-                  label={`${extra.moreActions} - ${entry.name}`}
-                  onClick={() => setActionEntry(entry)}
+        <div class="rows">
+          {filtered.map((entry) => {
+            const isTxt = !entry.isDir && entry.name.toLowerCase().endsWith('.txt');
+            const sizeLabel = entry.isDir ? t.files.badgeDir : formatBytes(entry.size);
+            return (
+              <div class="row" key={entry.name}>
+                <button
+                  type="button"
+                  class="row-name"
+                  onClick={() =>
+                    entry.isDir
+                      ? void refresh(joinVfsPath(dir, entry.name))
+                      : void handleDownload(entry)
+                  }
                 >
-                  <MoreHorizontal size={17} />
-                </IconButton>
+                  {entry.isDir ? (
+                    <Folder size={16} class="row-icon" />
+                  ) : (
+                    <FileText size={16} class="row-icon--muted" />
+                  )}
+                  <span class="row-body">
+                    <span class="row-title">{entry.name}</span>
+                    <span class="row-meta">{sizeLabel}</span>
+                  </span>
+                </button>
+                <span class="row-size">{sizeLabel}</span>
+                <div class="row-actions">
+                  {isTxt && (
+                    <IconButton
+                      label={t.library.manageBookmarks}
+                      onClick={() => void handleInspectBook(entry)}
+                    >
+                      <BookOpen size={15} />
+                    </IconButton>
+                  )}
+                  {!entry.isDir && (
+                    <IconButton
+                      label={t.files.actDownload}
+                      onClick={() => void handleDownload(entry)}
+                    >
+                      <Download size={15} />
+                    </IconButton>
+                  )}
+                  <IconButton label={t.files.actRename} onClick={() => openRename(entry)}>
+                    <Pencil size={15} />
+                  </IconButton>
+                  <IconButton label={t.files.actPurge} danger onClick={() => handleDelete(entry)}>
+                    <Trash2 size={15} />
+                  </IconButton>
+                </div>
+                <div class="row-actions row-actions--mobile">
+                  <IconButton
+                    label={`${extra.moreActions} - ${entry.name}`}
+                    onClick={() => setActionEntry(entry)}
+                  >
+                    <MoreHorizontal size={17} />
+                  </IconButton>
+                </div>
               </div>
-            </div>
-          );
-        })
+            );
+          })}
+        </div>
       )}
 
-      <div className="table-foot">
-        <span>{dir}</span>
-        <span>{t.files.itemCount(filtered.length)}</span>
-      </div>
+      <CardFoot>
+        <span class="mono muted push">{dir}</span>
+        <span class="muted">{t.files.itemCount(filtered.length)}</span>
+      </CardFoot>
 
       {actionEntry && (
-        <Modal
+        <Dialog
           title={actionEntry.name}
           closeLabel={t.common.close}
           onClose={() => setActionEntry(null)}
         >
-          <div className="action-sheet-list">
+          <div class="sheet-list">
             {!actionEntry.isDir && actionEntry.name.toLowerCase().endsWith('.txt') && (
               <button
                 type="button"
-                className="action-sheet-item"
+                class="sheet-item"
                 onClick={() => {
                   const target = actionEntry;
                   setActionEntry(null);
@@ -537,7 +556,7 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
             {!actionEntry.isDir && (
               <button
                 type="button"
-                className="action-sheet-item"
+                class="sheet-item"
                 onClick={() => {
                   const target = actionEntry;
                   setActionEntry(null);
@@ -550,7 +569,7 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
             )}
             <button
               type="button"
-              className="action-sheet-item"
+              class="sheet-item"
               onClick={() => {
                 const target = actionEntry;
                 setActionEntry(null);
@@ -562,7 +581,7 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
             </button>
             <button
               type="button"
-              className="action-sheet-item danger"
+              class="sheet-item sheet-item--danger"
               onClick={() => {
                 const target = actionEntry;
                 setActionEntry(null);
@@ -573,112 +592,95 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
               <span>{t.files.actPurge}</span>
             </button>
           </div>
-        </Modal>
+        </Dialog>
       )}
 
       {mkdirOpen && (
-        <Modal title={t.files.mkdirTitle} closeLabel={t.common.close} onClose={() => setMkdirOpen(false)}>
-          <form onSubmit={handleMkdir}>
-            <div className="modal-body">
-              <p className="pin-hint">{t.files.mkdirHint}</p>
-              <input
-                className="input"
-                placeholder={t.files.mkdirPlaceholder}
-                value={mkdirName}
-                onInput={(e) => setMkdirName(e.currentTarget.value)}
-                autoFocus
-              />
-            </div>
-            <div className="card-foot">
-              <button
-                type="button"
-                className="button secondary"
-                onClick={() => setMkdirOpen(false)}
-              >
-                {t.common.cancel}
-              </button>
-              <button type="submit" className="button primary">
+        <Dialog
+          title={t.files.mkdirTitle}
+          closeLabel={t.common.close}
+          onClose={() => setMkdirOpen(false)}
+          footer={
+            <>
+              <Button onClick={() => setMkdirOpen(false)}>{t.common.cancel}</Button>
+              <Button type="submit" form="files-mkdir-form" variant="primary">
                 {t.common.confirm}
-              </button>
-            </div>
+              </Button>
+            </>
+          }
+        >
+          <form id="files-mkdir-form" class="field" onSubmit={handleMkdir}>
+            <p class="field-hint">{t.files.mkdirHint}</p>
+            <input
+              class="input"
+              placeholder={t.files.mkdirPlaceholder}
+              value={mkdirName}
+              onInput={(e) => setMkdirName(e.currentTarget.value)}
+              autoFocus
+            />
           </form>
-        </Modal>
+        </Dialog>
       )}
 
       {renameTarget && (
-        <Modal
+        <Dialog
           title={t.files.renameTitle}
           closeLabel={t.common.close}
           onClose={() => setRenameTarget(null)}
-        >
-          <form onSubmit={handleRename}>
-            <div className="modal-body">
-              <p className="pin-hint">{t.files.renameHint}</p>
-              <input
-                className="input"
-                value={renameName}
-                onInput={(e) => setRenameName(e.currentTarget.value)}
-                autoFocus
-              />
-            </div>
-            <div className="card-foot">
-              <button
-                type="button"
-                className="button secondary"
-                onClick={() => setRenameTarget(null)}
-              >
-                {t.common.cancel}
-              </button>
-              <button type="submit" className="button primary">
+          footer={
+            <>
+              <Button onClick={() => setRenameTarget(null)}>{t.common.cancel}</Button>
+              <Button type="submit" form="files-rename-form" variant="primary">
                 {t.common.save}
-              </button>
-            </div>
+              </Button>
+            </>
+          }
+        >
+          <form id="files-rename-form" class="field" onSubmit={handleRename}>
+            <p class="field-hint">{t.files.renameHint}</p>
+            <input
+              class="input"
+              value={renameName}
+              onInput={(e) => setRenameName(e.currentTarget.value)}
+              autoFocus
+            />
           </form>
-        </Modal>
+        </Dialog>
       )}
 
       {bookState && (
-        <Modal
+        <Dialog
           title={fileBaseName(bookState.path)}
           closeLabel={t.common.close}
           onClose={() => setBookState(null)}
+          footer={
+            <>
+              <Button
+                variant="danger"
+                class="push"
+                onClick={() => handleResetBookState(bookState)}
+              >
+                <Trash2 size={14} />
+                {t.library.resetProgress}
+              </Button>
+              <Button onClick={() => setBookState(null)}>{t.common.close}</Button>
+            </>
+          }
         >
-          <div className="detail-grid">
-            <div>
-              <span>{t.files.sortSize}</span>
-              <strong>{formatBytes(bookState.fileSize)}</strong>
-            </div>
-            <div>
-              <span>{t.files.bookProgress}</span>
-              <strong>
-                {bookState.fileSize > 0
-                  ? `${Math.min(100, Math.round((bookState.resumeOffset / bookState.fileSize) * 100))}%`
-                  : '0%'}
-              </strong>
-            </div>
-            <div>
-              <span>{t.library.bookmarksTitle}</span>
-              <strong>{bookState.bookmarks.length}</strong>
-            </div>
-          </div>
-          <div className="card-foot">
-            <button
-              type="button"
-              className="button danger"
-              onClick={() => handleResetBookState(bookState)}
-            >
-              <Trash2 size={14} />
-              {t.library.resetProgress}
-            </button>
-            <button
-              type="button"
-              className="button secondary"
-              onClick={() => setBookState(null)}
-            >
-              {t.common.close}
-            </button>
-          </div>
-        </Modal>
+          <StatGrid
+            items={[
+              { label: t.files.sortSize, value: formatBytes(bookState.fileSize) },
+              {
+                label: t.files.bookProgress,
+                value:
+                  bookState.fileSize > 0
+                    ? `${Math.min(100, Math.round((bookState.resumeOffset / bookState.fileSize) * 100))}%`
+                    : '0%',
+              },
+              { label: t.library.bookmarksTitle, value: bookState.bookmarks.length },
+            ]}
+          />
+        </Dialog>
       )}
     </div>
   );

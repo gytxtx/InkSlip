@@ -1071,7 +1071,14 @@ private:
         w.key(PGM_C(api::kModelSystemInfoCaps));
         w.u32(st.boardCaps);
         w.key(PGM_C(api::kModelSystemInfoWifiMode));
-        w.str(wifi_.mode() == WifiManager::Mode::kAp ? "ap" : "sta");
+        const char* wifiMode = "off";
+        switch (wifi_.mode()) {
+            case WifiManager::Mode::kAp: wifiMode = "ap"; break;
+            case WifiManager::Mode::kStaConnecting: wifiMode = "sta_connecting"; break;
+            case WifiManager::Mode::kSta: wifiMode = "sta_connected"; break;
+            case WifiManager::Mode::kOff: break;
+        }
+        w.str(wifiMode);
         w.key(PGM_C(api::kModelSystemInfoTransferActive));
         w.boolean(st.transferActive);
         w.key(PGM_C(api::kModelSystemInfoSdMounted));

@@ -247,6 +247,15 @@ def validate_api_errors_and_models(data: dict[str, Any]) -> list[str]:
             )
             if not is_valid_type:
                 errors.append(f"api.json: models.{name}.{key} has invalid type '{ftype}'")
+            enum_values = f.get("enum")
+            if enum_values is not None:
+                if (
+                    not isinstance(enum_values, list)
+                    or not enum_values
+                    or not all(isinstance(v, str) and v for v in enum_values)
+                    or len(set(enum_values)) != len(enum_values)
+                ):
+                    errors.append(f"api.json: models.{name}.{key} enum must contain unique non-empty strings")
             if "optional" in f and not isinstance(f["optional"], bool):
                 errors.append(f"api.json: models.{name}.{key} optional must be bool")
     return errors
@@ -910,6 +919,16 @@ def generate_web_ts(cfg: dict[str, Any], api: dict[str, Any]) -> str:
     lines.append("")
     lines.append("export type ApiErrorCode = (typeof API_ERRORS)[keyof typeof API_ERRORS]['code'];")
     lines.append("")
+    enum_types: dict[tuple[str, str], str] = {}
+    for mname, mfields in api["models"].items():
+        for f in mfields:
+            if f.get("enum"):
+                enum_name = f"{to_pascal_case(mname)}{to_pascal_case(f['key'])}"
+                enum_types[(mname, f["key"])] = enum_name
+                values = " | ".join(ts_escape(v) for v in f["enum"])
+                lines.append(f"export type {enum_name} = {values};")
+    if enum_types:
+        lines.append("")
     for mname, mfields in api["models"].items():
         lines.append(f"export interface {to_pascal_case(mname)} {{")
         for f in mfields:
@@ -919,7 +938,7 @@ def generate_web_ts(cfg: dict[str, Any], api: dict[str, Any]) -> str:
                 item_type = ftype[:-2]
                 ts_type = f"{TS_MODEL_TYPES[item_type] if item_type in TS_MODEL_TYPES else to_pascal_case(item_type)}[]"
             else:
-                ts_type = TS_MODEL_TYPES[ftype]
+                ts_type = enum_types.get((mname, f["key"]), TS_MODEL_TYPES[ftype])
             lines.append(f"  {f['key']}{opt}: {ts_type};")
         lines.append("}")
         lines.append("")

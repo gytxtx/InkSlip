@@ -7,6 +7,17 @@ import {
   putWeather,
 } from '../api';
 import { CloudSun, Image, Save, Trash2, Upload } from '../components/Icons';
+import { Button, FileButton } from '../components/ui/Button';
+import { Card, CardFoot } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/Feedback';
+import {
+  SelectField,
+  SliderField,
+  TextAreaField,
+  TextField,
+  ToggleField,
+} from '../components/ui/Form';
+import { Tabs, type TabItem } from '../components/ui/Tabs';
 import { WEATHER_COND_KEYS } from '../generated/i18n';
 import type { Messages } from '../i18n';
 import type { ConfirmState, ToastTone } from '../types';
@@ -21,6 +32,8 @@ interface StandbyPanelProps {
 }
 
 type SubTab = 'memo' | 'wallpaper' | 'weather';
+
+const DITHER_ALGOS: DitherAlgo[] = ['atkinson', 'floyd', 'bayer'];
 
 export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps) {
   const [sub, setSub] = useState<SubTab>('memo');
@@ -88,10 +101,7 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
     }
   }
 
-  function handlePickImage(ev: Event) {
-    const input = ev.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = '';
+  function pickImage(file: File | undefined) {
     if (!file) return;
     const img = new window.Image();
     const url = URL.createObjectURL(file);
@@ -173,237 +183,188 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
     }
   }
 
+  const tabItems: TabItem<SubTab>[] = [
+    { id: 'memo', label: t.standby.tabMemo },
+    { id: 'wallpaper', label: t.standby.tabWallpaper, icon: <Image size={13} /> },
+    { id: 'weather', label: t.weather.cardTitle, icon: <CloudSun size={13} /> },
+  ];
+
+  const ditherOptions = DITHER_ALGOS.map((value) => ({
+    value,
+    label:
+      value === 'atkinson'
+        ? t.standby.wallOptAtkinson
+        : value === 'floyd'
+          ? t.standby.wallOptFs
+          : t.standby.wallOptBayer,
+  }));
+
+  const condOptions = WEATHER_COND_KEYS.map((key, idx) => ({
+    value: idx,
+    label: t.weather.cond[key],
+  }));
+
   return (
-    <div className="card">
-      <div className="toolbar">
-        <div className="sub-tabs">
-          <button
-            type="button"
-            className={`path-tab${sub === 'memo' ? ' active' : ''}`}
-            onClick={() => setSub('memo')}
-          >
-            {t.standby.tabMemo}
-          </button>
-          <button
-            type="button"
-            className={`path-tab${sub === 'wallpaper' ? ' active' : ''}`}
-            onClick={() => setSub('wallpaper')}
-          >
-            <Image size={13} />
-            {t.standby.tabWallpaper}
-          </button>
-          <button
-            type="button"
-            className={`path-tab${sub === 'weather' ? ' active' : ''}`}
-            onClick={() => setSub('weather')}
-          >
-            <CloudSun size={13} />
-            {t.weather.cardTitle}
-          </button>
-        </div>
+    <Card>
+      <div class="card-toolbar">
+        <Tabs items={tabItems} value={sub} onChange={setSub} label={t.standby.cardTitle} />
       </div>
 
       {sub === 'memo' && (
         <form onSubmit={saveMemo}>
-          <div className="hint-bar">{t.standby.memoHint}</div>
-          <div className="form-grid">
-            <div className="field full">
-              <label>
-                <span>{t.standby.memoTitleLbl}</span>
-                <span className={titleBytes > 39 ? 'count-over' : ''}>{t.standby.byteCount(titleBytes, 39)}</span>
-              </label>
-              <input
-                className="input"
-                value={title}
-                placeholder={t.standby.memoTitlePh}
-                onInput={(e) => setTitle(e.currentTarget.value)}
-              />
-            </div>
-
-            <div className="field full">
-              <label>
-                <span>{t.standby.memoBodyLbl}</span>
-                <span className={bodyBytes > 239 ? 'count-over' : ''}>{t.standby.byteCount(bodyBytes, 239)}</span>
-              </label>
-              <textarea
-                className="textarea"
-                value={body}
-                placeholder={t.standby.memoBodyPh}
-                onInput={(e) => setBody(e.currentTarget.value)}
-              />
-            </div>
-
-            <div className="field full">
-              <label>
-                <span>{t.standby.memoQrLbl}</span>
-                <span className={qrBytes > 95 ? 'count-over' : ''}>{t.standby.byteCount(qrBytes, 95)}</span>
-              </label>
-              <input
-                className="input"
-                value={qrPayload}
-                placeholder={t.standby.memoQrPh}
-                onInput={(e) => setQrPayload(e.currentTarget.value)}
-              />
-            </div>
+          <p class="note">{t.standby.memoHint}</p>
+          <div class="form-grid">
+            <TextField
+              full
+              label={t.standby.memoTitleLbl}
+              value={title}
+              placeholder={t.standby.memoTitlePh}
+              counter={t.standby.byteCount(titleBytes, 39)}
+              over={titleBytes > 39}
+              onInput={setTitle}
+            />
+            <TextAreaField
+              full
+              label={t.standby.memoBodyLbl}
+              value={body}
+              rows={4}
+              placeholder={t.standby.memoBodyPh}
+              counter={t.standby.byteCount(bodyBytes, 239)}
+              over={bodyBytes > 239}
+              onInput={setBody}
+            />
+            <TextField
+              full
+              label={t.standby.memoQrLbl}
+              value={qrPayload}
+              placeholder={t.standby.memoQrPh}
+              counter={t.standby.byteCount(qrBytes, 95)}
+              over={qrBytes > 95}
+              onInput={setQrPayload}
+            />
           </div>
-
-          <div className="card-foot">
-            <button type="submit" className="button primary" disabled={busy || memoOver}>
+          <CardFoot>
+            <Button variant="primary" type="submit" disabled={busy || memoOver}>
               <Save size={14} />
               {t.standby.memoSaveBtn}
-            </button>
-          </div>
+            </Button>
+          </CardFoot>
         </form>
       )}
 
       {sub === 'wallpaper' && (
         <>
-          <div className="hint-bar">{t.standby.wallHint(width, height, rawWallBytes)}</div>
-          <div className="canvas-frame">
+          <p class="note">{t.standby.wallHint(width, height, rawWallBytes)}</p>
+          <div class="canvas-frame">
             {sourceRgba ? (
               <canvas ref={canvasRef} />
             ) : (
-              <div className="empty-state">{t.standby.wallEmpty(width, height)}</div>
+              <EmptyState
+                icon={<Image size={22} />}
+                title={t.standby.wallEmpty(width, height)}
+                hint={t.standby.wallEmptyHint}
+              />
             )}
           </div>
-          <div className="form-grid">
-            <div className="field">
-              <label>{t.standby.wallDitherLbl}</label>
-              <select
-                className="select"
-                value={algo}
-                onChange={(e) => setAlgo(e.currentTarget.value as DitherAlgo)}
-              >
-                <option value="atkinson">{t.standby.wallOptAtkinson}</option>
-                <option value="floyd">{t.standby.wallOptFs}</option>
-                <option value="bayer">{t.standby.wallOptBayer}</option>
-              </select>
-            </div>
-            <div className="field">
-              <label>
-                <span>{t.standby.wallThresholdLbl}</span>
-                <span>{threshold}</span>
-              </label>
-              <input
-                type="range"
-                min={32}
-                max={224}
-                value={threshold}
-                onInput={(e) => setThreshold(Number(e.currentTarget.value))}
-              />
-            </div>
-            <label className="check-field full">
-              <span>{t.standby.wallInvertLbl}</span>
-              <input
-                type="checkbox"
-                checked={invert}
-                onChange={(e) => setInvert(e.currentTarget.checked)}
-              />
-            </label>
+          <div class="form-grid">
+            <SelectField
+              label={t.standby.wallDitherLbl}
+              value={algo}
+              options={ditherOptions}
+              onChange={(value) => setAlgo(value as DitherAlgo)}
+            />
+            <SliderField
+              label={t.standby.wallThresholdLbl}
+              value={threshold}
+              min={32}
+              max={224}
+              onChange={setThreshold}
+            />
+            <ToggleField
+              full
+              label={t.standby.wallInvertLbl}
+              checked={invert}
+              onChange={setInvert}
+            />
           </div>
-          <div className="card-foot">
-            <label className="button secondary" style={{ cursor: 'pointer', marginRight: 'auto' }}>
-              <Upload size={14} />
-              {t.standby.wallPickBtn}
-              <input type="file" accept="image/*" hidden onChange={handlePickImage} />
-            </label>
-            <button
-              type="button"
-              className="button danger"
-              disabled={busy}
-              onClick={handleClearWall}
+          <CardFoot>
+            <FileButton
+              variant="secondary"
+              class="push"
+              label={t.standby.wallPickBtn}
+              accept="image/*"
+              onFiles={(files) => pickImage(files[0])}
             >
+              <Upload size={14} />
+            </FileButton>
+            <Button variant="danger" disabled={busy} onClick={handleClearWall}>
               <Trash2 size={14} />
               {t.standby.wallClearBtn}
-            </button>
-            <button
-              type="button"
-              className="button primary"
+            </Button>
+            <Button
+              variant="primary"
               disabled={busy || !packedWall}
               onClick={() => void handleUploadWall()}
             >
               <Save size={14} />
               {t.standby.wallUploadBtn}
-            </button>
-          </div>
+            </Button>
+          </CardFoot>
         </>
       )}
 
       {sub === 'weather' && (
         <form onSubmit={saveWeather}>
-          <div className="hint-bar">{t.weather.hint}</div>
-          <div className="form-grid">
-            <div className="field">
-              <label>{t.weather.lblCity}</label>
-              <input
-                className="input"
-                value={city}
-                placeholder={t.weather.phCity}
-                onInput={(e) => setCity(e.currentTarget.value)}
-              />
-            </div>
-            <div className="field">
-              <label>{t.weather.lblCond}</label>
-              <select
-                className="select"
-                value={condCode}
-                onChange={(e) => setCondCode(Number(e.currentTarget.value))}
-              >
-                {WEATHER_COND_KEYS.map((key, idx) => (
-                  <option key={key} value={idx}>
-                    {t.weather.cond[key]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label>{t.weather.lblTemp}</label>
-              <input
-                className="input"
-                type="number"
-                step="0.5"
-                value={tempC}
-                onInput={(e) => setTempC(e.currentTarget.value)}
-              />
-            </div>
-            <div className="field">
-              <label>{t.weather.lblHumi}</label>
-              <input
-                className="input"
-                type="number"
-                min={0}
-                max={100}
-                value={humidity}
-                onInput={(e) => setHumidity(e.currentTarget.value)}
-              />
-            </div>
-            <div className="field">
-              <label>{t.weather.lblMin}</label>
-              <input
-                className="input"
-                type="number"
-                value={minC}
-                onInput={(e) => setMinC(e.currentTarget.value)}
-              />
-            </div>
-            <div className="field">
-              <label>{t.weather.lblMax}</label>
-              <input
-                className="input"
-                type="number"
-                value={maxC}
-                onInput={(e) => setMaxC(e.currentTarget.value)}
-              />
-            </div>
+          <p class="note">{t.weather.hint}</p>
+          <div class="form-grid">
+            <TextField
+              label={t.weather.lblCity}
+              value={city}
+              placeholder={t.weather.phCity}
+              onInput={setCity}
+            />
+            <SelectField
+              label={t.weather.lblCond}
+              value={condCode}
+              options={condOptions}
+              onChange={(value) => setCondCode(Number(value))}
+            />
+            <TextField
+              label={t.weather.lblTemp}
+              type="number"
+              step="0.5"
+              value={tempC}
+              onInput={setTempC}
+            />
+            <TextField
+              label={t.weather.lblHumi}
+              type="number"
+              min={0}
+              max={100}
+              value={humidity}
+              onInput={setHumidity}
+            />
+            <TextField
+              label={t.weather.lblMin}
+              type="number"
+              value={minC}
+              onInput={setMinC}
+            />
+            <TextField
+              label={t.weather.lblMax}
+              type="number"
+              value={maxC}
+              onInput={setMaxC}
+            />
           </div>
-          <div className="card-foot">
-            <button type="submit" className="button primary" disabled={busy}>
+          <CardFoot>
+            <Button variant="primary" type="submit" disabled={busy}>
               <Save size={14} />
               {t.weather.syncBtn}
-            </button>
-          </div>
+            </Button>
+          </CardFoot>
         </form>
       )}
-    </div>
+    </Card>
   );
 }

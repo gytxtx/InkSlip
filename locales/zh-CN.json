@@ -369,6 +369,8 @@
       "statusTitle": "设备状态",
       "modeLan": "局域网",
       "modeAp": "设备热点",
+      "modeConnecting": "正在连接",
+      "modeOff": "未启动",
       "syncTime": "同步时间",
       "syncTimeHint": "将浏览器当前 UTC 时间写入设备时钟",
       "timeSynced": "时间已同步",

@@ -61,6 +61,8 @@ export interface Messages {
     readonly statusTitle: string;
     readonly modeLan: string;
     readonly modeAp: string;
+    readonly modeConnecting: string;
+    readonly modeOff: string;
     readonly syncTime: string;
     readonly syncTimeHint: string;
     readonly timeSynced: string;
@@ -491,6 +493,8 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["overview", "statusTitle"],
   ["overview", "modeLan"],
   ["overview", "modeAp"],
+  ["overview", "modeConnecting"],
+  ["overview", "modeOff"],
   ["overview", "syncTime"],
   ["overview", "syncTimeHint"],
   ["overview", "timeSynced"],
@@ -890,6 +894,8 @@ export const I18N: Record<LocaleCode, Messages> = {
       "设备状态",
       "局域网",
       "设备热点",
+      "正在连接",
+      "未启动",
       "同步时间",
       "将浏览器当前 UTC 时间写入设备时钟",
       "时间已同步",
@@ -1319,6 +1325,8 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Device Status",
       "LAN",
       "Hotspot",
+      "Connecting",
+      "Off",
       "Sync Time",
       "Write browser UTC time to the device clock",
       "Time synced",

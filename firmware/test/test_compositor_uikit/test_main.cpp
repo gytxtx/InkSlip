@@ -64,6 +64,27 @@ public:
 void setUp() {}
 void tearDown() {}
 
+void test_refresh_scheduler_cleans_large_damage_and_supports_local_navigation() {
+    compositor::RefreshScheduler scheduler;
+    const core::Rect viewport{0, 0, 296, 128};
+
+    core::Rect large{0, 0, 224, 128};
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kFullClean),
+                            static_cast<uint8_t>(scheduler.plan(large, viewport, false)));
+    TEST_ASSERT_EQUAL_UINT16(0u, scheduler.partialCount());
+
+    scheduler.setLargeDamageFullCleanEnabled(false);
+    core::Rect clockFrame = viewport;
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kPartialFull),
+                            static_cast<uint8_t>(scheduler.plan(clockFrame, viewport, false)));
+
+    scheduler.setPeriodicFullCleanEnabled(false);
+    core::Rect row{0, 32, 296, 16};
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kPartialRect),
+                            static_cast<uint8_t>(scheduler.plan(row, viewport, false)));
+    TEST_ASSERT_EQUAL_UINT16(0u, scheduler.partialCount());
+}
+
 void test_compositor_4layer_damage_and_overlay_recovery() {
     static gfx::StaticFramebuffer<296, 128> fb;
     gfx::Canvas canvas = fb.makeCanvas();
@@ -397,6 +418,7 @@ void test_async_panel_busy_completion_and_timeout_recovery() {
 
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_refresh_scheduler_cleans_large_damage_and_supports_local_navigation);
     RUN_TEST(test_compositor_4layer_damage_and_overlay_recovery);
     RUN_TEST(test_listview_focus_only_damages_two_rows);
     RUN_TEST(test_tilegrid_adapts_to_both_viewports);

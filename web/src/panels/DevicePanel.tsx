@@ -1,7 +1,10 @@
 import { useRef, useState } from 'preact/hooks';
 import { ApiError, getSystemScreen, uploadOta } from '../api';
+import { wifiModeLabel } from '../components/DeviceAside';
 import { Download, Monitor, RefreshCw, Upload } from '../components/Icons';
-import { ProgressBar } from '../components/Ui';
+import { Button, FileButton } from '../components/ui/Button';
+import { Card, CardHead } from '../components/ui/Card';
+import { EmptyState, ProgressBar, StatGrid, type StatItem } from '../components/ui/Feedback';
 import type { SystemInfo } from '../generated/schema';
 import type { Messages } from '../i18n';
 import type { ConfirmState, ToastTone } from '../types';
@@ -88,133 +91,85 @@ export function DevicePanel({
     });
   }
 
-  const wifiLabel = system
-    ? system.wifiMode === 'ap'
-      ? t.overview.modeAp
-      : t.overview.modeLan
-    : '--';
+  const stats: StatItem[] = [
+    { label: t.overview.board, value: system?.board || '--' },
+    { label: t.overview.display, value: `${res.width} x ${res.height}` },
+    { label: t.overview.wifiMode, value: wifiModeLabel(system, t) },
+    { label: t.overview.freeHeap, value: system ? formatBytes(system.freeHeap) : '--' },
+    { label: t.overview.maxFreeBlock, value: system ? formatBytes(system.maxFreeBlock) : '--' },
+    { label: t.overview.uptime, value: system ? formatLocalizedUptime(system.uptimeMs) : '--' },
+    { label: t.overview.battery, value: system?.batteryValid ? `${system.batteryPct}%` : '--' },
+    {
+      label: t.overview.sdCard,
+      value: system ? (system.sdMounted ? t.overview.sdMounted : t.overview.sdNone) : '--',
+    },
+    {
+      label: t.overview.clock,
+      value: system?.timeValid ? formatUtcDateTime(system.utcSeconds, utcOffsetMinutes) : '--',
+    },
+  ];
 
   return (
     <>
-      <div className="card">
-        <div className="detail-grid">
-          <div>
-            <span>{t.overview.board}</span>
-            <strong>{system?.board || '--'}</strong>
-          </div>
-          <div>
-            <span>{t.overview.display}</span>
-            <strong>
-              {res.width} x {res.height}
-            </strong>
-          </div>
-          <div>
-            <span>{t.overview.wifiMode}</span>
-            <strong>{wifiLabel}</strong>
-          </div>
-          <div>
-            <span>{t.overview.freeHeap}</span>
-            <strong>{system ? formatBytes(system.freeHeap) : '--'}</strong>
-          </div>
-          <div>
-            <span>{t.overview.maxFreeBlock}</span>
-            <strong>{system ? formatBytes(system.maxFreeBlock) : '--'}</strong>
-          </div>
-          <div>
-            <span>{t.overview.uptime}</span>
-            <strong>{system ? formatLocalizedUptime(system.uptimeMs) : '--'}</strong>
-          </div>
-          <div>
-            <span>{t.overview.battery}</span>
-            <strong>{system?.batteryValid ? `${system.batteryPct}%` : '--'}</strong>
-          </div>
-          <div>
-            <span>{t.overview.sdCard}</span>
-            <strong>
-              {system ? (system.sdMounted ? t.overview.sdMounted : t.overview.sdNone) : '--'}
-            </strong>
-          </div>
-          <div>
-            <span>{t.overview.clock}</span>
-            <strong>
-              {system?.timeValid ? formatUtcDateTime(system.utcSeconds, utcOffsetMinutes) : '--'}
-            </strong>
-          </div>
-        </div>
-      </div>
+      <Card>
+        <StatGrid items={stats} />
+      </Card>
 
-      <div className="card">
-        <div className="card-head">
-          <div className="section-bar-actions">
-            <Monitor size={15} />
-            <h3>{t.screen.title}</h3>
-          </div>
-          <div className="section-bar-actions">
-            <button
-              type="button"
-              className="button secondary"
-              disabled={screenBusy}
-              onClick={() => void refreshScreen()}
-            >
-              <RefreshCw size={14} />
-              {t.screen.refresh}
-            </button>
-            <button
-              type="button"
-              className="button secondary"
-              disabled={!hasScreen}
-              onClick={exportPng}
-            >
-              <Download size={14} />
-              {t.screen.exportPng}
-            </button>
-          </div>
-        </div>
-        <div className="hint-bar">{t.screen.hint}</div>
-        <div className="canvas-frame">
+      <Card>
+        <CardHead
+          title={t.screen.title}
+          description={t.screen.hint}
+          icon={<Monitor size={15} />}
+          actions={
+            <>
+              <Button disabled={screenBusy} onClick={() => void refreshScreen()}>
+                <RefreshCw size={14} />
+                {t.screen.refresh}
+              </Button>
+              <Button disabled={!hasScreen} onClick={exportPng}>
+                <Download size={14} />
+                {t.screen.exportPng}
+              </Button>
+            </>
+          }
+        />
+        <div class="canvas-frame">
           <canvas ref={canvasRef} style={{ display: hasScreen ? 'block' : 'none' }} />
-          {!hasScreen && <div className="empty-state">{t.screen.empty}</div>}
+          {!hasScreen && <EmptyState icon={<Monitor size={22} />} title={t.screen.empty} />}
         </div>
-      </div>
+      </Card>
 
-      <div className="card">
-        <div className="card-head">
-          <h3>{t.ota.title}</h3>
-          {!isEsp8266 && (
-            <div className="section-bar-actions">
-              <label className="button secondary" style={{ cursor: 'pointer' }}>
-                <Upload size={14} />
-                {otaFile ? otaFile.name : t.ota.pickBtn}
-                <input
-                  type="file"
+      <Card>
+        <CardHead
+          title={t.ota.title}
+          description={isEsp8266 ? t.ota.unsupportedEsp8266 : t.ota.desc}
+          actions={
+            !isEsp8266 ? (
+              <>
+                <FileButton
+                  label={otaFile ? otaFile.name : t.ota.pickBtn}
                   accept=".bin"
-                  hidden
-                  onChange={(e) => setOtaFile(e.currentTarget.files?.[0] ?? null)}
-                />
-              </label>
-              <button
-                type="button"
-                className="button primary"
-                disabled={!otaFile || otaPct !== null}
-                onClick={startOta}
-              >
-                {t.ota.startBtn}
-              </button>
-            </div>
-          )}
-        </div>
-        <div className="hint-bar">
-          {isEsp8266 ? t.ota.unsupportedEsp8266 : t.ota.desc}
-        </div>
+                  onFiles={(files) => setOtaFile(files[0] ?? null)}
+                >
+                  <Upload size={14} />
+                </FileButton>
+                <Button
+                  variant="primary"
+                  disabled={!otaFile || otaPct !== null}
+                  onClick={startOta}
+                >
+                  {t.ota.startBtn}
+                </Button>
+              </>
+            ) : undefined
+          }
+        />
         {otaPct !== null && (
-          <div className="card-pad">
-            <div className="section-bar" style={{ marginBottom: '8px', fontSize: '12px' }}>
-              <span>{t.ota.uploading(otaPct)}</span>
-            </div>
-            <ProgressBar value={otaPct} />
+          <div class="upload-panel">
+            <ProgressBar value={otaPct} label={otaFile?.name} />
           </div>
         )}
-      </div>
+      </Card>
     </>
   );
 }

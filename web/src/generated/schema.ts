@@ -246,6 +246,8 @@ export const API_ERRORS = {
 
 export type ApiErrorCode = (typeof API_ERRORS)[keyof typeof API_ERRORS]['code'];
 
+export type SystemInfoWifiMode = "off" | "sta_connecting" | "sta_connected" | "ap";
+
 export interface ErrorBody {
   error: string;
   retryAfterMs?: number;
@@ -263,7 +265,7 @@ export interface SystemInfo {
   apiVersion: number;
   board: string;
   caps: number;
-  wifiMode: string;
+  wifiMode: SystemInfoWifiMode;
   transferActive: boolean;
   sdMounted: boolean;
   timeValid: boolean;

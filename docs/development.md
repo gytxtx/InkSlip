@@ -104,9 +104,12 @@ python tools/check_budget.py esp32s3 --check --top 10
 ```sh
 npm --prefix web install --no-package-lock
 npm --prefix web run typecheck
+npm --prefix web test
+npm --prefix web run build:fw
+node tools/check_web.mjs
 ```
 
-[package.json](../web/package.json) 目前只定义 `typecheck`，检查 [TypeScript 生成文件](../web/src/generated/)。当前 CI 未运行 npm。`npm test`、`npm run build:fw`、`tools/check_web.mjs` 和固件网页头尚未提供。后续接入管理台时，所有设备请求要通过 `enqueue()` 串行发送，图标使用 `lucide-preact`，产物须为离线单文件，gzip 小于 60 KB。接口联调见 [API 指南](api.md)。
+[package.json](../web/package.json) 提供类型检查、单元测试和固件内嵌构建。`build:fw` 生成离线单文件并更新 `firmware/src/net/web_ui_html.h`；`check_web.mjs` 检查单文件、gzip 预算和固件头同步。CI 对 Web 运行上述检查。所有设备请求经 `enqueue()` 串行发送，图标使用 `lucide-preact`，产物 gzip 必须小于 60 KB。接口联调见 [API 指南](api.md)。
 
 ## 提交前
 

@@ -43,6 +43,14 @@ export interface ExtraMessages {
   secTimeRegion: string;
   secWifi: string;
   secTimeSync: string;
+  navFonts: string;
+  navStandby: string;
+  navDevice: string;
+  descFiles: string;
+  descFonts: string;
+  descStandby: string;
+  descDevice: string;
+  descSettings: string;
 }
 
 const EXTRA_MESSAGES: Record<LocaleCode, ExtraMessages> = {
@@ -68,6 +76,14 @@ const EXTRA_MESSAGES: Record<LocaleCode, ExtraMessages> = {
     secTimeRegion: '时区设置',
     secWifi: 'Wi-Fi 连接',
     secTimeSync: '时间同步',
+    navFonts: '字库',
+    navStandby: '待机',
+    navDevice: '设备',
+    descFiles: '浏览内置存储与 SD 卡中的书籍和字库，支持上传、排序与目录整理。',
+    descFonts: '管理 /fonts/ 下的外置字库，切换正文使用的字库或恢复系统默认字库。',
+    descStandby: '编辑待机时显示的电子纸条、1-bit 壁纸与室外天气缓存。',
+    descDevice: '查看设备运行状态与实时屏幕，并在支持的平台上进行固件升级。',
+    descSettings: '调整阅读排版、显示刷新、电源硬件与网络同步设置。',
   },
   en: {
     themeLight: 'Light mode',
@@ -91,6 +107,14 @@ const EXTRA_MESSAGES: Record<LocaleCode, ExtraMessages> = {
     secTimeRegion: 'Timezone',
     secWifi: 'Wi-Fi Connection',
     secTimeSync: 'Time Sync',
+    navFonts: 'Fonts',
+    navStandby: 'Standby',
+    navDevice: 'Device',
+    descFiles: 'Browse books and fonts on internal storage and the SD card, upload files, sort, and organize folders.',
+    descFonts: 'Manage external fonts in /fonts/, switch the reading font, or restore the system default.',
+    descStandby: 'Edit the standby memo slip, 1-bit wallpaper, and cached outdoor weather.',
+    descDevice: 'Inspect device status and the live screen, and upgrade firmware on supported boards.',
+    descSettings: 'Tune reading typography, display refresh, power and hardware, and network sync.',
   },
 };
 

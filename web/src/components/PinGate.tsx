@@ -3,6 +3,7 @@ import { ApiError, authenticate, MOCK_ENABLED } from '../api';
 import { SUPPORTED_LOCALES, type ExtraMessages, type LocaleCode, type Messages } from '../i18n';
 import type { ThemeMode } from '../types';
 import { Globe, Lock, Moon, Sun } from './Icons';
+import { Button, IconButton } from './ui/Button';
 
 interface PinGateProps {
   t: Messages;
@@ -76,39 +77,28 @@ export function PinGate({
   }
 
   return (
-    <div className="pin-page">
-      <form className="card pin-card" onSubmit={submit}>
-        <div className="sidebar-brand">
+    <div class="auth-page">
+      <form class="auth-card" onSubmit={submit}>
+        <header class="auth-head">
           <div>
-            <strong>{t.common.appTitle}</strong>
-            <small>{t.auth.pinTitle}</small>
+            <strong class="brand-name">{t.common.appTitle}</strong>
+            <span class="brand-meta">{t.auth.pinTitle}</span>
           </div>
-          <div className="pin-card-actions">
-            <button
-              type="button"
-              className="icon-button"
-              title={nextThemeLabel}
-              aria-label={nextThemeLabel}
-              onClick={onToggleTheme}
-            >
+          <div class="auth-tools">
+            <IconButton label={nextThemeLabel} onClick={onToggleTheme}>
               {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              title={nextLocale.nativeName}
-              aria-label={nextLocale.nativeName}
-              onClick={onToggleLocale}
-            >
+            </IconButton>
+            <IconButton label={nextLocale.nativeName} onClick={onToggleLocale}>
               <Globe size={16} />
-            </button>
+            </IconButton>
           </div>
-        </div>
+        </header>
 
-        <p className="pin-hint">{t.auth.pinDesc}</p>
+        <h1 class="auth-title">{t.auth.pinTitle}</h1>
+        <p class="auth-desc">{t.auth.pinDesc}</p>
 
         <input
-          className="pin-input"
+          class="auth-input"
           type="password"
           inputMode="numeric"
           autoComplete="one-time-code"
@@ -121,19 +111,20 @@ export function PinGate({
           onInput={(e) => setPin(e.currentTarget.value.replace(/[^\d\s]/g, ''))}
         />
 
-        {error && <p className="error-text">{lockSec > 0 ? t.auth.pinLocked(lockSec) : error}</p>}
+        {error && (
+          <p class="auth-error" role="alert">
+            {lockSec > 0 ? t.auth.pinLocked(lockSec) : error}
+          </p>
+        )}
 
-        <button
-          type="submit"
-          className="button primary"
-          style={{ width: '100%', marginTop: '14px' }}
-          disabled={busy || lockSec > 0}
-        >
-          <Lock size={14} />
-          {busy ? t.auth.pinVerifying : t.auth.pinSubmit}
-        </button>
+        <div class="auth-actions">
+          <Button type="submit" variant="primary" disabled={busy || lockSec > 0}>
+            <Lock size={14} />
+            {busy ? t.auth.pinVerifying : t.auth.pinSubmit}
+          </Button>
+        </div>
 
-        <p className="hint-note">{t.auth.pinNote}</p>
+        <p class="auth-note">{t.auth.pinNote}</p>
       </form>
     </div>
   );

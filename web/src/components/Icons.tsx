@@ -21,6 +21,7 @@ export {
   Globe,
   HardDrive,
   Image,
+  Info,
   Lock,
   LogOut,
   Monitor,

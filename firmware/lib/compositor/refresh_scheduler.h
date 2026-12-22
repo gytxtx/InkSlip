@@ -16,6 +16,14 @@ public:
     uint16_t partialCount() const { return partialCount_; }
     void setPartialCount(uint16_t count) { partialCount_ = count; }
     void resetPartialCount() { partialCount_ = 0u; }
+    void setPeriodicFullCleanEnabled(bool enabled) {
+        if (periodicFullCleanEnabled_ != enabled) {
+            periodicFullCleanEnabled_ = enabled;
+            partialCount_ = 0u;
+        }
+    }
+    bool periodicFullCleanEnabled() const { return periodicFullCleanEnabled_; }
+    void setLargeDamageFullCleanEnabled(bool enabled) { largeDamageFullCleanEnabled_ = enabled; }
 
     static core::Rect alignTo8(core::Rect dirty, core::Rect viewport) {
         core::Rect r = dirty.intersect(viewport);
@@ -39,16 +47,24 @@ public:
         if (dirtyInOut.empty()) {
             return core::RefreshMode::kNone;
         }
-        ++partialCount_;
-        if (partialCount_ >= fullCleanInterval()) {
-            partialCount_ = 0u;
-            dirtyInOut = viewport;
-            return core::RefreshMode::kFullClean;
+        if (periodicFullCleanEnabled_) {
+            ++partialCount_;
+            if (partialCount_ >= fullCleanInterval()) {
+                partialCount_ = 0u;
+                dirtyInOut = viewport;
+                return core::RefreshMode::kFullClean;
+            }
         }
         const uint32_t dirtyArea = static_cast<uint32_t>(dirtyInOut.w) * static_cast<uint32_t>(dirtyInOut.h);
         const uint32_t totalArea = static_cast<uint32_t>(viewport.w) * static_cast<uint32_t>(viewport.h);
         if (totalArea > 0u && dirtyArea * 4u >= totalArea * 3u) {
             dirtyInOut = viewport;
+            if (largeDamageFullCleanEnabled_) {
+                // A nearly full-screen partial waveform leaves more residual
+                // charge than it saves in flicker. Use a clean waveform.
+                partialCount_ = 0u;
+                return core::RefreshMode::kFullClean;
+            }
             return core::RefreshMode::kPartialFull;
         }
         return core::RefreshMode::kPartialRect;
@@ -57,6 +73,8 @@ public:
 private:
     uint16_t fullCleanEvery_ = 0u;  // 0 == default 10 partials (keeps static instances in .bss)
     uint16_t partialCount_ = 0u;
+    bool periodicFullCleanEnabled_ = true;
+    bool largeDamageFullCleanEnabled_ = true;
 };
 
 }  // namespace compositor

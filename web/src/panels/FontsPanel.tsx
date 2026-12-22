@@ -7,7 +7,9 @@ import {
   uploadFsFile,
 } from '../api';
 import { Check, RefreshCw, Type, Upload } from '../components/Icons';
-import { IconButton, ProgressBar, StatusPill } from '../components/Ui';
+import { Button, FileButton, IconButton } from '../components/ui/Button';
+import { Card, CardHead } from '../components/ui/Card';
+import { Badge, EmptyState, ProgressBar } from '../components/ui/Feedback';
 import type { FontEntry } from '../generated/schema';
 import type { Messages } from '../i18n';
 import type { ConfirmState, ToastTone } from '../types';
@@ -56,10 +58,8 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
     }
   }
 
-  async function handleUpload(ev: Event) {
-    const input = ev.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = '';
+  async function handleUpload(files: File[]) {
+    const file = files[0];
     if (!file) return;
     if (utf8ByteLength(file.name) > 64) {
       onToast(t.fonts.nameTooLong, 'err');
@@ -103,75 +103,79 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
   }
 
   return (
-    <div className="card">
-      <div className="toolbar">
-        <h3>{t.fonts.title}</h3>
-        <div className="section-bar-actions">
-          <label className="button primary" style={{ cursor: 'pointer' }}>
-            <Upload size={14} />
-            {t.fonts.uploadBtn}
-            <input type="file" accept=".rfnt" hidden onChange={handleUpload} disabled={busy} />
-          </label>
-          <button
-            type="button"
-            className="button secondary"
-            disabled={busy}
-            onClick={handleInstallSystem}
-          >
-            {t.fonts.installSystem}
-          </button>
-          <IconButton label={t.common.refresh} onClick={() => void refresh()} disabled={loading}>
-            <RefreshCw size={15} />
-          </IconButton>
-        </div>
-      </div>
-
-      <div className="hint-bar">{t.fonts.desc}</div>
+    <Card>
+      <CardHead
+        title={t.fonts.title}
+        description={t.fonts.desc}
+        icon={<Type size={15} />}
+        actions={
+          <>
+            <FileButton
+              variant="primary"
+              label={t.fonts.uploadBtn}
+              accept=".rfnt"
+              disabled={busy}
+              onFiles={(files) => void handleUpload(files)}
+            >
+              <Upload size={14} />
+            </FileButton>
+            <Button disabled={busy} onClick={handleInstallSystem}>
+              {t.fonts.installSystem}
+            </Button>
+            <IconButton label={t.common.refresh} onClick={() => void refresh()} disabled={loading}>
+              <RefreshCw size={15} />
+            </IconButton>
+          </>
+        }
+      />
 
       {uploadPct !== null && (
-        <div className="card-pad" style={{ borderBottom: '1px solid var(--line-soft)' }}>
-          <ProgressBar value={uploadPct} />
+        <div class="upload-panel">
+          <ProgressBar value={uploadPct} label={t.transfer.uploading} />
         </div>
       )}
 
       {entries.length === 0 ? (
-        <div className="empty-state">{loading ? t.common.loading : t.fonts.empty}</div>
+        <EmptyState
+          icon={<Type size={22} />}
+          title={loading ? t.common.loading : t.fonts.empty}
+        />
       ) : (
-        entries.map((entry) => {
-          const isActive = entry.path === activePath;
-          return (
-            <div className="file-row" key={entry.path}>
-              <div className="file-name">
-                <Type size={16} />
-                <span className="file-name-body">
-                  <span className="file-name-text">{entry.path}</span>
-                  <small className="file-meta">{formatBytes(entry.size)}</small>
-                </span>
-                {entry.system && <StatusPill tone="gray">{t.fonts.badgeDefault}</StatusPill>}
-                {!entry.valid && <StatusPill tone="danger">{t.fonts.badgeInvalid}</StatusPill>}
+        <div class="rows">
+          {entries.map((entry) => {
+            const isActive = entry.path === activePath;
+            return (
+              <div class="row" key={entry.path}>
+                <div class="row-name">
+                  <Type size={16} class={entry.valid ? 'row-icon' : 'row-icon--muted'} />
+                  <span class="row-body">
+                    <span class="row-title">{entry.path}</span>
+                    <span class="row-meta">{formatBytes(entry.size)}</span>
+                  </span>
+                  <span class="row-badges">
+                    {entry.system && <Badge tone="gray">{t.fonts.badgeDefault}</Badge>}
+                    {!entry.valid && <Badge tone="danger">{t.fonts.badgeInvalid}</Badge>}
+                  </span>
+                </div>
+                <span class="row-size">{formatBytes(entry.size)}</span>
+                <div class="row-actions">
+                  {isActive ? (
+                    <Badge icon={<Check size={12} />}>{t.fonts.active}</Badge>
+                  ) : (
+                    <Button
+                      size="sm"
+                      disabled={busy || !entry.valid}
+                      onClick={() => void handleSelect(entry.path)}
+                    >
+                      {t.fonts.use}
+                    </Button>
+                  )}
+                </div>
               </div>
-              <span className="file-size">{formatBytes(entry.size)}</span>
-              <div className="row-actions">
-                {isActive ? (
-                  <StatusPill tone="green">
-                    <Check size={12} />
-                    {t.fonts.active}
-                  </StatusPill>
-                ) : (
-                  <button
-                    type="button"
-                    className="button secondary"
-                    disabled={busy || !entry.valid}
-                    onClick={() => void handleSelect(entry.path)}
-                  >
-                    {t.fonts.use}
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })
+            );
+          })}
+        </div>
       )}
-    </div>
+    </Card>
   );
 }

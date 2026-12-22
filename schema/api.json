@@ -41,7 +41,7 @@
       { "key": "apiVersion", "type": "u32" },
       { "key": "board", "type": "string" },
       { "key": "caps", "type": "u32" },
-      { "key": "wifiMode", "type": "string" },
+      { "key": "wifiMode", "type": "string", "enum": ["off", "sta_connecting", "sta_connected", "ap"] },
       { "key": "transferActive", "type": "bool" },
       { "key": "sdMounted", "type": "bool" },
       { "key": "timeValid", "type": "bool" },

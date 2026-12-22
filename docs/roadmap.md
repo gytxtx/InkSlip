@@ -99,5 +99,6 @@
 | ESP32-S3 | 962272 / 73848 | 964336 / 73848 | +2064 / 0 | 987520 / 74048 | +23184 / +200 |
 
 - **PASS**　四目标构建及预算。ESP8266 的 IRAM 为 28731 B，静态 RAM 距项目上限还剩 1660 B。运行时堆、最大连续块、栈余量与耗电仍待实测。
-- **PASS**　P0 原生测试 74 项、P1 原生测试 79 项。296×128 与 400×300 模拟器均通过。驱动模拟、Schema、双语资源与 TypeScript 类型检查通过。
-- **NOT RUN**　Web 项目尚未提供 `test`、`build:fw` 脚本及 `tools/check_web.mjs`，本轮仅更新生成的 TypeScript 配置绑定。
+- **PASS**　固件原生测试 79 项。296×128 与 400×300 模拟器均通过。驱动模拟、Schema、双语资源与 Web TypeScript 类型检查、6 项 Web 测试通过。
+- **PASS**　Web 单文件构建与 `tools/check_web.mjs` 通过；gzip 产物约 40.7 KB，低于 60 KB 限制，固件网页头已生成。
+- **PENDING HARDWARE VALIDATION**　Web 与设备的 AP / STA 端到端联调、长时间稳定性、深睡电流和电池 ADC 校准仍需实机。

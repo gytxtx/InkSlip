@@ -369,6 +369,8 @@
       "statusTitle": "Device Status",
       "modeLan": "LAN",
       "modeAp": "Hotspot",
+      "modeConnecting": "Connecting",
+      "modeOff": "Off",
       "syncTime": "Sync Time",
       "syncTimeHint": "Write browser UTC time to the device clock",
       "timeSynced": "Time synced",
