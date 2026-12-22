@@ -410,6 +410,26 @@ uint32_t gLastBatMs = 0;
 uint32_t gLastSensorMs = 0;
 bool gTransferStartPending = false;
 bool gTransferStopPending = false;
+bool gSdConfigured = false;
+bool gAppliedSdEnabled = true;
+uint8_t gAppliedSdMaxFreq = 0u;
+
+uint32_t sdMaxFreqHz(uint8_t choice) {
+    switch (static_cast<services::SdMaxFreq>(choice)) {
+        case services::SdMaxFreq::k1MHz: return board::kSdFreqMidHz;
+        case services::SdMaxFreq::k400kHz: return board::kSdFreqLowHz;
+        case services::SdMaxFreq::k4MHz:
+        default: return board::kSdFreqHighHz;
+    }
+}
+
+void applySdConfiguration() {
+    const services::Config& cfg = gRuntime.config();
+    gSd.configure(gVfs, cfg.sdEnabled, sdMaxFreqHz(cfg.sdMaxFreq), true);
+    gSdConfigured = true;
+    gAppliedSdEnabled = cfg.sdEnabled;
+    gAppliedSdMaxFreq = cfg.sdMaxFreq;
+}
 #if !defined(FIRMWARE_TARGET_ESP8266)
 bool gLowPowerActive = false;
 #endif
@@ -505,10 +525,7 @@ void setup() {
     gBus.init(0u);
 
     if (gLittleFs.begin()) gVfs.mount("/", &gLittleFs, false);
-    const uint32_t sdStart = millis();
-    if (gSd.begin()) gVfs.mount(vfs::kSdMountPoint, &gSd, true);
 
-    const uint32_t sdMs = millis() - sdStart;
     runtime::RuntimeHooks hooks{};
     hooks.microsNow = []() -> uint32_t { return micros(); };
     hooks.onSleep = handleSleep;
@@ -521,13 +538,18 @@ void setup() {
 
     gRuntime.init(&gVfs, board::kBoardCaps, hooks);
     gRuntime.setTelemetry(&gTelemetry);
+    gRuntime.setSdStorage(&gSd);
+    const uint32_t sdStart = millis();
+    applySdConfiguration();
+    const uint32_t sdMs = millis() - sdStart;
+    (void)gRuntime.reloadUiFont(true, true);  // pick up UI font stored on SD
     const bool fresh = gLittleFs.isMounted() && !gVfs.exists(vfs::kConfigPath) &&
                        !gVfs.exists(vfs::kConfigBackupPath);
     const bool configOk = fresh ? services::ConfigStore::save(gVfs, gRuntime.config())
                                 : gRuntime.loadedConfig();
-    INKSLIP_LOGF("fs=%u new=%u config=%u sd=%u sdHz=%u sdInitMs=%u fontBytes=%u\n",
-                 gLittleFs.isMounted(), fresh, configOk, gSd.isMounted(),
-                 unsigned(gSd.mountHz()), unsigned(sdMs),
+    INKSLIP_LOGF("fs=%u new=%u config=%u sd=%u parts=%u sdHz=%u sdInitMs=%u fontBytes=%u\n",
+                 gLittleFs.isMounted(), fresh, configOk, gSd.anyMounted(),
+                 unsigned(gSd.partitionCount()), unsigned(gSd.mountHz()), unsigned(sdMs),
                  unsigned(gVfs.stat(vfs::kSystemDefaultFont).size));
     gTelemetry.report(gRuntime, gPanel, gSd, millis(), true);
     gRuntime.setResetReason(static_cast<services::ResetReason>(platform::resetReasonCode()));
@@ -549,7 +571,7 @@ void setup() {
     {
         auto& st = gRuntime.mutableState();
         gClock.advance(nowMs);
-        st.sdMounted = gVfs.isMounted(vfs::kSdMountPoint);
+        st.sdMounted = gSd.anyMounted();
         st.timeValid = gClock.valid();
         st.rtcBacked = gClock.onRtc();
         if (st.timeValid) st.utcSeconds = gClock.now().seconds();
@@ -592,7 +614,7 @@ void loop() {
     }
 
     auto& st = gRuntime.mutableState();
-    st.sdMounted = gVfs.isMounted(vfs::kSdMountPoint);
+    st.sdMounted = gSd.anyMounted();
     gClock.advance(nowMs);
     st.timeValid = gClock.valid();
     st.rtcBacked = gClock.onRtc();
@@ -600,19 +622,23 @@ void loop() {
 
     if (gTransferStopPending) {
         gTransferStopPending = false;
-        gVfs.setReadOnly(vfs::kSdMountPoint, true);
         gSd.setReadOnly(true);
         net::stopTransfer();
     } else if (gTransferStartPending) {
         gTransferStartPending = false;
-        if (gSd.isMounted()) {
-            gSd.setReadOnly(false);
-            gVfs.setReadOnly(vfs::kSdMountPoint, false);
-        }
+        gSd.refresh();
+        gSd.setReadOnly(false);
         (void)net::startTransfer(gRuntime, nowMs);  // failure toasts and queues kExitTransfer
     }
     gSd.retryPendingAbort();
     net::tickTransfer(nowMs);
+    if (!gTransferStartPending && !gTransferStopPending && !net::transferActive()) {
+        const services::Config& cfg = gRuntime.config();
+        if (!gSdConfigured || gAppliedSdEnabled != cfg.sdEnabled ||
+            gAppliedSdMaxFreq != cfg.sdMaxFreq) {
+            applySdConfiguration();
+        }
+    }
 
     const bool panelBusy = gPanel.isBusy();
     const services::IdlePowerPlan plan = gRuntime.computePowerPlan(nowMs, keyDown || panelBusy);

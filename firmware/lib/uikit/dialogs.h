@@ -124,7 +124,7 @@ private:
     uint16_t requestId_ = 0;
     const uint8_t* titleIcon_ = nullptr;
     char title_[32]{};
-    char body_[120]{};
+    char body_[220]{};
     char okLabel_[16]{};
 };
 

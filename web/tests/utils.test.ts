@@ -23,7 +23,9 @@ test('format helpers produce expected strings and paths', () => {
   assert.equal(utf8ByteLength('中文'), 6);
   assert.equal(joinVfsPath('/books/', '/demo.txt'), '/books/demo.txt');
   assert.equal(parentVfsPath('/books/sub/a'), '/books/sub');
-  assert.equal(parentVfsPath('/mnt/sd'), '/mnt/sd');
+  assert.equal(parentVfsPath('/mnt/mmcblk0p1'), '/mnt/mmcblk0p1');
+  assert.equal(parentVfsPath('/mnt/mmcblk0p1/books/a'), '/mnt/mmcblk0p1/books');
+  assert.equal(formatBytes(2 * 1024 * 1024 * 1024), '2.00 GB');
   assert.deepEqual(displayResolution(0), { width: 296, height: 128 });
   assert.deepEqual(displayResolution(1 << 4), { width: 400, height: 300 });
 });

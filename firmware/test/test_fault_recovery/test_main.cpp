@@ -275,7 +275,7 @@ void test_fault_sd_removed_and_file_vanished_during_reading() {
     FaultVfsBackend sd;
     vfs::MountTable vfs;
     TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
-    TEST_ASSERT_TRUE(vfs.mount("/mnt/sd", &sd, true));
+    TEST_ASSERT_TRUE(vfs.mount("/mnt/mmcblk0p1", &sd, true));
 
     const char* book =
         "Chapter 1 SD Removal\n"
@@ -302,7 +302,7 @@ void test_fault_sd_removed_and_file_vanished_during_reading() {
     FaultPanel panel;
 
     rt.start(canvas.bounds(), 1000u);
-    rt.commands().push(core::Command::openBook("/mnt/sd/books/sd_book.txt"));
+    rt.commands().push(core::Command::openBook("/mnt/mmcblk0p1/books/sd_book.txt"));
     rt.processCommands();
     rt.render(canvas, font, panel);
     auto* rdr = static_cast<apps::ReaderScreen*>(rt.topScreen());

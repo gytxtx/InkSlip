@@ -6,10 +6,12 @@
 #include "SPI.h"
 #include "Wire.h"
 #include "SDFS.h"
+#include "SdFat.h"
 #include "canvas.h"
 #include "drivers/input_driver.h"
 #include "drivers/sensor_driver.h"
 #include "drivers/vfs_sd.h"
+#include "mount_table.h"
 #include "panels/panel_il3820.h"
 #include "platform/platform_hal.h"
 
@@ -148,25 +150,36 @@ void testStorage() {
     drivers::BusManager bus;
     bus.init();
     drivers::VfsSd sd(bus);
-    assert(sd.begin());
-    const char* path = "/book";
-    files[path] = "original";
+    vfs::MountTable vfs;
+    assert(sd.configure(vfs, true, board::kSdFreqHighHz, true));
+    assert(sd.tableState() == core::SdTableState::kReady);
+    assert(sd.partitionCount() == 1u && sd.anyMounted() && sd.isMounted());
+    core::PartitionInfo info{};
+    assert(sd.partitionAt(0, info) && info.number == 1u);
+    assert(std::strcmp(info.path, "/mnt/mmcblk0p1") == 0);
+    assert(std::strcmp(info.label, "TESTVOL") == 0);
+    assert(info.state == core::PartitionState::kMounted && info.totalBytes == 1000u * 512u);
+    assert(vfs.isMounted("/mnt/mmcblk0p1"));
+    const char* vpath = "/mnt/mmcblk0p1/book";
+    const char* rel = "/book";
+    files[rel] = "original";
     uint8_t buf[16] = {1};
-    assert(sd.readAt(path, 0, buf, sizeof(buf)) == 0 && sd.isMounted());
-    assert(!sd.openWriteStream(path));
+    assert(vfs.readAt(vpath, 0, buf, sizeof(buf)) == 8u && sd.isMounted());
+    assert(std::memcmp(buf, "original", 8u) == 0);
+    assert(!vfs.openWriteStream(vpath));
     sd.setReadOnly(false);
     for (bool commit : {false, true}) {
-        auto* stream = sd.openWriteStream(path);
+        auto* stream = vfs.openWriteStream(vpath);
         assert(stream && stream->write(buf, sizeof(buf)));
         held[5] = true;
         if (commit) assert(!stream->commit());
         else stream->abort();
-        assert(FatFile::handles == 1 && !sd.openWriteStream(path));
+        assert(FatFile::handles == 1 && !vfs.openWriteStream(vpath));
         held[5] = false;
         sd.retryPendingAbort();
-        assert(FatFile::handles == 0 && files.size() == 1 && files.at(path) == "original");
+        assert(FatFile::handles == 0 && files.size() == 1 && files.at(rel) == "original");
     }
-    auto* cancelled = sd.openWriteStream(path);
+    auto* cancelled = vfs.openWriteStream(vpath);
     assert(cancelled);
     SDFS.failRemove = true;
     cancelled->abort();
@@ -174,7 +187,7 @@ void testStorage() {
     SDFS.failRemove = false;
     sd.retryPendingAbort();
     assert(!files.count("/book.part"));
-    auto* blocked = sd.openWriteStream(path);
+    auto* blocked = vfs.openWriteStream(vpath);
     assert(blocked);
     held[5] = true;
     sd.setReadOnly(true);
@@ -186,28 +199,32 @@ void testStorage() {
     assert(!files.count("/book.part") && !FatFile::handles);
     for (bool* fault : {&FatFile::full, &FatFile::failSync, &FatFile::failClose, &SDFS.failPublish}) {
         *fault = true;
-        assert(!sd.writeAll(path, buf, sizeof(buf)));
-        assert(files.size() == 1 && files.at(path) == "original" && !FatFile::handles);
+        assert(!vfs.writeAll(vpath, buf, sizeof(buf)));
+        assert(files.size() == 1 && files.at(rel) == "original" && !FatFile::handles);
         *fault = false;
     }
     for (auto name : {"/book.part", "/book.old"}) {
         files[name] = "other";
-        assert(!sd.writeAll(path, buf, sizeof(buf)));
-        assert(files.at(name) == "other" && files.at(path) == "original");
+        assert(!vfs.writeAll(vpath, buf, sizeof(buf)));
+        assert(files.at(name) == "other" && files.at(rel) == "original");
         files.erase(name);
     }
     SDFS.failPublish = SDFS.failRollback = true;
-    assert(!sd.writeAll(path, buf, sizeof(buf)));
+    assert(!vfs.writeAll(vpath, buf, sizeof(buf)));
     assert(files.size() == 1 && files.at("/book.old") == "original");
     SDFS.failPublish = SDFS.failRollback = false;
-    assert(SDFS.rename("/book.old", path));
-    assert(sd.writeAll(path, buf, sizeof(buf)));
-    assert(files.size() == 1 && files.at(path).size() == sizeof(buf));
+    assert(SDFS.rename("/book.old", rel));
+    assert(vfs.writeAll(vpath, buf, sizeof(buf)));
+    assert(files.size() == 1 && files.at(rel).size() == sizeof(buf));
     SPI.present = false;
-    assert(sd.readAt(path, 0, buf, sizeof(buf)) == 0 && !sd.isMounted());
+    assert(vfs.readAt(vpath, 0, buf, sizeof(buf)) == 0 && !sd.anyMounted());
     assert(bus.mode() == drivers::BusMode::kIdle);
     SPI.present = true;
-    assert(sd.begin() && sd.end());
+    sd.refresh();
+    assert(sd.tableState() == core::SdTableState::kReady && sd.anyMounted());
+    sd.refresh();
+    assert(sd.anyMounted());
+    assert(sd.end() && !sd.anyMounted());
 }
 
 void testStaDisconnect() {

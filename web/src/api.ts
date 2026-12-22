@@ -57,11 +57,11 @@ const mockFiles: Record<string, FsEntry[]> = {
     { name: 'NotoSansCJK-Regular.rfnt', size: 7340032, isDir: false },
     { name: 'SourceHanSerif-Regular.rfnt', size: 6815744, isDir: false },
   ],
-  '/mnt/sd': [
+  '/mnt/mmcblk0p1': [
     { name: 'inbox', size: 0, isDir: true },
     { name: '旅行阅读清单.txt', size: 32768, isDir: false },
   ],
-  '/mnt/sd/inbox': [
+  '/mnt/mmcblk0p1/inbox': [
     { name: '待整理.epub', size: 1048576, isDir: false },
     { name: '会议记录.txt', size: 16384, isDir: false },
   ],
@@ -79,6 +79,12 @@ function mockSystem(): SystemInfo {
     apiVersion: API_VERSION, board: 'ESP32-S3 DevKit', caps: 1 | (1 << 4), wifiMode: 'ap', transferActive: true,
     sdMounted: true, timeValid: true, utcSeconds: Math.floor(Date.now() / 1000),
     batteryValid: true, batteryPct: 78, freeHeap: 184320, maxFreeBlock: 131072, uptimeMs: 1000 * 60 * 47,
+    partitions: [
+      {
+        number: 1, path: '/mnt/mmcblk0p1', label: 'Books', state: 'mounted',
+        totalBytes: 8 * 1024 * 1024 * 1024, freeBytes: 5 * 1024 * 1024 * 1024,
+      },
+    ],
   };
 }
 

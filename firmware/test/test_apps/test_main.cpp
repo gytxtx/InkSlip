@@ -157,6 +157,30 @@ private:
     Writer w_{};
 };
 
+class FakeSdStorage final : public core::ISdStorage {
+public:
+    core::SdTableState state = core::SdTableState::kReady;
+    core::PartitionInfo parts[4]{};
+    uint8_t count = 0u;
+    core::SdTableState tableState() const override { return state; }
+    uint8_t partitionCount() const override { return count; }
+    bool partitionAt(uint8_t index, core::PartitionInfo& out) const override {
+        if (index >= count) return false;
+        out = parts[index];
+        return true;
+    }
+    bool anyMounted() const override {
+        for (uint8_t i = 0; i < count; ++i) {
+            if (parts[i].state == core::PartitionState::kMounted) return true;
+        }
+        return false;
+    }
+    void refresh() override {}
+    void setReadOnly(bool ro) override {
+        for (uint8_t i = 0; i < count; ++i) parts[i].readOnly = ro;
+    }
+};
+
 class NullPanel final : public core::IPanel {
 public:
     bool init() override { return true; }
@@ -547,7 +571,16 @@ void test_settings_screen_exposes_all_configurable_options() {
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::RtcChip::kRx8025t),
                             rt.config().rtcChip);
 
-    act(core::Action::kNext);     // item 4 = BatteryCal
+    act(core::Action::kNext);     // item 4 = SdEnabled
+    act(core::Action::kConfirm);  // Toggle true -> false
+    TEST_ASSERT_FALSE(rt.config().sdEnabled);
+    act(core::Action::kNext);     // item 5 = SdMaxFreq
+    act(core::Action::kConfirm);  // Open OptionPicker (4/1/0.4 MHz)
+    act(core::Action::kNext);     // 1 MHz
+    act(core::Action::kConfirm);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::SdMaxFreq::k1MHz),
+                            rt.config().sdMaxFreq);
+    act(core::Action::kNext);     // item 6 = BatteryCal
     act(core::Action::kConfirm);  // Open StepperDialog (default 0, step 10, kSigned)
     act(core::Action::kPrev);     // 0 -> -10
     act(core::Action::kConfirm);  // Save
@@ -557,7 +590,13 @@ void test_settings_screen_exposes_all_configurable_options() {
     // Group 4: System
     act(core::Action::kNext);     // Select System group (4)
     act(core::Action::kConfirm);  // Enter System group (item 0 = Language)
-    act(core::Action::kNext);     // item 1 = StartupScreen
+    act(core::Action::kNext);     // item 1 = FileManagerMode
+    act(core::Action::kConfirm);  // Open OptionPicker
+    act(core::Action::kNext);     // Simple
+    act(core::Action::kConfirm);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kSimple),
+                            rt.config().fileManagerMode);
+    act(core::Action::kNext);     // item 2 = StartupScreen
     act(core::Action::kConfirm);  // Toggle Launcher -> Reader
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::StartupScreen::kReader),
                             rt.config().startupScreen);
@@ -580,6 +619,10 @@ void test_settings_screen_exposes_all_configurable_options() {
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::RightKeyPin::kGpio3), loaded.rightKeyPin);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::RtcChip::kRx8025t), loaded.rtcChip);
     TEST_ASSERT_EQUAL_INT16(-10, loaded.batteryCalMv);
+    TEST_ASSERT_FALSE(loaded.sdEnabled);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::SdMaxFreq::k1MHz), loaded.sdMaxFreq);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kSimple),
+                            loaded.fileManagerMode);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::StartupScreen::kReader), loaded.startupScreen);
 }
 
@@ -1082,6 +1125,112 @@ void test_files_screen_assigns_reading_and_ui_fonts_independently() {
     TEST_ASSERT_EQUAL_STRING("/fonts/a_ui.rfnt", loaded.activeUiFontPath);
 }
 
+void test_files_simple_mode_and_multi_partition_navigation() {
+    SimBackend flash;
+    SimBackend sd1Backend;
+    SimBackend sd2Backend;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    TEST_ASSERT_TRUE(vfs.mount("/mnt/mmcblk0p1", &sd1Backend, false));
+    TEST_ASSERT_TRUE(vfs.mount("/mnt/mmcblk0p2", &sd2Backend, false));
+    TEST_ASSERT_TRUE(vfs.mkdir("/books"));
+    TEST_ASSERT_TRUE(vfs.mkdir("/fonts"));
+    const uint8_t body[] = "sample";
+    TEST_ASSERT_TRUE(vfs.writeAll("/books/internal.txt", body, sizeof(body) - 1u));
+    TEST_ASSERT_TRUE(vfs.mkdir("/mnt/mmcblk0p1/books"));
+    TEST_ASSERT_TRUE(vfs.writeAll("/mnt/mmcblk0p1/books/sd1.txt", body, sizeof(body) - 1u));
+    TEST_ASSERT_TRUE(vfs.mkdir("/mnt/mmcblk0p2/books"));
+    TEST_ASSERT_TRUE(vfs.writeAll("/mnt/mmcblk0p2/books/sd2.txt", body, sizeof(body) - 1u));
+
+    FakeSdStorage sd;
+    sd.count = 3u;
+    sd.parts[0] = {};
+    sd.parts[0].number = 1u;
+    sd.parts[0].startLba = 1000u;
+    sd.parts[0].state = core::PartitionState::kMounted;
+    sd.parts[0].totalBytes = 4u * 1024u * 1024u;
+    sd.parts[0].freeBytes = 1u * 1024u * 1024u;
+    std::snprintf(sd.parts[0].path, sizeof(sd.parts[0].path), "/mnt/mmcblk0p1");
+    std::snprintf(sd.parts[0].label, sizeof(sd.parts[0].label), "Main");
+    sd.parts[1] = {};
+    sd.parts[1].number = 2u;
+    sd.parts[1].startLba = 500u;
+    sd.parts[1].state = core::PartitionState::kMounted;
+    sd.parts[1].totalBytes = 2u * 1024u * 1024u;
+    sd.parts[1].freeBytes = 512u * 1024u;
+    std::snprintf(sd.parts[1].path, sizeof(sd.parts[1].path), "/mnt/mmcblk0p2");
+    std::snprintf(sd.parts[1].label, sizeof(sd.parts[1].label), "Books");
+    sd.parts[2] = {};
+    sd.parts[2].number = 3u;
+    sd.parts[2].startLba = 1500u;
+    sd.parts[2].state = core::PartitionState::kMountFailed;
+    std::snprintf(sd.parts[2].path, sizeof(sd.parts[2].path), "/mnt/mmcblk0p3");
+
+    runtime::AppRuntime rt;
+    rt.init(&vfs, core::kCapNone);
+    rt.setSdStorage(&sd);
+    rt.config().fileManagerMode = static_cast<uint8_t>(services::FileManagerMode::kSimple);
+    apps::registerAllApps(rt);
+
+    static gfx::StaticFramebuffer<296, 128> fb;
+    gfx::Canvas canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    NullPanel panel;
+    rt.start(canvas.bounds(), 1000u);
+    rt.commands().push(core::Command::pushApp(core::AppId::kFiles));
+    rt.processCommands();
+    rt.render(canvas, font, panel);
+    TEST_ASSERT_EQUAL_STRING("文件", rt.topScreen()->barTitle());
+
+    uint32_t t = 1100u;
+    auto act = [&](core::Action a) {
+        t += 50u;
+        rt.dispatchEvent(core::Event::makeAction(a, t));
+        rt.render(canvas, font, panel);
+    };
+    auto step = [&](uint16_t n, core::Action a) {
+        for (uint16_t i = 0; i < n; ++i) act(a);
+    };
+
+    // Root: [internal, p2 (LBA 500), p1 (LBA 1000), p3 (failed)].
+    act(core::Action::kConfirm);  // enter internal storage
+    TEST_ASSERT_EQUAL_STRING("内部存储", rt.topScreen()->barTitle());
+    act(core::Action::kConfirm);  // enter books
+    TEST_ASSERT_EQUAL_STRING("书籍", rt.topScreen()->barTitle());
+    auto* ws = rt.arena().files();
+    TEST_ASSERT_NOT_NULL(ws);
+    TEST_ASSERT_EQUAL_UINT(1u, ws->count);
+    TEST_ASSERT_EQUAL_STRING("internal.txt", ws->entries[0].name);
+    act(core::Action::kBack);     // internal storage, focus on books
+    TEST_ASSERT_EQUAL_STRING("内部存储", rt.topScreen()->barTitle());
+    act(core::Action::kBack);     // root, focus internal
+    TEST_ASSERT_EQUAL_STRING("文件", rt.topScreen()->barTitle());
+
+    // First SD entry is partition 2 because its start LBA is lower.
+    act(core::Action::kNext);
+    act(core::Action::kConfirm);
+    TEST_ASSERT_EQUAL_STRING("SD 卡分区 2 - Books", rt.topScreen()->barTitle());
+    ws = rt.arena().files();
+    TEST_ASSERT_EQUAL_UINT(1u, ws->count);
+    TEST_ASSERT_EQUAL_STRING("books", ws->entries[0].name);
+
+    // Simulated card removal while browsing a partition prompts and returns to safe root.
+    sd.parts[1].state = core::PartitionState::kMountFailed;
+    act(core::Action::kBack);
+    TEST_ASSERT_EQUAL_STRING("文件", rt.topScreen()->barTitle());
+    TEST_ASSERT_NOT_NULL(rt.topScreen());
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::AppId::kFiles),
+                            static_cast<uint8_t>(rt.topScreen()->appId()));
+
+    // Disabled partition row stays on root and does not enter a directory.
+    ws = rt.arena().files();
+    TEST_ASSERT_EQUAL_UINT(4u, ws->count);
+    step(3u, core::Action::kNext);  // row 3 = failed p3
+    act(core::Action::kConfirm);
+    TEST_ASSERT_EQUAL_STRING("文件", rt.topScreen()->barTitle());
+}
+
 void test_list_scroll_at_view_edges_stays_partial_refresh() {
     SimBackend flash;
     vfs::MountTable vfs;
@@ -1141,6 +1290,7 @@ int main() {
     RUN_TEST(test_ui_font_and_reading_font_are_independent_with_fallbacks);
     RUN_TEST(test_ui_font_default_uses_system_external_and_falls_back);
     RUN_TEST(test_files_screen_assigns_reading_and_ui_fonts_independently);
+    RUN_TEST(test_files_simple_mode_and_multi_partition_navigation);
     RUN_TEST(test_list_scroll_at_view_edges_stays_partial_refresh);
     return UNITY_END();
 }

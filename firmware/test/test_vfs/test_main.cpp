@@ -1,10 +1,13 @@
 #include <unity.h>
 
+#include <array>
 #include <cstring>
+#include <map>
 
 #include "fhs_paths.h"
 #include "file_browser.h"
 #include "mount_table.h"
+#include "partition_table.h"
 #include "record_store.h"
 
 namespace {
@@ -213,8 +216,8 @@ void test_fhs_path_normalization_and_isolation() {
     // Verify deterministic hash paths for BookState & PageIndex
     char statePath[64] = {};
     char idxPath[64] = {};
-    TEST_ASSERT_TRUE(vfs::bookStatePath("/mnt/sd/books/demo.txt", statePath, sizeof(statePath)));
-    TEST_ASSERT_TRUE(vfs::pageIndexPath("/mnt/sd/books/demo.txt", idxPath, sizeof(idxPath)));
+    TEST_ASSERT_TRUE(vfs::bookStatePath("/mnt/mmcblk0p1/books/demo.txt", statePath, sizeof(statePath)));
+    TEST_ASSERT_TRUE(vfs::pageIndexPath("/mnt/mmcblk0p1/books/demo.txt", idxPath, sizeof(idxPath)));
     TEST_ASSERT_TRUE(vfs::pathHasPrefix(statePath, vfs::kBookStateDir));
     TEST_ASSERT_TRUE(vfs::pathHasPrefix(idxPath, vfs::kPageIndexDir));
 }
@@ -225,29 +228,29 @@ void test_mount_table_longest_prefix_and_readonly_sd() {
     vfs::MountTable vfs;
 
     TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
-    TEST_ASSERT_TRUE(vfs.mount("/mnt/sd", &sd, true));  // SD strictly read-only during reading
+    TEST_ASSERT_TRUE(vfs.mount("/mnt/mmcblk0p1", &sd, true));  // SD strictly read-only during reading
 
     const uint8_t flashData[] = "hello flash";
     const uint8_t sdData[] = "hello sd";
     TEST_ASSERT_TRUE(vfs.writeAll("/books/a.txt", flashData, sizeof(flashData) - 1u));
     // Direct SD write through read-only mount fails
-    TEST_ASSERT_FALSE(vfs.writeAll("/mnt/sd/books/b.txt", sdData, sizeof(sdData) - 1u));
+    TEST_ASSERT_FALSE(vfs.writeAll("/mnt/mmcblk0p1/books/b.txt", sdData, sizeof(sdData) - 1u));
 
     // Seed file directly on SD backend, then read through VFS
     TEST_ASSERT_TRUE(sd.writeAll("/books/b.txt", sdData, sizeof(sdData) - 1u));
     uint8_t buf[32] = {};
-    TEST_ASSERT_EQUAL_UINT(8u, vfs.readAt("/mnt/sd/books/b.txt", 0u, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_UINT(8u, vfs.readAt("/mnt/mmcblk0p1/books/b.txt", 0u, buf, sizeof(buf)));
     TEST_ASSERT_EQUAL_MEMORY(sdData, buf, 8u);
 
     // Cross-mount rename rejected even if SD becomes writable
-    TEST_ASSERT_TRUE(vfs.setReadOnly("/mnt/sd", false));
-    TEST_ASSERT_FALSE(vfs.rename("/books/a.txt", "/mnt/sd/books/a.txt"));
+    TEST_ASSERT_TRUE(vfs.setReadOnly("/mnt/mmcblk0p1", false));
+    TEST_ASSERT_FALSE(vfs.rename("/books/a.txt", "/mnt/mmcblk0p1/books/a.txt"));
 
     sd.mounted = false;
-    TEST_ASSERT_FALSE(vfs.writeAll("/mnt/sd/books/b.txt", sdData, sizeof(sdData)));
-    TEST_ASSERT_FALSE(flash.stat("/mnt/sd/books/b.txt").exists);
+    TEST_ASSERT_FALSE(vfs.writeAll("/mnt/mmcblk0p1/books/b.txt", sdData, sizeof(sdData)));
+    TEST_ASSERT_FALSE(flash.stat("/mnt/mmcblk0p1/books/b.txt").exists);
     sd.mounted = true;
-    TEST_ASSERT_EQUAL_UINT(8u, vfs.readAt("/mnt/sd/books/b.txt", 0u, buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_UINT(8u, vfs.readAt("/mnt/mmcblk0p1/books/b.txt", 0u, buf, sizeof(buf)));
 
     // Cache directory clear deletes only cache files
     const uint8_t idx[] = {1, 2, 3, 4};
@@ -256,6 +259,200 @@ void test_mount_table_longest_prefix_and_readonly_sd() {
     TEST_ASSERT_EQUAL_UINT(2u, vfs.clearDirectoryFiles("/var/cache/idx"));
     TEST_ASSERT_FALSE(vfs.exists("/var/cache/idx/001.ridx"));
     TEST_ASSERT_TRUE(vfs.exists("/books/a.txt"));
+}
+
+namespace {
+
+class FakeSectorReader final : public vfs::ISectorReader {
+public:
+    static constexpr uint32_t kSectors = 40000u;
+    std::map<uint32_t, std::array<uint8_t, 512>> sectors;
+    uint32_t sectorCount() const override { return kSectors; }
+    bool readSector(uint32_t lba, uint8_t* dst512) const override {
+        std::memset(dst512, 0, 512);
+        const auto it = sectors.find(lba);
+        if (it != sectors.end()) std::memcpy(dst512, it->second.data(), 512);
+        return true;
+    }
+    uint8_t* sector(uint32_t lba) {
+        auto result = sectors.emplace(lba, std::array<uint8_t, 512>{});
+        if (result.second) result.first->second.fill(0);
+        return result.first->second.data();
+    }
+    void putLe32(uint8_t* p, uint32_t v) {
+        p[0] = static_cast<uint8_t>(v);
+        p[1] = static_cast<uint8_t>(v >> 8);
+        p[2] = static_cast<uint8_t>(v >> 16);
+        p[3] = static_cast<uint8_t>(v >> 24);
+    }
+    void mbrEntry(uint32_t lba, unsigned slot, uint8_t type, uint32_t start, uint32_t count) {
+        uint8_t* s = sector(lba);
+        uint8_t* e = s + 446 + slot * 16;
+        e[4] = type;
+        putLe32(e + 8, start);
+        putLe32(e + 12, count);
+        s[510] = 0x55;
+        s[511] = 0xAA;
+    }
+    void fatBoot(uint32_t lba, const char* label, uint32_t total = 20000u) {
+        uint8_t* s = sector(lba);
+        s[0] = 0xEB;
+        s[11] = 0x00; s[12] = 0x02;
+        s[13] = 1;
+        s[14] = 1;
+        s[16] = 1;
+        s[17] = 16; s[18] = 0;
+        s[21] = 0xF8;
+        s[22] = 10;
+        putLe32(s + 32, total);
+        s[510] = 0x55;
+        s[511] = 0xAA;
+        const uint32_t rootSector = lba + 1u + 10u;
+        uint8_t* root = sector(rootSector);
+        if (label) {
+            std::memset(root, ' ', 11);
+            std::memcpy(root, label, std::strlen(label) < 11u ? std::strlen(label) : 11u);
+            root[11] = 0x08;
+        }
+    }
+};
+
+}  // namespace
+
+void test_partition_table_mbr_ebr_superfloppy_gpt_and_limit() {
+    uint8_t scratch[512]{};
+    {
+        FakeSectorReader r;
+        r.mbrEntry(0u, 1u, 0x0B, 2048u, 20000u);   // p2 (gap at p1)
+        r.mbrEntry(0u, 3u, 0x05, 1000u, 5000u);     // extended container skipped
+        r.fatBoot(2048u, "DEMO");
+        r.mbrEntry(1000u, 0u, 0x0B, 50u, 20000u);   // logical p5 at 1050
+        r.fatBoot(1050u, "LOGIC");
+        r.mbrEntry(1000u, 1u, 0x05, 0u, 0u);
+        vfs::PartitionScan scan{};
+        TEST_ASSERT_TRUE(vfs::scanPartitionTable(r, scratch, scan));
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(vfs::PartitionTableKind::kMbr),
+                                static_cast<uint8_t>(scan.table));
+        TEST_ASSERT_EQUAL_UINT8(2u, scan.count);
+        TEST_ASSERT_EQUAL_UINT8(2u, scan.parts[0].number);
+        TEST_ASSERT_EQUAL_STRING("DEMO", scan.parts[0].label);
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(vfs::PartitionFsKind::kFat16),
+                                static_cast<uint8_t>(scan.parts[0].fs));
+        TEST_ASSERT_EQUAL_UINT8(5u, scan.parts[1].number);
+        TEST_ASSERT_TRUE(scan.parts[1].logical);
+        TEST_ASSERT_EQUAL_UINT32(1050u, scan.parts[1].startLba);
+        TEST_ASSERT_EQUAL_STRING("LOGIC", scan.parts[1].label);
+        TEST_ASSERT_FALSE(scan.moreBeyondLimit);
+    }
+    {
+        FakeSectorReader r;
+        r.fatBoot(0u, "SUPER");
+        vfs::PartitionScan scan{};
+        TEST_ASSERT_TRUE(vfs::scanPartitionTable(r, scratch, scan));
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(vfs::PartitionTableKind::kSuperfloppy),
+                                static_cast<uint8_t>(scan.table));
+        TEST_ASSERT_EQUAL_UINT8(1u, scan.count);
+        TEST_ASSERT_EQUAL_UINT8(1u, scan.parts[0].number);
+        TEST_ASSERT_EQUAL_UINT32(0u, scan.parts[0].startLba);
+        TEST_ASSERT_EQUAL_STRING("SUPER", scan.parts[0].label);
+    }
+    {
+        FakeSectorReader r;
+        r.mbrEntry(0u, 0u, 0xEEu, 1u, 100u);
+        vfs::PartitionScan scan{};
+        TEST_ASSERT_TRUE(vfs::scanPartitionTable(r, scratch, scan));
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(vfs::PartitionTableKind::kGptUnsupported),
+                                static_cast<uint8_t>(scan.table));
+        TEST_ASSERT_EQUAL_UINT8(0u, scan.count);
+    }
+    {
+        FakeSectorReader r;
+        r.mbrEntry(0u, 0u, 0x07u, 2048u, 20000u);  // p1 exFAT
+        uint8_t* boot = r.sector(2048u);
+        std::memcpy(boot + 3, "EXFAT   ", 8);
+        boot[510] = 0x55; boot[511] = 0xAA;
+        r.mbrEntry(0u, 1u, 0x0Bu, 4096u, 20000u);  // p2 FAT
+        r.fatBoot(4096u, "FAT2");
+        r.mbrEntry(0u, 2u, 0x0Bu, 8192u, 20000u);  // p3
+        r.mbrEntry(0u, 3u, 0x05u, 12000u, 5000u);  // extended
+        r.fatBoot(8192u, "P3");
+        r.mbrEntry(12000u, 0u, 0x0Bu, 100u, 20000u);  // p5
+        r.fatBoot(12100u, "P5");
+        r.mbrEntry(12000u, 1u, 0x05u, 200u, 5000u);   // next EBR at 12200
+        r.mbrEntry(12200u, 0u, 0x0Bu, 100u, 20000u);  // p6 -> limit exceeded descriptor
+        r.fatBoot(12300u, "P6");
+        vfs::PartitionScan scan{};
+        TEST_ASSERT_TRUE(vfs::scanPartitionTable(r, scratch, scan));
+        TEST_ASSERT_EQUAL_UINT8(5u, scan.count);
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(vfs::PartitionFsKind::kExFat),
+                                static_cast<uint8_t>(scan.parts[0].fs));
+        TEST_ASSERT_EQUAL_UINT8(1u, scan.parts[0].number);
+        TEST_ASSERT_EQUAL_UINT8(2u, scan.parts[1].number);
+        TEST_ASSERT_EQUAL_UINT8(3u, scan.parts[2].number);
+        TEST_ASSERT_EQUAL_UINT8(5u, scan.parts[3].number);
+        TEST_ASSERT_EQUAL_UINT8(6u, scan.parts[4].number);
+        TEST_ASSERT_TRUE(scan.moreBeyondLimit);
+    }
+}
+
+namespace {
+class FakeSdStorage final : public core::ISdStorage {
+public:
+    core::SdTableState state = core::SdTableState::kReady;
+    core::PartitionInfo parts[4]{};
+    uint8_t count = 0u;
+    core::SdTableState tableState() const override { return state; }
+    uint8_t partitionCount() const override { return count; }
+    bool partitionAt(uint8_t index, core::PartitionInfo& out) const override {
+        if (index >= count) return false;
+        out = parts[index];
+        return true;
+    }
+    bool anyMounted() const override {
+        for (uint8_t i = 0; i < count; ++i) {
+            if (parts[i].state == core::PartitionState::kMounted) return true;
+        }
+        return false;
+    }
+    void refresh() override {}
+    void setReadOnly(bool) override {}
+};
+}  // namespace
+
+void test_file_browser_lists_mounted_partitions_in_lba_order() {
+    MemoryVfsBackend flash;
+    MemoryVfsBackend p1;
+    MemoryVfsBackend p2;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    // Mounted in reverse LBA order to verify browser sorting.
+    TEST_ASSERT_TRUE(vfs.mount("/mnt/mmcblk0p2", &p2, true));
+    TEST_ASSERT_TRUE(vfs.mount("/mnt/mmcblk0p1", &p1, true));
+    FakeSdStorage sd;
+    sd.count = 2u;
+    sd.parts[0].number = 1u;
+    sd.parts[0].startLba = 9000u;
+    sd.parts[0].state = core::PartitionState::kMounted;
+    std::snprintf(sd.parts[0].path, sizeof(sd.parts[0].path), "/mnt/mmcblk0p1");
+    sd.parts[1].number = 2u;
+    sd.parts[1].startLba = 1000u;
+    sd.parts[1].state = core::PartitionState::kMounted;
+    std::snprintf(sd.parts[1].path, sizeof(sd.parts[1].path), "/mnt/mmcblk0p2");
+
+    vfs::FileBrowser browser(vfs, &sd);
+    core::VfsDirEntry entries[8]{};
+    const size_t n = browser.list("/", entries, 8);
+    TEST_ASSERT_EQUAL_UINT(4u, n);
+    TEST_ASSERT_EQUAL_STRING("books", entries[0].name);
+    TEST_ASSERT_EQUAL_STRING("fonts", entries[1].name);
+    TEST_ASSERT_EQUAL_STRING("mnt/mmcblk0p2", entries[2].name);
+    TEST_ASSERT_EQUAL_STRING("mnt/mmcblk0p1", entries[3].name);
+
+    // Old /mnt/sd paths and forged partition names are never visible or routable.
+    TEST_ASSERT_FALSE(vfs::isUserVisiblePath("/mnt/sd/books/x.txt"));
+    TEST_ASSERT_FALSE(vfs::isUserVisiblePath("/mnt/mmcblk0p2x/a"));
+    TEST_ASSERT_FALSE(browser.remove("/mnt/mmcblk0p1"));
+    TEST_ASSERT_TRUE(vfs::isUserVisiblePath("/mnt/mmcblk0p1/books/x"));
 }
 
 void test_record_store_atomic_replace_and_backup_recovery() {
@@ -302,7 +499,7 @@ void test_file_browser_hides_system_dirs_and_sorts() {
     MemoryVfsBackend sd;
     vfs::MountTable vfs;
     TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
-    TEST_ASSERT_TRUE(vfs.mount("/mnt/sd", &sd, true));
+    TEST_ASSERT_TRUE(vfs.mount("/mnt/mmcblk0p1", &sd, true));
 
     const uint8_t body[] = "x";
     TEST_ASSERT_TRUE(vfs.writeAll("/etc/config.cfg", body, 1u));
@@ -316,12 +513,12 @@ void test_file_browser_hides_system_dirs_and_sorts() {
     vfs::FileBrowser browser(vfs);
     core::VfsDirEntry entries[8]{};
 
-    // Root lists only /books, /fonts, /mnt/sd (never /etc, /usr, /var)
+    // Root lists only /books, /fonts, /mnt/mmcblk0p1 (never /etc, /usr, /var)
     const size_t rootN = browser.list("/", entries, 8);
     TEST_ASSERT_EQUAL_UINT(3u, rootN);
     TEST_ASSERT_EQUAL_STRING("books", entries[0].name);
     TEST_ASSERT_EQUAL_STRING("fonts", entries[1].name);
-    TEST_ASSERT_EQUAL_STRING("mnt/sd", entries[2].name);
+    TEST_ASSERT_EQUAL_STRING("mnt/mmcblk0p1", entries[2].name);
 
     // Direct access or mutation on protected system paths is blocked
     TEST_ASSERT_EQUAL_UINT(0u, browser.list("/etc", entries, 8));
@@ -342,6 +539,8 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_fhs_path_normalization_and_isolation);
     RUN_TEST(test_mount_table_longest_prefix_and_readonly_sd);
+    RUN_TEST(test_partition_table_mbr_ebr_superfloppy_gpt_and_limit);
+    RUN_TEST(test_file_browser_lists_mounted_partitions_in_lba_order);
     RUN_TEST(test_record_store_atomic_replace_and_backup_recovery);
     RUN_TEST(test_file_browser_hides_system_dirs_and_sorts);
     return UNITY_END();

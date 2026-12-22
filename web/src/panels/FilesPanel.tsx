@@ -34,25 +34,33 @@ import { CardFoot } from '../components/ui/Card';
 import { EmptyState, ProgressBar, StatGrid } from '../components/ui/Feedback';
 import { Dialog } from '../components/ui/Overlay';
 import { Segmented, type TabItem } from '../components/ui/Tabs';
-import { VFS_POLICY, type BookStateResponse, type FsEntry } from '../generated/schema';
+import {
+  VFS_POLICY,
+  type BookStateResponse,
+  type FsEntry,
+  type PartitionInfo,
+} from '../generated/schema';
 import type { Messages } from '../i18n';
 import type { ConfirmState, ToastTone } from '../types';
-import { fileBaseName, formatBytes, joinVfsPath } from '../utils/format';
+import { fileBaseName, formatBytes, isSdPartitionPath, joinVfsPath } from '../utils/format';
 
 interface FilesPanelProps {
   t: Messages;
-  sdMounted: boolean;
+  partitions: PartitionInfo[];
   onToast: (text: string, tone?: ToastTone) => void;
   onConfirm: (dialog: ConfirmState) => void;
 }
 
-const ROOTS = VFS_POLICY.userRoots;
-type RootPath = (typeof ROOTS)[number];
+const BASE_ROOTS = VFS_POLICY.userRoots;
 type SortKey = 'name' | 'size';
 type SortDir = 'asc' | 'desc';
 
-export function FilesPanel({ t, sdMounted, onToast, onConfirm }: FilesPanelProps) {
-  const [dir, setDir] = useState<string>(ROOTS[0]);
+export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProps) {
+  const mountedPartitions = partitions
+    .filter((p) => p.state === 'mounted')
+    .sort((a, b) => a.number - b.number);
+  const roots: string[] = [...BASE_ROOTS, ...mountedPartitions.map((p) => p.path)];
+  const [dir, setDir] = useState<string>(BASE_ROOTS[0]);
   const [entries, setEntries] = useState<FsEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState('');
@@ -70,7 +78,7 @@ export function FilesPanel({ t, sdMounted, onToast, onConfirm }: FilesPanelProps
 
   const [bookState, setBookState] = useState<BookStateResponse | null>(null);
   const [actionEntry, setActionEntry] = useState<FsEntry | null>(null);
-  const [pathInput, setPathInput] = useState<string>(ROOTS[0]);
+  const [pathInput, setPathInput] = useState<string>(BASE_ROOTS[0]);
   const [pathEditing, setPathEditing] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -124,14 +132,18 @@ export function FilesPanel({ t, sdMounted, onToast, onConfirm }: FilesPanelProps
     return sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />;
   }
 
-  const rootLabels: Record<RootPath, string> = {
-    '/books': t.files.rootBooks,
-    '/fonts': t.files.rootFonts,
-    '/mnt/sd': t.files.rootSd,
-  };
+  function rootLabel(root: string): string {
+    if (root === '/books') return t.files.rootBooks;
+    if (root === '/fonts') return t.files.rootFonts;
+    const p = mountedPartitions.find((item) => item.path === root);
+    if (!p) return root;
+    return p.label
+      ? `${t.files.rootSd} ${p.number} - ${p.label}`
+      : `${t.files.rootSd} ${p.number}`;
+  }
 
   function pathSegments(path: string): Array<{ label: string; path: string }> {
-    const root = ROOTS.find((item) => path === item || path.startsWith(`${item}/`));
+    const root = roots.find((item) => path === item || path.startsWith(`${item}/`));
     if (!root) return [];
     const rest = path.slice(root.length).split('/').filter(Boolean);
     return rest.reduce<Array<{ label: string; path: string }>>(
@@ -139,12 +151,12 @@ export function FilesPanel({ t, sdMounted, onToast, onConfirm }: FilesPanelProps
         ...segments,
         { label, path: joinVfsPath(segments.at(-1)?.path ?? root, label) },
       ],
-      [{ label: rootLabels[root], path: root }],
+      [{ label: rootLabel(root), path: root }],
     );
   }
 
   function isAllowedPath(path: string): boolean {
-    return ROOTS.some((root) => path === root || path.startsWith(`${root}/`));
+    return roots.some((root) => path === root || path.startsWith(`${root}/`));
   }
 
   function handlePathSubmit(ev: Event) {
@@ -307,17 +319,15 @@ export function FilesPanel({ t, sdMounted, onToast, onConfirm }: FilesPanelProps
     setRenameName(entry.name);
   }
 
-  const activeRoot = ROOTS.find((root) => dir === root || dir.startsWith(`${root}/`)) ?? ROOTS[0];
+  const activeRoot = roots.find((root) => dir === root || dir.startsWith(`${root}/`)) ?? roots[0];
   const segments = pathSegments(dir);
 
-  const rootItems: TabItem<RootPath>[] = ROOTS.map((root) => {
-    const disabled = root === '/mnt/sd' && !sdMounted;
+  const rootItems: TabItem<string>[] = roots.map((root) => {
     return {
       id: root,
-      label: rootLabels[root],
-      icon: root === '/mnt/sd' ? <HardDrive size={13} /> : <Folder size={13} />,
-      disabled,
-      title: disabled ? t.files.sdUnavailable : root,
+      label: rootLabel(root),
+      icon: isSdPartitionPath(root) ? <HardDrive size={13} /> : <Folder size={13} />,
+      title: root,
     };
   });
 

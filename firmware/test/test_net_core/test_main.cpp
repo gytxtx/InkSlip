@@ -207,7 +207,13 @@ void test_policy_user_path_isolation() {
                       static_cast<int>(checkUserPath("/books//a/./b.txt", n, sizeof(n))));
     TEST_ASSERT_EQUAL_STRING("/books/a/b.txt", n);
     TEST_ASSERT_EQUAL(static_cast<int>(PolicyError::kOk),
+                      static_cast<int>(checkUserPath("/mnt/mmcblk0p1/x", n, sizeof(n))));
+    TEST_ASSERT_EQUAL(static_cast<int>(PolicyError::kForbiddenPath),
                       static_cast<int>(checkUserPath("/mnt/sd/x", n, sizeof(n))));
+    TEST_ASSERT_EQUAL(static_cast<int>(PolicyError::kForbiddenPath),
+                      static_cast<int>(checkUserPath("/mnt/mmcblk0p2x/y", n, sizeof(n))));
+    TEST_ASSERT_EQUAL(static_cast<int>(PolicyError::kForbiddenPath),
+                      static_cast<int>(checkUserPath("/mnt", n, sizeof(n))));
     TEST_ASSERT_EQUAL(static_cast<int>(PolicyError::kBadPath),
                       static_cast<int>(checkUserPath("/books/../etc/config.cfg", n, sizeof(n))));
     TEST_ASSERT_EQUAL(static_cast<int>(PolicyError::kBadPath),
@@ -234,11 +240,13 @@ void test_policy_move_validation() {
     TEST_ASSERT_EQUAL(static_cast<int>(PolicyError::kOk),
                       static_cast<int>(checkMove("/books/a.txt", "/fonts/a.txt", f, t, sizeof(f))));
     TEST_ASSERT_EQUAL(static_cast<int>(PolicyError::kOk),
-                      static_cast<int>(checkMove("/mnt/sd/a", "/mnt/sd/b/a", f, t, sizeof(f))));
+                      static_cast<int>(checkMove("/mnt/mmcblk0p1/a", "/mnt/mmcblk0p1/b/a", f, t, sizeof(f))));
     TEST_ASSERT_EQUAL(static_cast<int>(PolicyError::kCrossMount),
-                      static_cast<int>(checkMove("/books/a.txt", "/mnt/sd/a.txt", f, t, sizeof(f))));
+                      static_cast<int>(checkMove("/books/a.txt", "/mnt/mmcblk0p1/a.txt", f, t, sizeof(f))));
     TEST_ASSERT_EQUAL(static_cast<int>(PolicyError::kCrossMount),
-                      static_cast<int>(checkMove("/mnt/sd/a.txt", "/books/a.txt", f, t, sizeof(f))));
+                      static_cast<int>(checkMove("/mnt/mmcblk0p1/a.txt", "/books/a.txt", f, t, sizeof(f))));
+    TEST_ASSERT_EQUAL(static_cast<int>(PolicyError::kCrossMount),
+                      static_cast<int>(checkMove("/mnt/mmcblk0p1/a.txt", "/mnt/mmcblk0p2/a.txt", f, t, sizeof(f))));
     TEST_ASSERT_EQUAL(static_cast<int>(PolicyError::kForbiddenPath),
                       static_cast<int>(checkMove("/books/a.txt", "/etc/config.cfg", f, t, sizeof(f))));
     TEST_ASSERT_EQUAL(static_cast<int>(PolicyError::kForbiddenPath),

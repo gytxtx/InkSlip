@@ -9,7 +9,7 @@
 
 namespace services {
 
-inline constexpr uint16_t kConfigSchemaVersion = 3u;
+inline constexpr uint16_t kConfigSchemaVersion = 4u;
 inline constexpr uint8_t kReaderFontSizes[] = {12u, 14u, 16u, 18u, 20u, 24u};
 inline constexpr size_t kReaderFontSizeCount = 6u;
 
@@ -62,9 +62,20 @@ enum class RightKeyPin : uint8_t {
     kGpio5 = 2u,
 };
 
+enum class SdMaxFreq : uint8_t {
+    k4MHz = 0u,
+    k1MHz = 1u,
+    k400kHz = 2u,
+};
+
 enum class LocaleId : uint8_t {
     kZhCn = 0u,
     kEn = 1u,
+};
+
+enum class FileManagerMode : uint8_t {
+    kDirectory = 0u,
+    kSimple = 1u,
 };
 
 enum class TimeRegion : uint8_t {
@@ -96,7 +107,10 @@ struct Config {
     uint8_t rtcChip;  // RtcChip
     uint8_t rightKeyPin;  // RightKeyPin
     int16_t batteryCalMv;
+    bool sdEnabled;
+    uint8_t sdMaxFreq;  // SdMaxFreq
     uint8_t locale;  // LocaleId
+    uint8_t fileManagerMode;  // FileManagerMode
     int16_t utcOffsetMinutes;
     uint8_t autoTurnSeconds;
     bool clock12Hour;
@@ -142,7 +156,7 @@ struct ConfigFieldMeta {
     bool isString() const { return type == ConfigType::kText || type == ConfigType::kChoice; }
 };
 
-inline constexpr size_t kConfigFieldCount = 37u;
+inline constexpr size_t kConfigFieldCount = 40u;
 
 size_t configFieldCount();
 ConfigFieldMeta configFieldAt(size_t index);

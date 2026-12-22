@@ -49,20 +49,21 @@ inline PolicyError checkUserPath(const char* rawPath, char* normOut, size_t cap)
 inline bool isUserRootItself(const char* normalizedPath) {
     return std::strcmp(normalizedPath, vfs::kBooksDir) == 0 ||
            std::strcmp(normalizedPath, vfs::kFontsDir) == 0 ||
-           std::strcmp(normalizedPath, vfs::kSdMountPoint) == 0;
+           vfs::isSdPartitionRoot(normalizedPath);
 }
 
-// Validates both ends of a move. Rejects roots, cross-mount moves (LittleFS <-> SD)
-// and moving a directory into itself.
+// Validates both ends of a move. Rejects roots, cross-mount moves (LittleFS <-> SD
+// or between different SD partitions) and moving a directory into itself.
 inline PolicyError checkMove(const char* from, const char* to, char* fromOut, char* toOut, size_t cap) {
     PolicyError e = checkUserPath(from, fromOut, cap);
     if (e != PolicyError::kOk) return e;
     e = checkUserPath(to, toOut, cap);
     if (e != PolicyError::kOk) return e;
     if (isUserRootItself(fromOut) || isUserRootItself(toOut)) return PolicyError::kForbiddenPath;
-    const bool fromSd = vfs::pathHasPrefix(fromOut, vfs::kSdMountPoint);
-    const bool toSd = vfs::pathHasPrefix(toOut, vfs::kSdMountPoint);
-    if (fromSd != toSd) return PolicyError::kCrossMount;
+    uint8_t fromNum = 0u, toNum = 0u;
+    const bool fromSd = vfs::parseSdPartitionPath(fromOut, &fromNum);
+    const bool toSd = vfs::parseSdPartitionPath(toOut, &toNum);
+    if (fromSd != toSd || (fromSd && fromNum != toNum)) return PolicyError::kCrossMount;
     if (vfs::pathHasPrefix(toOut, fromOut)) return PolicyError::kBadPath;
     return PolicyError::kOk;
 }

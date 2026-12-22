@@ -1,6 +1,7 @@
 #pragma once
 
 #include "screen.h"
+#include "i18n_generated.h"
 #include "widgets.h"
 
 namespace apps {
@@ -23,20 +24,33 @@ public:
 private:
     static constexpr uint16_t kDlgActions = 201u;
     static constexpr uint16_t kDlgDeleteConfirm = 202u;
+    enum SimpleView : uint8_t { kSimpleNone = 0, kSimpleRoot = 1, kSimpleInternal = 2, kSimpleDir = 3 };
 
     runtime::FilesWorkspace* workspace() const;
     void mountAndReload(runtime::ScreenContext& ctx, const char* dir, uint16_t restoreSelection);
     void releaseWorkspace(runtime::ScreenContext& ctx);
     void reloadDir(runtime::ScreenContext& ctx, const char* dir);
+    void reloadSimpleRoot(runtime::ScreenContext& ctx);
+    void reloadSimpleInternal(runtime::ScreenContext& ctx);
+    void resetToRoot(runtime::ScreenContext& ctx, uint16_t focusRow);
     void syncList(core::Rect viewport);
     bool buildSelectedPath(char* out, size_t cap) const;
     void openFileActionSheet(runtime::ScreenContext& ctx);
+    bool guardStorageDuringAction(runtime::ScreenContext& ctx);
+    bool findSimplePartition(uint8_t number, core::PartitionInfo& out) const;
+    const char* partitionStateText(core::PartitionState state, services::i18n::Lang lang) const;
 
     const services::Config* cfg_ = nullptr;
+    const vfs::MountTable* vfs_ = nullptr;
+    core::ISdStorage* sd_ = nullptr;
     runtime::WorkArena* arenaRef_ = nullptr;
     runtime::ArenaHandle<runtime::FilesWorkspace> wsHandle_{};
     char savedDir_[128]{};
     uint16_t savedSelected_ = 0u;
+    uint8_t simpleView_ = kSimpleNone;
+    uint8_t simpleRootRows_ = 0u;
+    uint8_t simpleRootNumbers_[5]{};
+    mutable char simpleTitle_[36]{};
     uikit::ListView list_{};
     core::Rect lastViewport_{};
 };

@@ -61,6 +61,9 @@ public:
     WorkArena& arena() { return arena_; }
     vfs::MountTable* vfs() { return vfs_; }
     const vfs::MountTable* vfs() const { return vfs_; }
+    void setSdStorage(core::ISdStorage* storage) { sdStorage_ = storage; }
+    core::ISdStorage* sdStorage() { return sdStorage_; }
+    const core::ISdStorage* sdStorage() const { return sdStorage_; }
     core::CommandQueue<8>& commands() { return commands_; }
     uint32_t maxTaskUs() const { return maxTaskUs_; }
     core::TaskRunner& tasks() { return tasks_; }
@@ -128,8 +131,11 @@ private:
     void syncSystemBar();
     void handleQuickHold();
     bool enterTransferMode();
+    void syncSdState();
+    void setSdReadOnly(bool readOnly);
 
     vfs::MountTable* vfs_ = nullptr;
+    core::ISdStorage* sdStorage_ = nullptr;
     uint32_t maxTaskUs_ = 0u;
     const core::IResourceTelemetry* telemetry_ = nullptr;
     RuntimeHooks hooks_{};

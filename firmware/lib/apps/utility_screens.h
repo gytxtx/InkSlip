@@ -104,8 +104,11 @@ public:
         kQuickHold,
         kRightKeyPin,
         kRtcChip,
+        kSdEnabled,
+        kSdMaxFreq,
         kBatteryCal,
         kLanguage,
+        kFileManagerMode,
         kStartupScreen,
         kClearCache,
         kDeviceInfo,
@@ -149,6 +152,8 @@ private:
     static constexpr uint16_t kDlgHour = 420u;
     static constexpr uint16_t kDlgMinute = 421u;
     static constexpr uint16_t kDlgUiFont = 422u;
+    static constexpr uint16_t kDlgSdMaxFreq = 423u;
+    static constexpr uint16_t kDlgFileManagerMode = 424u;
     telemetry::DateTime editUtc_{};
 
     uint16_t activeItemCount() const;

@@ -68,6 +68,32 @@ export function HardwareTab({ t, draft, setField }: SettingsFormProps) {
         checked={draft.lowPowerIdle}
         onChange={(checked) => setField('lowPowerIdle', checked)}
       />
+      <ToggleField
+        label={t.settings.lblSdEnabled}
+        checked={draft.sdEnabled}
+        onChange={(checked) => setField('sdEnabled', checked)}
+      />
+      <SelectField
+        label={t.settings.lblSdMaxFreq}
+        value={draft.sdMaxFreq}
+        options={[
+          { value: '4mhz', label: t.settings.optSd4MHz },
+          { value: '1mhz', label: t.settings.optSd1MHz },
+          { value: '400khz', label: t.settings.optSd400kHz },
+        ]}
+        onChange={(value) => setField('sdMaxFreq', value as PublicConfig['sdMaxFreq'])}
+      />
+      <SelectField
+        label={t.settings.lblFileManagerMode}
+        value={draft.fileManagerMode}
+        options={[
+          { value: 'directory', label: t.settings.optFmDirectory },
+          { value: 'simple', label: t.settings.optFmSimple },
+        ]}
+        onChange={(value) =>
+          setField('fileManagerMode', value as PublicConfig['fileManagerMode'])
+        }
+      />
 
       <FieldGroup title={t.settings.secTimeRegion} />
 

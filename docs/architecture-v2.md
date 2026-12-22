@@ -78,7 +78,7 @@ ESP8266 是基线目标。共享逻辑使用纯 C++17，在 `firmware/lib/` 内�
 
 ### VFS 路径和写入边界
 
-[路径定义](../firmware/lib/vfs/fhs_paths.h)与[挂载表](../firmware/lib/vfs/mount_table.cpp)统一内部 LittleFS 和外部 MicroSD。绝对路径规整时合并重复分隔符、去除 `.`，拒绝 `..`、反斜杠、控制字符和溢出。移动时检查两端。SD 离线时禁止落到内部同名目录。正常挂载失败不自动格式化。
+[路径定义](../firmware/lib/vfs/fhs_paths.h)与[挂载表](../firmware/lib/vfs/mount_table.cpp)统一内部 LittleFS 和外部 MicroSD 各分区。绝对路径规整时合并重复分隔符、去除 `.`，拒绝 `..`、反斜杠、控制字符和溢出。移动时检查两端并拒绝跨分区。SD 离线时禁止落到内部同名目录。正常挂载失败不自动格式化。
 
 | 路径 | 所有者与恢复语义 |
 | --- | --- |
@@ -88,11 +88,11 @@ ESP8266 是基线目标。共享逻辑使用纯 C++17，在 `firmware/lib/` 内�
 | `/var/state/weather.bin`、`memo.bin`、`wallpaper.bin` | 天气与 MemoSlip 使用记录存储，壁纸为独立裸帧文件 |
 | `/var/cache/idx/` | 可清理和重建的 PageIndex，损坏时独立丢弃 |
 | `/books/`、`/fonts/` | 内部用户书籍与字库 |
-| `/mnt/sd/` | 外部用户区，阅读时只读，传书时才开放写入。FAT 替换需同时容纳新旧文件，断电恢复需检查 `.old` 和 `.part` |
+| `/mnt/mmcblk0pN/` | 外部 MicroSD 分区，阅读时只读，传书时才开放写入。FAT 替换需同时容纳新旧文件，断电恢复需检查 `.old` 和 `.part` |
 
 FileBrowser 和通用文件接口只暴露最后两行的用户区。`/etc`、`/usr`、`/var` 对通用操作隐藏。见 [ADR-0009](adr/0009-linux-fhs-vfs-layout.md) 和 [ADR-0020](adr/0020-esp8266-flash-and-recovery.md)。
 
-**已决策、待实现**　[P2 多分区支持](roadmap.md#多分区与简易模式)将把上表中的单卷路径替换为 `/mnt/mmcblk0pN/`，不保留旧路径别名。FileBrowser 与通用文件接口按挂载表逐卷授权，`/mnt` 本身不开放通用读写。详见 [ADR-0009](adr/0009-linux-fhs-vfs-layout.md#microsd-多分区挂载)。
+**多分区挂载**　[ADR-0009 修订](adr/0009-linux-fhs-vfs-layout.md#microsd-多分区挂载)已实现为 [partition_table.cpp](../firmware/lib/vfs/partition_table.cpp) 和 [VfsSd](../firmware/src/drivers/vfs_sd.cpp)：解析 MBR 主分区、扩展/EBR 逻辑分区和默认 superfloppy，保留 Linux 分区号空缺；仅支持 FAT12/16/32，GPT 与 exFAT 明确拒绝。最多保留前 4 个受支持分区，按起始 LBA 排序展示，最多并行缓存 2 个 FAT 卷并在访问第三卷时按 LRU 切换（上传写流固定卷且禁止淘汰）。`/mnt/sd` 旧路径失效，不设别名；`/mnt` 本身不开放通用读写。文件管理器提供目录/简易模式和容量摘要，`/api/system` 返回分区状态与容量，`/api/fs` 按挂载表逐卷授权。硬件验证项 HW-05 仍待实机完成。
 
 ### 从 TXT 到 Book Page
 

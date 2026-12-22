@@ -678,6 +678,8 @@ constexpr SettingsScreen::SettingId kGrpHardwareItems[] = {
     SettingsScreen::SettingId::kQuickHold,
     SettingsScreen::SettingId::kRightKeyPin,
     SettingsScreen::SettingId::kRtcChip,
+    SettingsScreen::SettingId::kSdEnabled,
+    SettingsScreen::SettingId::kSdMaxFreq,
     SettingsScreen::SettingId::kBatteryCal,
     SettingsScreen::SettingId::kClockFormat,
     SettingsScreen::SettingId::kClockMinimal,
@@ -688,6 +690,7 @@ constexpr SettingsScreen::SettingId kGrpHardwareItems[] = {
 };
 constexpr SettingsScreen::SettingId kGrpSystemItems[] = {
     SettingsScreen::SettingId::kLanguage,
+    SettingsScreen::SettingId::kFileManagerMode,
     SettingsScreen::SettingId::kStartupScreen,
     SettingsScreen::SettingId::kClearCache,
     SettingsScreen::SettingId::kDeviceInfo,
@@ -745,18 +748,87 @@ const char* settingsRightKeyPinLabel(uint8_t val, services::i18n::Lang lang) {
     }
 }
 
+const char* settingsSdMaxFreqLabel(uint8_t val, services::i18n::Lang lang) {
+    using services::i18n::StrId;
+    using services::i18n::tr;
+    switch (static_cast<services::SdMaxFreq>(val)) {
+        case services::SdMaxFreq::k1MHz: return tr(lang, StrId::kSettingsSdFreq1MHz);
+        case services::SdMaxFreq::k400kHz: return tr(lang, StrId::kSettingsSdFreq400kHz);
+        case services::SdMaxFreq::k4MHz:
+        default: return tr(lang, StrId::kSettingsSdFreq4MHz);
+    }
+}
+
+const char* settingsFileManagerModeLabel(uint8_t val, services::i18n::Lang lang) {
+    return val == static_cast<uint8_t>(services::FileManagerMode::kSimple)
+               ? services::i18n::tr(lang, services::i18n::StrId::kSettingsFmSimple)
+               : services::i18n::tr(lang, services::i18n::StrId::kSettingsFmDirectory);
+}
+
+// Formats up to four partition capacity/state lines for the Device Info box.
+void appendPartitionSummary(const runtime::ScreenContext& ctx, services::i18n::Lang lang,
+                            char* out, size_t cap, size_t& used) {
+    if (used >= cap) return;
+    if (!ctx.sdStorage) {
+        const char* sdState = services::i18n::tr(
+            lang, ctx.state.sdMounted ? services::i18n::StrId::kDeviceSdReady
+                                      : services::i18n::StrId::kDeviceSdNone);
+        const int n = std::snprintf(out + used, cap - used, "  SD: %s", sdState);
+        if (n > 0) used += static_cast<size_t>(n) < cap - used ? static_cast<size_t>(n) : cap - used - 1u;
+        return;
+    }
+    const uint8_t count = ctx.sdStorage->partitionCount();
+    if (ctx.sdStorage->tableState() == core::SdTableState::kUnsupported) {
+        const int n = std::snprintf(out + used, cap - used, "\n%s: %s",
+                                    services::i18n::tr(lang, services::i18n::StrId::kSettingsSdEnabled),
+                                    services::i18n::tr(lang, services::i18n::StrId::kFilesSdTableUnsupported));
+        if (n > 0) used += static_cast<size_t>(n) < cap - used ? static_cast<size_t>(n) : cap - used - 1u;
+        return;
+    }
+    const uint8_t limit = count > vfs::kMaxSdPartitions ? vfs::kMaxSdPartitions : count;
+    for (uint8_t i = 0u; i < limit && used + 8u < cap; ++i) {
+        core::PartitionInfo info{};
+        if (!ctx.sdStorage->partitionAt(i, info)) continue;
+        const char* stateText = nullptr;
+        char partLabel[24]{};
+        if (info.state == core::PartitionState::kMounted) {
+            const double total = static_cast<double>(info.totalBytes) / (1024.0 * 1024.0);
+            const double free = static_cast<double>(info.freeBytes) / (1024.0 * 1024.0);
+            std::snprintf(partLabel, sizeof(partLabel), "p%u %.1f/%.1fM",
+                          static_cast<unsigned>(info.number), free, total);
+        } else {
+            std::snprintf(partLabel, sizeof(partLabel), "p%u", static_cast<unsigned>(info.number));
+            switch (info.state) {
+                case core::PartitionState::kUnsupportedFs:
+                    stateText = services::i18n::tr(lang, services::i18n::StrId::kFilesSdUnsupportedFs);
+                    break;
+                case core::PartitionState::kLimitExceeded:
+                    stateText = services::i18n::tr(lang, services::i18n::StrId::kFilesSdLimitExceeded);
+                    break;
+                default:
+                    stateText = services::i18n::tr(lang, services::i18n::StrId::kFilesSdMountFailed);
+                    break;
+            }
+        }
+        const int n = stateText
+                          ? std::snprintf(out + used, cap - used, "\n%s: %s", partLabel, stateText)
+                          : std::snprintf(out + used, cap - used, "\n%s", partLabel);
+        if (n > 0) used += static_cast<size_t>(n) < cap - used ? static_cast<size_t>(n) : cap - used - 1u;
+    }
+}
+
 // Deterministic bounded scan of user/SD external font files (each local buffer <= 256 B).
 // Visits (index 1..maxOpts-1, fullPath) for each discovered .rfnt file plus activePath if custom.
 template <typename Visitor>
-void visitExternalFontCandidates(const vfs::MountTable& vfs, const char* activeFontPath, Visitor&& visit) {
-    const char* dirs[2] = {vfs::kFontsDir, vfs::kSdFontsDir};
+void visitExternalFontCandidates(const vfs::MountTable& vfs, const core::ISdStorage* sdStorage,
+                                 const char* activeFontPath, Visitor&& visit) {
     uint8_t idx = 1u;
     bool activeSeen = (!activeFontPath || activeFontPath[0] == '\0');
     core::VfsDirEntry entries[3]{};  // 3 * ~72 B = 216 B (< 256 B stack limit)
     char fullPath[96]{};
 
-    for (const char* dir : dirs) {
-        if (idx >= uikit::OptionPicker::kMaxOptions) break;
+    auto scanDir = [&](const char* dir) {
+        if (idx >= uikit::OptionPicker::kMaxOptions) return;
         const size_t n = vfs.listDir(dir, entries, 3u);
         for (size_t i = 0; i < n && idx < uikit::OptionPicker::kMaxOptions; ++i) {
             if (entries[i].isDir || !vfs::hasExtensionIgnoreCase(entries[i].name, ".rfnt")) continue;
@@ -764,6 +836,16 @@ void visitExternalFontCandidates(const vfs::MountTable& vfs, const char* activeF
             if (!activeSeen && std::strcmp(activeFontPath, fullPath) == 0) activeSeen = true;
             visit(idx, fullPath);
             ++idx;
+        }
+    };
+    scanDir(vfs::kFontsDir);
+    if (sdStorage) {
+        const uint8_t count = sdStorage->partitionCount();
+        for (uint8_t i = 0u; i < count && idx < uikit::OptionPicker::kMaxOptions; ++i) {
+            core::PartitionInfo info{};
+            if (!sdStorage->partitionAt(i, info) || info.state != core::PartitionState::kMounted) continue;
+            char sdFonts[48]{};
+            if (std::snprintf(sdFonts, sizeof(sdFonts), "%s/fonts", info.path) > 0) scanDir(sdFonts);
         }
     }
     if (!activeSeen && idx < uikit::OptionPicker::kMaxOptions) {
@@ -857,7 +939,7 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
                 } else if (v > 0) {
                     char picked[sizeof(ctx.config.activeFontPath)]{};
-                    visitExternalFontCandidates(ctx.vfs, ctx.config.activeFontPath,
+                    visitExternalFontCandidates(ctx.vfs, ctx.sdStorage, ctx.config.activeFontPath,
                                                 [&](uint8_t idx, const char* path) {
                                                     if (static_cast<int16_t>(idx) == v) {
                                                         std::snprintf(picked, sizeof(picked), "%s", path);
@@ -876,7 +958,7 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
                 } else if (v > 0) {
                     char picked[sizeof(ctx.config.activeUiFontPath)]{};
-                    visitExternalFontCandidates(ctx.vfs, ctx.config.activeUiFontPath,
+                    visitExternalFontCandidates(ctx.vfs, ctx.sdStorage, ctx.config.activeUiFontPath,
                                                 [&](uint8_t idx, const char* path) {
                                                     if (static_cast<int16_t>(idx) == v) {
                                                         std::snprintf(picked, sizeof(picked), "%s", path);
@@ -921,6 +1003,18 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                 if (v >= 0 && v <= 2) {
                     ctx.config.rightKeyPin = static_cast<uint8_t>(v);
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                }
+                break;
+            case kDlgSdMaxFreq:
+                if (v >= 0 && v <= 2) {
+                    ctx.config.sdMaxFreq = static_cast<uint8_t>(v);
+                    save();
+                }
+                break;
+            case kDlgFileManagerMode:
+                if (v >= 0 && v <= 1) {
+                    ctx.config.fileManagerMode = static_cast<uint8_t>(v);
+                    save();
                 }
                 break;
             case kDlgBatteryDisplay:
@@ -1050,7 +1144,7 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     opts[0] = optBuf[0];
                     uint8_t count = 1u;
                     uint8_t cur = 0u;
-                    visitExternalFontCandidates(ctx.vfs, ctx.config.activeFontPath,
+                    visitExternalFontCandidates(ctx.vfs, ctx.sdStorage, ctx.config.activeFontPath,
                                                 [&](uint8_t idx, const char* path) {
                                                     if (idx < uikit::OptionPicker::kMaxOptions) {
                                                         std::snprintf(optBuf[idx], sizeof(optBuf[idx]),
@@ -1075,7 +1169,7 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     opts[0] = optBuf[0];
                     uint8_t count = 1u;
                     uint8_t cur = 0u;
-                    visitExternalFontCandidates(ctx.vfs, ctx.config.activeUiFontPath,
+                    visitExternalFontCandidates(ctx.vfs, ctx.sdStorage, ctx.config.activeUiFontPath,
                                                 [&](uint8_t idx, const char* path) {
                                                     if (idx < uikit::OptionPicker::kMaxOptions) {
                                                         std::snprintf(optBuf[idx], sizeof(optBuf[idx]),
@@ -1197,6 +1291,32 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
                     ctx.compositor.invalidate(list_.rowRect(list_.selected()));
                     break;
+                case SettingId::kSdEnabled:
+                    ctx.config.sdEnabled = !ctx.config.sdEnabled;
+                    save();
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
+                    break;
+                case SettingId::kSdMaxFreq: {
+                    const char* freqs[] = {
+                        tr(lang, StrId::kSettingsSdFreq4MHz),
+                        tr(lang, StrId::kSettingsSdFreq1MHz),
+                        tr(lang, StrId::kSettingsSdFreq400kHz),
+                    };
+                    ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::OptionPicker>(
+                        kDlgSdMaxFreq, tr(lang, StrId::kSettingsSdMaxFreq), freqs, 3u,
+                        ctx.config.sdMaxFreq < 3u ? ctx.config.sdMaxFreq : 0u));
+                    break;
+                }
+                case SettingId::kFileManagerMode: {
+                    const char* modes[] = {
+                        tr(lang, StrId::kSettingsFmDirectory),
+                        tr(lang, StrId::kSettingsFmSimple),
+                    };
+                    ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::OptionPicker>(
+                        kDlgFileManagerMode, tr(lang, StrId::kSettingsFileManagerMode), modes, 2u,
+                        ctx.config.fileManagerMode < 2u ? ctx.config.fileManagerMode : 0u));
+                    break;
+                }
                 case SettingId::kBatteryCal:
                     ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::StepperDialog>(
                         kDlgBatteryCal, tr(lang, StrId::kSettingsBatteryCal),
@@ -1296,21 +1416,23 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                                                : (ctx.vfs.stat(vfs::kSystemDefaultFont).exists
                                                       ? vfs::baseName(vfs::kSystemDefaultFont)
                                                       : tr(lang, StrId::kDeviceFontEmergency));
-                    const char* sdState = tr(lang, ctx.state.sdMounted ? StrId::kDeviceSdReady
-                                                                       : StrId::kDeviceSdNone);
-                    char body[116]{};
+                    char body[220]{};
+                    int written = 0;
                     if (ctx.state.batteryValid) {
-                        std::snprintf(body, sizeof(body), "%s: v2  SD: %s\n%s: %.24s\n%s: %u%% (%.2fV)",
-                                      tr(lang, StrId::kDeviceTagFw), sdState,
-                                      tr(lang, StrId::kDeviceTagFont), fontName,
-                                      tr(lang, StrId::kDeviceTagBat),
-                                      static_cast<unsigned>(ctx.state.batteryPct),
-                                      static_cast<double>(ctx.state.batteryVolts));
+                        written = std::snprintf(body, sizeof(body), "%s: v2\n%s: %.24s\n%s: %u%% (%.2fV)",
+                                                tr(lang, StrId::kDeviceTagFw),
+                                                tr(lang, StrId::kDeviceTagFont), fontName,
+                                                tr(lang, StrId::kDeviceTagBat),
+                                                static_cast<unsigned>(ctx.state.batteryPct),
+                                                static_cast<double>(ctx.state.batteryVolts));
                     } else {
-                        std::snprintf(body, sizeof(body), "%s: v2  SD: %s\n%s: %.24s",
-                                      tr(lang, StrId::kDeviceTagFw), sdState,
-                                      tr(lang, StrId::kDeviceTagFont), fontName);
+                        written = std::snprintf(body, sizeof(body), "%s: v2\n%s: %.24s",
+                                                tr(lang, StrId::kDeviceTagFw),
+                                                tr(lang, StrId::kDeviceTagFont), fontName);
                     }
+                    size_t used = written > 0 && static_cast<size_t>(written) < sizeof(body)
+                                      ? static_cast<size_t>(written) : 0u;
+                    appendPartitionSummary(ctx, lang, body, sizeof(body), used);
                     ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::MessageBox>(
                         kDlgDeviceInfo, tr(lang, StrId::kDeviceTitle), body,
                         tr(lang, StrId::kCommonOk), gfx::icons::kInfo16));
@@ -1503,6 +1625,20 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                 return {tr(lang, StrId::kSettingsRtcChip),
                         (cfg_ && cfg_->rtcChip == 1u) ? "RX8025T" : "BL8025T",
                         gfx::icons::kClock16, false, false};
+            case SettingId::kSdEnabled: {
+                const bool on = cfg_ && cfg_->sdEnabled;
+                return {tr(lang, StrId::kSettingsSdEnabled),
+                        on ? tr(lang, StrId::kCommonOn) : tr(lang, StrId::kCommonOff),
+                        gfx::icons::kInfo16, on, false};
+            }
+            case SettingId::kSdMaxFreq:
+                return {tr(lang, StrId::kSettingsSdMaxFreq),
+                        settingsSdMaxFreqLabel(cfg_ ? cfg_->sdMaxFreq : 0u, lang),
+                        gfx::icons::kClock16, false, true};
+            case SettingId::kFileManagerMode:
+                return {tr(lang, StrId::kSettingsFileManagerMode),
+                        settingsFileManagerModeLabel(cfg_ ? cfg_->fileManagerMode : 0u, lang),
+                        gfx::icons::kList16, false, true};
             case SettingId::kBatteryCal: {
                 const int16_t mv = cfg_ ? cfg_->batteryCalMv : 0;
                 std::snprintf(valBuf, sizeof(valBuf), mv > 0 ? "+%d mV" : "%d mV", static_cast<int>(mv));

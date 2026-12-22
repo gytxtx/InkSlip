@@ -77,8 +77,8 @@ void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeH
     if (vfs_) {
         vfs::VfsRecordStore weatherStore(*vfs_, vfs::kWeatherStatePath);
         (void)services::WeatherStore::load(weatherStore, state_.weather);
-        state_.sdMounted = vfs_->isMounted(vfs::kSdMountPoint);
     }
+    syncSdState();
     pendingApp_ = config_.lastApp;
     lastAppRetry_ = false;
     lastAppChangedMs_ = 0;
@@ -89,7 +89,44 @@ void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeH
 
 ScreenContext AppRuntime::makeContext() {
     return {state_, config_, commands_, compositor_, overlaySlot_,
-            *vfs_, arena_, registry_, tasks_, readingRun_, autoTurn_, activeScreenGen_};
+            *vfs_, arena_, registry_, tasks_, readingRun_, autoTurn_, activeScreenGen_,
+            sdStorage_};
+}
+
+void AppRuntime::syncSdState() {
+    if (sdStorage_) {
+        state_.sdMounted = sdStorage_->anyMounted();
+        return;
+    }
+    if (!vfs_) {
+        state_.sdMounted = false;
+        return;
+    }
+    bool any = false;
+    const size_t mounts = vfs_->mountCount();
+    for (size_t i = 0u; i < mounts; ++i) {
+        const char* prefix = vfs_->mountPrefixAt(i);
+        if (prefix && vfs::isSdPartitionRoot(prefix) && vfs_->isMounted(prefix)) {
+            any = true;
+            break;
+        }
+    }
+    state_.sdMounted = any;
+}
+
+void AppRuntime::setSdReadOnly(bool readOnly) {
+    if (sdStorage_) {
+        sdStorage_->setReadOnly(readOnly);
+        return;
+    }
+    if (!vfs_) return;
+    const size_t mounts = vfs_->mountCount();
+    for (size_t i = 0u; i < mounts; ++i) {
+        const char* prefix = vfs_->mountPrefixAt(i);
+        if (prefix && vfs::isSdPartitionRoot(prefix)) {
+            (void)vfs_->setReadOnly(prefix, readOnly);
+        }
+    }
 }
 
 void AppRuntime::dismissActiveOverlay() {
@@ -377,9 +414,7 @@ bool AppRuntime::enterTransferMode() {
     if (!mod || !pushScreen(mod->screen, false)) return false;
     state_.transferActive = true;
     powerState_ = services::PowerState::kTransfer;
-    if (vfs_ && vfs_->isMounted(vfs::kSdMountPoint)) {
-        (void)vfs_->setReadOnly(vfs::kSdMountPoint, false);
-    }
+    setSdReadOnly(false);
     syncSystemBar();
     if (hooks_.onEnterTransfer) hooks_.onEnterTransfer(hooks_.userData);
     return true;
@@ -572,7 +607,7 @@ void AppRuntime::processCommands() {
                 (void)enterTransferMode();
                 break;
             case core::CommandType::kExitTransfer:
-                if (vfs_) (void)vfs_->setReadOnly(vfs::kSdMountPoint, true);
+                setSdReadOnly(true);
                 if (state_.transferActive) {
                     state_.transferActive = false;
                     powerState_ = services::PowerState::kActive;
@@ -607,6 +642,7 @@ void AppRuntime::tick(uint32_t nowMs) {
     const uint32_t deltaMs = nowMs >= lastTickMs_ ? (nowMs - lastTickMs_) : 0u;
     lastTickMs_ = nowMs;
     state_.nowMs = nowMs;
+    if (sdStorage_) syncSdState();
 
     compositor_.tick(nowMs);
     if (!lastAppRetry_ && !state_.transferActive && nowMs - lastAppChangedMs_ >= 5000u &&
@@ -722,7 +758,7 @@ bool AppRuntime::prepareShutdown(core::SleepReason reason, bool clearScreen) {
     state_.readingRunSeconds = readingRun_.activeSeconds();
     state_.readingRunPages = readingRun_.pagesTurned();
     state_.autoTurnActive = false;
-    if (vfs_) (void)vfs_->setReadOnly(vfs::kSdMountPoint, true);
+    setSdReadOnly(true);
     if (state_.transferActive) {
         state_.transferActive = false;
         if (hooks_.onExitTransfer) hooks_.onExitTransfer(hooks_.userData);

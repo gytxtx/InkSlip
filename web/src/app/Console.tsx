@@ -240,7 +240,7 @@ export function Console({
             {tab === 'files' && (
               <FilesPanel
                 t={t}
-                sdMounted={Boolean(system?.sdMounted)}
+                partitions={system?.partitions ?? []}
                 onToast={notify}
                 onConfirm={ask}
               />

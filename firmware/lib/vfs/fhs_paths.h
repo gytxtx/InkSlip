@@ -25,10 +25,47 @@ inline constexpr char kPageIndexDir[] = "/var/cache/idx";
 inline constexpr char kBooksDir[] = "/books";
 inline constexpr char kFontsDir[] = "/fonts";
 inline constexpr char kFontsDefaultFont[] = "/fonts/fusion12.rfnt";
-inline constexpr char kSdMountPoint[] = "/mnt/sd";
-inline constexpr char kSdBooksDir[] = "/mnt/sd/books";
-inline constexpr char kSdFontsDir[] = "/mnt/sd/fonts";
-inline constexpr char kSdDefaultFont[] = "/mnt/sd/fonts/fusion12.rfnt";
+inline constexpr char kSdMountPrefix[] = "/mnt/mmcblk0p";
+inline constexpr uint8_t kMaxSdPartitions = 4u;
+
+inline bool formatSdPartitionPath(uint8_t number, char* out, size_t cap) {
+    if (!out || cap == 0u || number == 0u) return false;
+    const int written = std::snprintf(out, cap, "%s%u", kSdMountPrefix, static_cast<unsigned>(number));
+    return written > 0 && static_cast<size_t>(written) < cap;
+}
+
+// Parses "/mnt/mmcblk0pN[/...]" strictly; returns false for /mnt itself, /mnt/sd and forged suffixes.
+inline bool parseSdPartitionPath(const char* normalizedPath, uint8_t* numberOut = nullptr) {
+    if (!normalizedPath) return false;
+    const size_t prefixLen = sizeof(kSdMountPrefix) - 1u;
+    if (std::strncmp(normalizedPath, kSdMountPrefix, prefixLen) != 0) return false;
+    const char* p = normalizedPath + prefixLen;
+    if (*p < '1' || *p > '9') return false;
+    uint16_t value = 0u;
+    while (*p >= '0' && *p <= '9') {
+        value = static_cast<uint16_t>(value * 10u + static_cast<uint16_t>(*p - '0'));
+        if (value > 255u) return false;
+        ++p;
+    }
+    if (*p != '\0' && *p != '/') return false;
+    if (numberOut) *numberOut = static_cast<uint8_t>(value);
+    return value > 0u;
+}
+
+inline bool isSdPartitionRoot(const char* normalizedPath) {
+    if (!normalizedPath) return false;
+    const size_t prefixLen = sizeof(kSdMountPrefix) - 1u;
+    if (std::strncmp(normalizedPath, kSdMountPrefix, prefixLen) != 0) return false;
+    const char* p = normalizedPath + prefixLen;
+    if (*p < '1' || *p > '9') return false;
+    uint16_t value = 0u;
+    while (*p >= '0' && *p <= '9') {
+        value = static_cast<uint16_t>(value * 10u + static_cast<uint16_t>(*p - '0'));
+        if (value > 255u) return false;
+        ++p;
+    }
+    return value > 0u && *p == '\0';
+}
 
 // Normalize a VFS path into canonical form:
 // - Must start with '/' (or relative is rejected)
@@ -82,7 +119,7 @@ inline bool pathHasPrefix(const char* normalizedPath, const char* prefix) {
 inline bool isUserVisiblePath(const char* normalizedPath) {
     return pathHasPrefix(normalizedPath, kBooksDir) ||
            pathHasPrefix(normalizedPath, kFontsDir) ||
-           pathHasPrefix(normalizedPath, kSdMountPoint);
+           parseSdPartitionPath(normalizedPath);
 }
 
 // System-internal directories isolated from FileBrowser and generic /api/fs writes.

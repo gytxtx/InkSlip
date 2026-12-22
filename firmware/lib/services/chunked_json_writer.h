@@ -60,6 +60,17 @@ public:
         while (n > 0u) put(tmp[--n]);
     }
 
+    void u64(uint64_t v) {
+        beforeValue();
+        char tmp[20];
+        size_t n = 0u;
+        do {
+            tmp[n++] = static_cast<char>('0' + (v % 10u));
+            v /= 10u;
+        } while (v != 0u);
+        while (n > 0u) put(tmp[--n]);
+    }
+
     void i32(int32_t v) {
         if (v < 0) {
             beforeValue();

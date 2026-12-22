@@ -57,6 +57,7 @@ struct ScreenContext {
     services::ReadingRun& readingRun;
     services::AutoTurnController& autoTurn;
     uint32_t screenGeneration;
+    core::ISdStorage* sdStorage;
 };
 
 // Base interface for all top-level and pushed Screens (GLOSSARY: Screen, ADR-0014).

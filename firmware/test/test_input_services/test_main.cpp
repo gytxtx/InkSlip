@@ -207,7 +207,7 @@ void test_streaming_config_store_roundtrip_and_backup_recovery() {
     cfg.orientation = static_cast<uint8_t>(services::Orientation::kPortrait);
     cfg.utcOffsetMinutes = 480;
     std::snprintf(cfg.wifiSsid, sizeof(cfg.wifiSsid), "HomeWiFi");
-    std::snprintf(cfg.lastBookPath, sizeof(cfg.lastBookPath), "/mnt/sd/books/three-body.txt");
+    std::snprintf(cfg.lastBookPath, sizeof(cfg.lastBookPath), "/mnt/mmcblk0p1/books/three-body.txt");
     cfg.lastBookOffset = 12345u;
 
     // Save v1, then save v2 so .bak holds v1
@@ -219,7 +219,7 @@ void test_streaming_config_store_roundtrip_and_backup_recovery() {
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::Orientation::kPortrait), loaded.orientation);
     TEST_ASSERT_EQUAL_INT16(480, loaded.utcOffsetMinutes);
     TEST_ASSERT_EQUAL_STRING("HomeWiFi", loaded.wifiSsid);
-    TEST_ASSERT_EQUAL_STRING("/mnt/sd/books/three-body.txt", loaded.lastBookPath);
+    TEST_ASSERT_EQUAL_STRING("/mnt/mmcblk0p1/books/three-body.txt", loaded.lastBookPath);
     TEST_ASSERT_EQUAL_UINT32(12345u, loaded.lastBookOffset);
 
     // Save modified copy so previous valid copy moves to /etc/config.cfg.bak
@@ -427,13 +427,17 @@ void test_config_v2_migrates_with_empty_ui_font_path() {
     TEST_ASSERT_EQUAL_STRING("/fonts/legacy.rfnt", loaded.activeFontPath);
     TEST_ASSERT_EQUAL_STRING("", loaded.activeUiFontPath);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LayoutPreset::kCompact), loaded.layout);
+    TEST_ASSERT_TRUE(loaded.sdEnabled);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::SdMaxFreq::k4MHz), loaded.sdMaxFreq);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kDirectory),
+                            loaded.fileManagerMode);
 
     TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, loaded));
     char header[16]{};
     TEST_ASSERT_EQUAL_UINT(sizeof(header), vfs.readAt(vfs::kConfigPath, 0u,
                                                       reinterpret_cast<uint8_t*>(header),
                                                       sizeof(header)));
-    TEST_ASSERT_EQUAL_INT(0, std::strncmp(header, "# version=3", 11));
+    TEST_ASSERT_EQUAL_INT(0, std::strncmp(header, "# version=4", 11));
 }
 
 void test_auto_turn_and_reading_run_services() {

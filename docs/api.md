@@ -66,10 +66,13 @@ Invoke-RestMethod -Uri "$base/api/fs/file?path=$path" -Headers $headers -OutFile
 | `timeRegion` | `fixed`（默认，使用 `utcOffsetMinutes`）、`Asia/Shanghai` 或 `Europe/Berlin`。仅影响显示 |
 | `autoSyncTime`、`ntpServer` | 默认关闭。开启后每次传书会话仅在 STA 连通时尝试一次，服务器留空使用 `pool.ntp.org`。有效的手动校时请求优先于该次自动校时 |
 | `showBarClock`、`showBarStorage`、`showBarNetwork`、`showBarBattery` | 顶栏时间、SD、网络、电量开关，默认均开启 |
+| `sdEnabled`、`sdMaxFreq`、`fileManagerMode` | `sdEnabled` 默认开启，关闭后禁用 SD 探测；`sdMaxFreq` 取 `4mhz`、`1mhz` 或 `400khz`；`fileManagerMode` 取 `directory`（默认）或 `simple`，只影响设备文件管理器 |
+
+`GET /api/system` 返回可选的 `partitions` 数组，每项包含 `number`、`path`、`label`、`state`（`mounted`、`unsupported_fs`、`mount_failed` 或 `limit_exceeded`）；仅 `mounted` 项带 `totalBytes` 与 `freeBytes`。`sdMounted` 表示至少有一个分区可用。
 
 ### 文件、书籍与字库
 
-只对 `/books`、`/fonts`、`/mnt/sd` 及其子路径操作。`/` 仅用于列出虚拟入口。路径必须以 `/` 开头，拒绝 `..`、反斜杠、控制字符和超长路径。移动时两端都要符合规则且位于同一挂载点。`/etc`、`/usr`、`/var` 由专用接口管理。
+只对 `/books`、`/fonts` 和挂载表中的 `/mnt/mmcblk0pN` 分区及其子路径操作。`/` 仅用于列出虚拟入口；旧 `/mnt/sd` 路径不再可用，`/mnt` 本身不开放。路径必须以 `/` 开头，拒绝 `..`、反斜杠、控制字符和超长路径。移动时两端都要符合规则且位于同一挂载点，跨分区移动返回 409。`/etc`、`/usr`、`/var` 由专用接口管理。
 
 | 方法和路径 | 输入或返回 |
 | --- | --- |
@@ -81,9 +84,9 @@ Invoke-RestMethod -Uri "$base/api/fs/file?path=$path" -Headers $headers -OutFile
 | `DELETE /api/fs` | `?path=…` 直接删除文件或空目录。不支持 `soft=1`，传入时返回 400 |
 | `GET /api/books/state` | `?path=…` 指向书籍文件，返回字节偏移、编码偏好和书签 |
 | `DELETE /api/books/state` | `?path=…`，移除进度和关联索引。应在原书仍可打开时执行，内容相同的副本也可能受影响 |
-| `GET /api/fonts` | 查看阅读与界面活动路径（`activePath`、`activeUiPath`；空值表示默认使用 `/usr/fonts/fusion12.rfnt`）和字库，依次扫描 `/usr/fonts`、`/fonts`、`/mnt/sd/fonts`，合计最多 16 项 |
+| `GET /api/fonts` | 查看阅读与界面活动路径（`activePath`、`activeUiPath`；空值表示默认使用 `/usr/fonts/fusion12.rfnt`）和字库，依次扫描 `/usr/fonts`、`/fonts` 及每个已挂载分区的 `/fonts`，合计最多 16 项 |
 | `PUT /api/fonts/active` | `{"path":"/fonts/custom.rfnt","target":"reading"}`，最多 220 B；`target` 为 `reading` 或 `ui`，缺省 `reading`。校验后请求保存选择 |
-| `POST /api/fonts/system` | 从设备已有文件安装系统字库，无需上传请求体。先找 `/mnt/sd/fonts/fusion12.rfnt`，不存在时再找 `/fonts/fusion12.rfnt` |
+| `POST /api/fonts/system` | 从设备已有文件安装系统字库，无需上传请求体。先找已挂载分区的 `/fonts/fusion12.rfnt`，不存在时再找 `/fonts/fusion12.rfnt` |
 
 **离线修复字库**　先[生成完整 RFNT](../tools/fonts/fusion-pixel/README.md)，再复制到卡的 `fonts/` 或经文件上传接口写入内部 `/fonts/`。检查卡上是否有优先级更高的旧文件。安装处理程序复制到 `/usr/fonts/.fusion12.tmp`，校验后改名发布。该接口当前没有接收直接上传的文件，也未传入预期的全文件校验值。安装后核对字库列表、活动路径并重开书验证。
 

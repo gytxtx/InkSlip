@@ -29,7 +29,61 @@ bool entryLess(const core::VfsDirEntry& a, const core::VfsDirEntry& b) {
 bool FileBrowser::isProtectedRootItself(const char* norm) {
     return std::strcmp(norm, kBooksDir) == 0 ||
            std::strcmp(norm, kFontsDir) == 0 ||
-           std::strcmp(norm, kSdMountPoint) == 0;
+           isSdPartitionRoot(norm);
+}
+
+size_t FileBrowser::appendMountedSdRoots(core::VfsDirEntry* out, size_t count,
+                                         size_t maxEntries) const {
+    struct SdRoot {
+        char path[32]{};
+        uint32_t lba = 0u;
+        uint8_t number = 0u;
+    };
+    SdRoot roots[kMaxSdPartitions]{};
+    size_t n = 0u;
+    if (sd_) {
+        const uint8_t total = sd_->partitionCount();
+        for (uint8_t i = 0u; i < total && n < kMaxSdPartitions; ++i) {
+            core::PartitionInfo info{};
+            if (!sd_->partitionAt(i, info) || info.state != core::PartitionState::kMounted) continue;
+            roots[n].number = info.number;
+            roots[n].lba = info.startLba;
+            std::snprintf(roots[n].path, sizeof(roots[n].path), "%s", info.path);
+            ++n;
+        }
+    } else {
+        const size_t mounts = vfs_.mountCount();
+        for (size_t i = 0u; i < mounts && n < kMaxSdPartitions; ++i) {
+            const char* prefix = vfs_.mountPrefixAt(i);
+            uint8_t num = 0u;
+            if (prefix && isSdPartitionRoot(prefix) && parseSdPartitionPath(prefix, &num)) {
+                std::snprintf(roots[n].path, sizeof(roots[n].path), "%s", prefix);
+                roots[n].number = num;
+                roots[n].lba = num;
+                ++n;
+            }
+        }
+    }
+    // Sort by start LBA ascending (fallback ordering uses partition number in lba).
+    for (size_t i = 1u; i < n; ++i) {
+        SdRoot key = roots[i];
+        size_t j = i;
+        while (j > 0u && (key.lba < roots[j - 1u].lba ||
+                          (key.lba == roots[j - 1u].lba && key.number < roots[j - 1u].number))) {
+            roots[j] = roots[j - 1u];
+            --j;
+        }
+        roots[j] = key;
+    }
+    for (size_t i = 0u; i < n && count < maxEntries; ++i) {
+        if (!vfs_.isMounted(roots[i].path)) continue;
+        out[count] = {};
+        // Directory-mode virtual names mirror existing "mnt/sd": no leading slash.
+        std::snprintf(out[count].name, sizeof(out[count].name), "%s", roots[i].path + 1);
+        out[count].isDir = true;
+        ++count;
+    }
+    return count;
 }
 
 void FileBrowser::sortEntries(core::VfsDirEntry* entries, size_t count) {
@@ -62,12 +116,7 @@ size_t FileBrowser::list(const char* vfsPath, core::VfsDirEntry* out, size_t max
             out[n].isDir = true;
             ++n;
         }
-        if (n < maxEntries && vfs_.isMounted(kSdMountPoint)) {
-            out[n] = {};
-            std::snprintf(out[n].name, sizeof(out[n].name), "%s", "mnt/sd");
-            out[n].isDir = true;
-            ++n;
-        }
+        n = appendMountedSdRoots(out, n, maxEntries);
         return n;
     }
 

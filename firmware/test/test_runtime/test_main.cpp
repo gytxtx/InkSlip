@@ -977,7 +977,7 @@ void test_transfer_mode_sd_read_only_toggle_and_reader_page_index_cache() {
     MemBackend sd;
     vfs::MountTable vfs;
     TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
-    TEST_ASSERT_TRUE(vfs.mount(vfs::kSdMountPoint, &sd, true));
+    TEST_ASSERT_TRUE(vfs.mount("/mnt/mmcblk0p1", &sd, true));
 
     const char* book =
         "Chapter 1 SD Cache Test\n"
@@ -1002,11 +1002,11 @@ void test_transfer_mode_sd_read_only_toggle_and_reader_page_index_cache() {
     DummyPanel panel;
 
     rt.start(canvas.bounds(), 1000u);
-    TEST_ASSERT_TRUE(vfs.isReadOnly(vfs::kSdMountPoint));
-    TEST_ASSERT_NULL(vfs.openWriteStream("/mnt/sd/books/blocked.txt"));
+    TEST_ASSERT_TRUE(vfs.isReadOnly("/mnt/mmcblk0p1"));
+    TEST_ASSERT_NULL(vfs.openWriteStream("/mnt/mmcblk0p1/books/blocked.txt"));
 
     // Read SD book and advance one page while SD stays strictly read-only.
-    rt.commands().push(core::Command::openBook("/mnt/sd/books/sd_novel.txt"));
+    rt.commands().push(core::Command::openBook("/mnt/mmcblk0p1/books/sd_novel.txt"));
     rt.processCommands();
     rt.render(canvas, font, panel);
     rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 1200u));
@@ -1014,7 +1014,7 @@ void test_transfer_mode_sd_read_only_toggle_and_reader_page_index_cache() {
     auto* rdr = static_cast<apps::ReaderScreen*>(rt.topScreen());
     const uint32_t page2Offset = rdr->currentOffset();
     TEST_ASSERT_GREATER_THAN_UINT32(0u, page2Offset);
-    TEST_ASSERT_TRUE(vfs.isReadOnly(vfs::kSdMountPoint));
+    TEST_ASSERT_TRUE(vfs.isReadOnly("/mnt/mmcblk0p1"));
 
     // Entering Transfer via pushApp(kTransfer) (as Launcher does) activates TransferMode & unlocks SD writes.
     rt.commands().push(core::Command::pushApp(core::AppId::kTransfer));
@@ -1022,23 +1022,23 @@ void test_transfer_mode_sd_read_only_toggle_and_reader_page_index_cache() {
     TEST_ASSERT_TRUE(rt.state().transferActive);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::PowerState::kTransfer),
                             static_cast<uint8_t>(rt.powerState()));
-    TEST_ASSERT_FALSE(vfs.isReadOnly(vfs::kSdMountPoint));
+    TEST_ASSERT_FALSE(vfs.isReadOnly("/mnt/mmcblk0p1"));
 
-    core::IStreamWriter* writer = vfs.openWriteStream("/mnt/sd/books/uploaded.txt");
+    core::IStreamWriter* writer = vfs.openWriteStream("/mnt/mmcblk0p1/books/uploaded.txt");
     TEST_ASSERT_NOT_NULL(writer);
     const char* chunk1 = "Hello ";
     const char* chunk2 = "SD Transfer!";
     TEST_ASSERT_TRUE(writer->write(reinterpret_cast<const uint8_t*>(chunk1), std::strlen(chunk1)));
     TEST_ASSERT_TRUE(writer->write(reinterpret_cast<const uint8_t*>(chunk2), std::strlen(chunk2)));
     TEST_ASSERT_TRUE(writer->commit());
-    TEST_ASSERT_TRUE(vfs.exists("/mnt/sd/books/uploaded.txt"));
+    TEST_ASSERT_TRUE(vfs.exists("/mnt/mmcblk0p1/books/uploaded.txt"));
 
     // Exiting TransferMode immediately restores SD read-only and reloads cached PageIndex from /var/cache/idx/.
     rt.commands().push(core::Command::simple(core::CommandType::kExitTransfer));
     rt.processCommands();
     TEST_ASSERT_FALSE(rt.state().transferActive);
-    TEST_ASSERT_TRUE(vfs.isReadOnly(vfs::kSdMountPoint));
-    TEST_ASSERT_NULL(vfs.openWriteStream("/mnt/sd/books/blocked_after.txt"));
+    TEST_ASSERT_TRUE(vfs.isReadOnly("/mnt/mmcblk0p1"));
+    TEST_ASSERT_NULL(vfs.openWriteStream("/mnt/mmcblk0p1/books/blocked_after.txt"));
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::AppId::kReader),
                             static_cast<uint8_t>(rt.topScreen()->appId()));
     rt.render(canvas, font, panel);
@@ -1053,9 +1053,9 @@ void test_transfer_mode_sd_read_only_toggle_and_reader_page_index_cache() {
     // Deep sleep from TransferMode also re-locks SD read-only.
     rt.commands().push(core::Command::simple(core::CommandType::kEnterTransfer));
     rt.processCommands();
-    TEST_ASSERT_FALSE(vfs.isReadOnly(vfs::kSdMountPoint));
+    TEST_ASSERT_FALSE(vfs.isReadOnly("/mnt/mmcblk0p1"));
     TEST_ASSERT_TRUE(rt.prepareForSleep(core::SleepReason::kManual));
-    TEST_ASSERT_TRUE(vfs.isReadOnly(vfs::kSdMountPoint));
+    TEST_ASSERT_TRUE(vfs.isReadOnly("/mnt/mmcblk0p1"));
 }
 
 void test_last_app_debounce_sleep_retry_and_cold_boot() {

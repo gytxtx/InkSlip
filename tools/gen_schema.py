@@ -192,9 +192,9 @@ def validate_config_schema(data: dict[str, Any]) -> list[str]:
     return errors
 
 
-MODEL_TYPES = ("string", "u32", "i32", "bool")
+MODEL_TYPES = ("string", "u32", "u64", "i32", "bool")
 MODEL_ARRAY_TYPES = ("u32",)
-TS_MODEL_TYPES = {"string": "string", "u32": "number", "i32": "number", "bool": "boolean"}
+TS_MODEL_TYPES = {"string": "string", "u32": "number", "u64": "number", "i32": "number", "bool": "boolean"}
 REQUIRED_MODELS = ("errorBody", "authRequest", "authResponse", "systemInfo")
 
 
@@ -735,6 +735,7 @@ def generate_fw_api_h(api: dict[str, Any]) -> str:
         f"inline constexpr char kVfsSystemFontsDir[] = {cpp_escape(vfs['systemFontsDir'])};",
         f"inline constexpr char kVfsStateDir[] = {cpp_escape(vfs['stateDir'])};",
         f"inline constexpr char kVfsCacheDir[] = {cpp_escape(vfs['cacheDir'])};",
+        f"inline constexpr char kVfsSdPartitionPrefix[] = {cpp_escape(vfs.get('sdPartitionPrefix', '/mnt/mmcblk0p'))};",
         "",
         f"inline constexpr const char* kUserVfsRoots[] = {{{', '.join(cpp_escape(r) for r in vfs['userRoots'])}}};",
         f"inline constexpr size_t kUserVfsRootCount = {len(vfs['userRoots'])}u;",
@@ -886,6 +887,7 @@ def generate_web_ts(cfg: dict[str, Any], api: dict[str, Any]) -> str:
 
     lines.append("export const VFS_POLICY = {")
     lines.append(f"  userRoots: [{', '.join(ts_escape(r) for r in vfs['userRoots'])}] as const,")
+    lines.append(f"  sdPartitionPrefix: {ts_escape(vfs.get('sdPartitionPrefix', '/mnt/mmcblk0p'))},")
     lines.append(f"  protectedRoots: [{', '.join(ts_escape(r) for r in vfs['protectedRoots'])}] as const,")
     lines.append(f"  configPath: {ts_escape(vfs['configPath'])},")
     lines.append(f"  systemFontsDir: {ts_escape(vfs['systemFontsDir'])},")

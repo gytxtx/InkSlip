@@ -554,7 +554,7 @@ private:
                 return;
             }
         }
-        vfs::FileBrowser browser(*rt_.vfs());
+        vfs::FileBrowser browser(*rt_.vfs(), rt_.sdStorage());
         const size_t count = browser.list(path, ws->fileEntries, runtime::TransferWorkspace::kMaxFileEntries);
         beginJson(200);
         JsonWriter w;
@@ -667,7 +667,7 @@ private:
         if (!authorize(services::AuthLevel::kToken, true)) return;
         char path[vfs::MountTable::kMaxPathLen];
         if (!normalizeUserPathArg("path", path, sizeof(path), false) || !rt_.vfs()) return;
-        vfs::FileBrowser browser(*rt_.vfs());
+        vfs::FileBrowser browser(*rt_.vfs(), rt_.sdStorage());
         if (!browser.mkdir(path)) {
             sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
             return;
@@ -701,7 +701,7 @@ private:
             sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
             return;
         }
-        vfs::FileBrowser browser(*rt_.vfs());
+        vfs::FileBrowser browser(*rt_.vfs(), rt_.sdStorage());
         if (!browser.rename(from, to)) {
             sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
             return;
@@ -717,7 +717,7 @@ private:
         }
         char path[vfs::MountTable::kMaxPathLen];
         if (!normalizeUserPathArg("path", path, sizeof(path), false) || !rt_.vfs()) return;
-        vfs::FileBrowser browser(*rt_.vfs());
+        vfs::FileBrowser browser(*rt_.vfs(), rt_.sdStorage());
         if (!browser.remove(path)) {
             sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
             return;
@@ -812,7 +812,17 @@ private:
         size_t count = 0u;
         appendFonts(vfs::kSystemFontsDir, *ws, count);
         appendFonts(vfs::kFontsDir, *ws, count);
-        appendFonts(vfs::kSdFontsDir, *ws, count);
+        if (const core::ISdStorage* sd = rt_.sdStorage()) {
+            const uint8_t total = sd->partitionCount();
+            for (uint8_t i = 0u; i < total && count < runtime::TransferWorkspace::kMaxFileEntries; ++i) {
+                core::PartitionInfo info{};
+                if (!sd->partitionAt(i, info) || info.state != core::PartitionState::kMounted) continue;
+                char dir[48]{};
+                if (std::snprintf(dir, sizeof(dir), "%s/fonts", info.path) > 0) {
+                    appendFonts(dir, *ws, count);
+                }
+            }
+        }
         beginJson(200);
         JsonWriter w;
         w.begin(sink, &server_);
@@ -889,8 +899,24 @@ private:
             sendError(api::kErrInternal, api::kErrInternalStatus);
             return;
         }
-        const char* source = rt_.vfs()->exists(vfs::kSdDefaultFont)
-                                 ? vfs::kSdDefaultFont
+        char sdFontPath[64]{};
+        bool haveSdFont = false;
+        if (const core::ISdStorage* sd = rt_.sdStorage()) {
+            const uint8_t total = sd->partitionCount();
+            for (uint8_t i = 0u; i < total; ++i) {
+                core::PartitionInfo info{};
+                if (!sd->partitionAt(i, info) || info.state != core::PartitionState::kMounted) continue;
+                char candidate[64]{};
+                if (std::snprintf(candidate, sizeof(candidate), "%s/fonts/fusion12.rfnt", info.path) > 0 &&
+                    rt_.vfs()->exists(candidate)) {
+                    std::snprintf(sdFontPath, sizeof(sdFontPath), "%s", candidate);
+                    haveSdFont = true;
+                    break;
+                }
+            }
+        }
+        const char* source = haveSdFont
+                                 ? sdFontPath
                                  : (rt_.vfs()->exists(vfs::kFontsDefaultFont) ? vfs::kFontsDefaultFont
                                                                               : nullptr);
         runtime::TransferWorkspace* ws = rt_.arena().transfer();
@@ -1197,6 +1223,40 @@ private:
         w.u32(platform::maxFreeBlockBytes());
         w.key(PGM_C(api::kModelSystemInfoUptimeMs));
         w.u32(platform::millisNow());
+        if (const core::ISdStorage* sd = rt_.sdStorage()) {
+            w.key(PGM_C(api::kModelSystemInfoPartitions));
+            w.arrayStart();
+            const uint8_t total = sd->partitionCount();
+            for (uint8_t i = 0u; i < total; ++i) {
+                core::PartitionInfo info{};
+                if (!sd->partitionAt(i, info)) continue;
+                w.objectStart();
+                w.key(PGM_C(api::kModelPartitionInfoNumber));
+                w.u32(info.number);
+                w.key(PGM_C(api::kModelPartitionInfoPath));
+                w.str(info.path);
+                w.key(PGM_C(api::kModelPartitionInfoLabel));
+                w.str(info.label);
+                w.key(PGM_C(api::kModelPartitionInfoState));
+                const char* stateText = "mount_failed";
+                switch (info.state) {
+                    case core::PartitionState::kMounted: stateText = "mounted"; break;
+                    case core::PartitionState::kUnsupportedFs: stateText = "unsupported_fs"; break;
+                    case core::PartitionState::kLimitExceeded: stateText = "limit_exceeded"; break;
+                    case core::PartitionState::kMountFailed:
+                    default: break;
+                }
+                w.str(stateText);
+                if (info.state == core::PartitionState::kMounted) {
+                    w.key(PGM_C(api::kModelPartitionInfoTotalBytes));
+                    w.u64(info.totalBytes);
+                    w.key(PGM_C(api::kModelPartitionInfoFreeBytes));
+                    w.u64(info.freeBytes);
+                }
+                w.objectEnd();
+            }
+            w.arrayEnd();
+        }
         w.objectEnd();
         endJson(w);
     }

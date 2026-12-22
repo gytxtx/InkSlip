@@ -103,6 +103,12 @@ export function DevicePanel({
       label: t.overview.sdCard,
       value: system ? (system.sdMounted ? t.overview.sdMounted : t.overview.sdNone) : '--',
     },
+    ...(system?.partitions ?? [])
+      .filter((p) => p.state === 'mounted')
+      .map((p) => ({
+        label: p.label ? `SD p${p.number} - ${p.label}` : `SD p${p.number}`,
+        value: `${formatBytes(p.freeBytes ?? 0)} / ${formatBytes(p.totalBytes ?? 0)}`,
+      })),
     {
       label: t.overview.clock,
       value: system?.timeValid ? formatUtcDateTime(system.utcSeconds, utcOffsetMinutes) : '--',

@@ -7,10 +7,10 @@
 namespace vfs {
 
 // Unified virtual filesystem routing normalized VFS paths across mounted backends
-// (e.g., internal LittleFS at "/" and MicroSD at "/mnt/sd") via longest-prefix match.
+// (e.g., internal LittleFS at "/" and MicroSD partitions at "/mnt/mmcblk0pN") via longest-prefix match.
 class MountTable {
 public:
-    static constexpr size_t kMaxMounts = 4;
+    static constexpr size_t kMaxMounts = 5;  // internal root + up to 4 SD partitions
     static constexpr size_t kMaxPathLen = 160;
 
     bool mount(const char* prefix, core::IVfsBackend* backend, bool forceReadOnly = false);
@@ -18,6 +18,8 @@ public:
     bool setReadOnly(const char* prefix, bool readOnly);
     bool isReadOnly(const char* prefix) const;
     bool isMounted(const char* prefix) const;
+    size_t mountCount() const;
+    const char* mountPrefixAt(size_t index) const;
 
     core::VfsStat stat(const char* vfsPath) const;
     bool exists(const char* vfsPath) const;
@@ -35,7 +37,7 @@ public:
 
 private:
     struct MountEntry {
-        char prefix[32];
+        char prefix[18];
         uint8_t prefixLen;
         bool forceReadOnly;
         core::IVfsBackend* backend;

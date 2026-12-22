@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "readerFontSizes": [12, 14, 16, 18, 20, 24],
   "fields": [
     {
@@ -215,6 +215,28 @@
       "description": "ADC battery voltage calibration offset in millivolts."
     },
     {
+      "id": "sdEnabled",
+      "type": "bool",
+      "access": "public",
+      "group": "hardware",
+      "default": true,
+      "description": "Probe and mount MicroSD partitions; false skips all SD access."
+    },
+    {
+      "id": "sdMaxFreq",
+      "type": "choice",
+      "enumName": "SdMaxFreq",
+      "access": "public",
+      "group": "hardware",
+      "default": "4mhz",
+      "choices": [
+        { "name": "4mhz", "cppName": "k4MHz", "value": 0 },
+        { "name": "1mhz", "cppName": "k1MHz", "value": 1 },
+        { "name": "400khz", "cppName": "k400kHz", "value": 2 }
+      ],
+      "description": "Maximum MicroSD SPI clock; mounting may step down below this cap."
+    },
+    {
       "id": "locale",
       "type": "choice",
       "enumName": "LocaleId",
@@ -227,6 +249,19 @@
         { "name": "en", "cppName": "kEn", "value": 1 }
       ],
       "description": "Active firmware and console UI locale."
+    },
+    {
+      "id": "fileManagerMode",
+      "type": "choice",
+      "enumName": "FileManagerMode",
+      "access": "public",
+      "group": "system",
+      "default": "directory",
+      "choices": [
+        { "name": "directory", "cppName": "kDirectory", "value": 0 },
+        { "name": "simple", "cppName": "kSimple", "value": 1 }
+      ],
+      "description": "Files screen navigation mode (directory paths or storage-first simple mode)."
     },
     {
       "id": "utcOffsetMinutes",

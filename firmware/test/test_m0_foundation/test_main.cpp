@@ -27,7 +27,7 @@ void test_config_bss_and_defaults() {
     TEST_ASSERT_TRUE(std::is_standard_layout<services::Config>::value);
 
     services::configInitDefaults(gStaticConfig);
-    TEST_ASSERT_EQUAL_UINT16(3u, services::kConfigSchemaVersion);
+    TEST_ASSERT_EQUAL_UINT16(4u, services::kConfigSchemaVersion);
     TEST_ASSERT_EQUAL_UINT8(12u, gStaticConfig.fontPixelSize);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LayoutPreset::kStandard), gStaticConfig.layout);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::Orientation::kLandscape), gStaticConfig.orientation);
@@ -47,6 +47,10 @@ void test_config_bss_and_defaults() {
     TEST_ASSERT_EQUAL_STRING("", gStaticConfig.activeUiFontPath);
     TEST_ASSERT_EQUAL_STRING("", gStaticConfig.lastBookPath);
     TEST_ASSERT_EQUAL_UINT32(0u, gStaticConfig.lastBookOffset);
+    TEST_ASSERT_TRUE(gStaticConfig.sdEnabled);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::SdMaxFreq::k4MHz), gStaticConfig.sdMaxFreq);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kDirectory),
+                            gStaticConfig.fileManagerMode);
 }
 
 void test_config_parse_format_and_validation() {
@@ -113,13 +117,13 @@ void test_config_parse_format_and_validation() {
     const size_t bookIdx = services::findConfigField("lastBookPath");
     const size_t offIdx = services::findConfigField("lastBookOffset");
     TEST_ASSERT_TRUE(services::configParseField(cfg, localeIdx, "en"));
-    TEST_ASSERT_TRUE(services::configParseField(cfg, bookIdx, "/mnt/sd/books/demo.txt"));
+    TEST_ASSERT_TRUE(services::configParseField(cfg, bookIdx, "/mnt/mmcblk0p1/books/demo.txt"));
     TEST_ASSERT_TRUE(services::configParseField(cfg, offIdx, "4096"));
     services::configInitDefaults(cfg, true);
     TEST_ASSERT_EQUAL_UINT8(12u, cfg.fontPixelSize);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LocaleId::kEn), cfg.locale);
     TEST_ASSERT_EQUAL_STRING("InkSlip-AP", cfg.wifiSsid);
-    TEST_ASSERT_EQUAL_STRING("/mnt/sd/books/demo.txt", cfg.lastBookPath);
+    TEST_ASSERT_EQUAL_STRING("/mnt/mmcblk0p1/books/demo.txt", cfg.lastBookPath);
     TEST_ASSERT_EQUAL_UINT32(4096u, cfg.lastBookOffset);
 
     // Full reset clears preserved fields too
@@ -136,7 +140,8 @@ void test_api_contract_constants() {
     TEST_ASSERT_EQUAL_STRING("X-Reader-Token", api::kHeaderAuthToken);
     TEST_ASSERT_EQUAL_STRING("/etc/config.cfg", api::kVfsConfigPath);
     TEST_ASSERT_EQUAL_STRING("/usr/fonts", api::kVfsSystemFontsDir);
-    TEST_ASSERT_EQUAL_UINT(3u, api::kUserVfsRootCount);
+    TEST_ASSERT_EQUAL_UINT(2u, api::kUserVfsRootCount);
+    TEST_ASSERT_EQUAL_STRING("/mnt/mmcblk0p", api::kVfsSdPartitionPrefix);
     TEST_ASSERT_EQUAL_UINT(3u, api::kProtectedVfsRootCount);
 }
 

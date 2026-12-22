@@ -10,6 +10,7 @@ bool MountTable::mount(const char* prefix, core::IVfsBackend* backend, bool forc
     char norm[32];
     if (!normalizePath(prefix, norm, sizeof(norm))) return false;
     const size_t len = std::strlen(norm);
+    if (len >= sizeof(mounts_[0].prefix)) return false;
 
     // Replace existing mount with the same prefix if present.
     for (size_t i = 0; i < kMaxMounts; ++i) {
@@ -82,6 +83,24 @@ bool MountTable::isMounted(const char* prefix) const {
     return false;
 }
 
+size_t MountTable::mountCount() const {
+    size_t n = 0u;
+    for (size_t i = 0; i < kMaxMounts; ++i) {
+        if (mounts_[i].backend) ++n;
+    }
+    return n;
+}
+
+const char* MountTable::mountPrefixAt(size_t index) const {
+    size_t n = 0u;
+    for (size_t i = 0; i < kMaxMounts; ++i) {
+        if (!mounts_[i].backend) continue;
+        if (n == index) return mounts_[i].prefix;
+        ++n;
+    }
+    return nullptr;
+}
+
 const MountTable::MountEntry* MountTable::resolve(const char* vfsPath, char* relOut, size_t relCap) const {
     if (!relOut || relCap == 0u) return nullptr;
     if (!normalizePath(vfsPath, relOut, relCap)) return nullptr;
@@ -95,11 +114,9 @@ const MountTable::MountEntry* MountTable::resolve(const char* vfsPath, char* rel
             best = &m;
         }
     }
-    // An absent/removed card must not redirect SD writes to the root filesystem.
-    if (!best || !best->backend->isMounted() ||
-        (pathHasPrefix(relOut, kSdMountPoint) && best->prefixLen == 1u)) {
-        return nullptr;
-    }
+    // An absent/removed partition must not redirect SD paths to the internal root filesystem.
+    if (!best || !best->backend->isMounted()) return nullptr;
+    if (best->prefixLen == 1u && pathHasPrefix(relOut, "/mnt")) return nullptr;
 
     if (best->prefixLen == 1u && best->prefix[0] == '/') {
         return best;

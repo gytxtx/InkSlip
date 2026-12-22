@@ -2,7 +2,8 @@ export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
   if (bytes < 1024) return `${Math.round(bytes)} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 export function formatUptime(ms: number): string {
@@ -43,14 +44,16 @@ export function joinVfsPath(dir: string, name: string): string {
 
 export function parentVfsPath(path: string): string {
   const trimmed = path.replace(/\/+$/, '');
-  if (!trimmed || trimmed === '/books' || trimmed === '/fonts' || trimmed === '/mnt/sd') {
+  if (!trimmed || trimmed === '/books' || trimmed === '/fonts' || /^\/mnt\/mmcblk0p[1-9]\d*$/.test(trimmed)) {
     return trimmed || '/books';
   }
   const idx = trimmed.lastIndexOf('/');
   if (idx <= 0) return '/books';
-  const parent = trimmed.slice(0, idx);
-  if (parent === '/mnt') return '/mnt/sd';
-  return parent;
+  return trimmed.slice(0, idx);
+}
+
+export function isSdPartitionPath(path: string): boolean {
+  return /^\/mnt\/mmcblk0p[1-9]\d*(\/|$)/.test(path);
 }
 
 export function fileBaseName(path: string): string {

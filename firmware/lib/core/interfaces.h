@@ -67,7 +67,46 @@ struct StorageStats {
     bool readOnly = false;
 };
 
-// Backend adapter mounted under a VFS prefix (e.g., LittleFS at "/", MicroSD at "/mnt/sd").
+enum class PartitionState : uint8_t {
+    kMounted = 0,
+    kUnsupportedFs,
+    kMountFailed,
+    kLimitExceeded,
+};
+
+struct PartitionInfo {
+    uint8_t number = 0;
+    PartitionState state = PartitionState::kMountFailed;
+    uint32_t startLba = 0;
+    uint32_t sectorCount = 0;
+    char path[32]{};
+    char label[16]{};
+    uint64_t totalBytes = 0;
+    uint64_t freeBytes = 0;
+    bool readOnly = true;
+};
+
+enum class SdTableState : uint8_t {
+    kDisabled = 0,
+    kNoCard,
+    kUnsupported,
+    kReady,
+};
+
+// MicroSD partition-table owner exposed to Screens and the Transfer API.
+// Implemented by the platform SD driver; native simulations may provide a lightweight stub.
+class ISdStorage {
+public:
+    virtual ~ISdStorage() = default;
+    virtual SdTableState tableState() const = 0;
+    virtual uint8_t partitionCount() const = 0;
+    virtual bool partitionAt(uint8_t index, PartitionInfo& out) const = 0;
+    virtual bool anyMounted() const = 0;
+    virtual void refresh() = 0;
+    virtual void setReadOnly(bool readOnly) = 0;
+};
+
+// Backend adapter mounted under a VFS prefix (e.g., LittleFS at "/", MicroSD at "/mnt/mmcblk0pN").
 class IVfsBackend {
 public:
     virtual ~IVfsBackend() = default;

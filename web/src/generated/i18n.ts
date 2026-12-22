@@ -337,6 +337,14 @@ export interface Messages {
     readonly optRtcRx: string;
     readonly lblRightKeyPin: string;
     readonly optPinAuto: string;
+    readonly lblSdEnabled: string;
+    readonly lblSdMaxFreq: string;
+    readonly optSd4MHz: string;
+    readonly optSd1MHz: string;
+    readonly optSd400kHz: string;
+    readonly lblFileManagerMode: string;
+    readonly optFmDirectory: string;
+    readonly optFmSimple: string;
     readonly lblBatCal: string;
     readonly lblSsid: string;
     readonly phSsid: string;
@@ -643,6 +651,14 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["settings", "optRtcRx"],
   ["settings", "lblRightKeyPin"],
   ["settings", "optPinAuto"],
+  ["settings", "lblSdEnabled"],
+  ["settings", "lblSdMaxFreq"],
+  ["settings", "optSd4MHz"],
+  ["settings", "optSd1MHz"],
+  ["settings", "optSd400kHz"],
+  ["settings", "lblFileManagerMode"],
+  ["settings", "optFmDirectory"],
+  ["settings", "optFmSimple"],
   ["settings", "lblBatCal"],
   ["settings", "lblSsid"],
   ["settings", "phSsid"],
@@ -838,7 +854,7 @@ export const I18N: Record<LocaleCode, Messages> = {
       "校验失败",
       "恢复系统字库",
       "恢复系统默认字库",
-      "将从 /mnt/sd/fonts/fusion12.rfnt 或 /fonts/fusion12.rfnt 校验并安装到 /usr/fonts/。确定继续？",
+      "将从 /mnt/mmcblk0pN/fonts/fusion12.rfnt 或 /fonts/fusion12.rfnt 校验并安装到 /usr/fonts/。确定继续？",
       "系统默认字库已安装并校验通过",
       "阅读中",
       "界面中",
@@ -966,6 +982,14 @@ export const I18N: Record<LocaleCode, Messages> = {
       "RX8025T",
       "右键检测引脚",
       "自动检测（推荐）",
+      "启用 MicroSD",
+      "SD 频率上限",
+      "4 MHz",
+      "1 MHz",
+      "400 kHz",
+      "文件管理器模式",
+      "目录模式",
+      "简易模式",
       "电池电压校准（mV，-500 ~ +500）",
       "局域网 Wi-Fi 名称（留空则仅用热点）",
       "输入 Wi-Fi 名称 (SSID)",
@@ -1173,7 +1197,7 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Invalid",
       "Restore System Font",
       "Restore System Default Font",
-      "Validates and installs fusion12.rfnt from /mnt/sd/fonts/ or /fonts/ into /usr/fonts/. Continue?",
+      "Validates and installs fusion12.rfnt from /mnt/mmcblk0pN/fonts/ or /fonts/ into /usr/fonts/. Continue?",
       "System default font installed and verified",
       "Reading",
       "UI",
@@ -1301,6 +1325,14 @@ export const I18N: Record<LocaleCode, Messages> = {
       "RX8025T",
       "Right Key Pin",
       "Auto-Detect (Recommended)",
+      "Enable MicroSD",
+      "SD Max Speed",
+      "4 MHz",
+      "1 MHz",
+      "400 kHz",
+      "File Manager Mode",
+      "Directory",
+      "Simple",
       "Battery Voltage Calibration (mV, -500..+500)",
       "LAN Wi-Fi SSID (blank = AP only)",
       "Wi-Fi SSID",

@@ -61,9 +61,20 @@ static const ConfigChoice kChoices_rightKeyPin[] INKSLIP_PROGMEM = {
     {"gpio5", 2u},
 };
 
+static const ConfigChoice kChoices_sdMaxFreq[] INKSLIP_PROGMEM = {
+    {"4mhz", 0u},
+    {"1mhz", 1u},
+    {"400khz", 2u},
+};
+
 static const ConfigChoice kChoices_locale[] INKSLIP_PROGMEM = {
     {"zh-CN", 0u},
     {"en", 1u},
+};
+
+static const ConfigChoice kChoices_fileManagerMode[] INKSLIP_PROGMEM = {
+    {"directory", 0u},
+    {"simple", 1u},
 };
 
 static const ConfigChoice kChoices_timeRegion[] INKSLIP_PROGMEM = {
@@ -96,7 +107,10 @@ static const ConfigFieldMeta kFieldMeta[] INKSLIP_PROGMEM = {
     {"rtcChip", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, rtcChip)), 0, 2u, kChoices_rtcChip, nullptr, 0u},
     {"rightKeyPin", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, rightKeyPin)), 0, 3u, kChoices_rightKeyPin, nullptr, 0u},
     {"batteryCalMv", ConfigAccess::kPublic, ConfigType::kI16, 0u, static_cast<uint16_t>(offsetof(Config, batteryCalMv)), -500, 500u, nullptr, nullptr, 0u},
+    {"sdEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, sdEnabled)), 0, 1u, nullptr, nullptr, 0u},
+    {"sdMaxFreq", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, sdMaxFreq)), 0, 3u, kChoices_sdMaxFreq, nullptr, 0u},
     {"locale", ConfigAccess::kPublic, ConfigType::kChoice, 1u, static_cast<uint16_t>(offsetof(Config, locale)), 0, 2u, kChoices_locale, nullptr, 0u},
+    {"fileManagerMode", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, fileManagerMode)), 0, 2u, kChoices_fileManagerMode, nullptr, 0u},
     {"utcOffsetMinutes", ConfigAccess::kPublic, ConfigType::kI16, 0u, static_cast<uint16_t>(offsetof(Config, utcOffsetMinutes)), -720, 840u, nullptr, nullptr, 0u},
     {"autoTurnSeconds", ConfigAccess::kPublic, ConfigType::kU8, 0u, static_cast<uint16_t>(offsetof(Config, autoTurnSeconds)), 0, 120u, nullptr, kAllowed_autoTurnSeconds, 24u},
     {"clock12Hour", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, clock12Hour)), 0, 1u, nullptr, nullptr, 0u},
@@ -189,9 +203,12 @@ void configInitDefaults(Config& cfg, bool preserveUserState) {
     cfg.rtcChip = 0u;
     cfg.rightKeyPin = 0u;
     cfg.batteryCalMv = 0;
+    cfg.sdEnabled = true;
+    cfg.sdMaxFreq = 0u;
     if (!preserveUserState) {
         cfg.locale = 0u;
     }
+    cfg.fileManagerMode = 0u;
     cfg.utcOffsetMinutes = 0;
     cfg.autoTurnSeconds = 0u;
     cfg.clock12Hour = false;

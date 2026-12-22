@@ -7,7 +7,8 @@
     "cacheControl": "no-store"
   },
   "vfsPolicy": {
-    "userRoots": ["/books", "/fonts", "/mnt/sd"],
+    "userRoots": ["/books", "/fonts"],
+    "sdPartitionPrefix": "/mnt/mmcblk0p",
     "protectedRoots": ["/etc", "/usr", "/var"],
     "configPath": "/etc/config.cfg",
     "systemFontsDir": "/usr/fonts",
@@ -37,6 +38,14 @@
     "authResponse": [
       { "key": "token", "type": "string" }
     ],
+    "partitionInfo": [
+      { "key": "number", "type": "u32" },
+      { "key": "path", "type": "string" },
+      { "key": "label", "type": "string" },
+      { "key": "state", "type": "string", "enum": ["mounted", "unsupported_fs", "mount_failed", "limit_exceeded"] },
+      { "key": "totalBytes", "type": "u64", "optional": true },
+      { "key": "freeBytes", "type": "u64", "optional": true }
+    ],
     "systemInfo": [
       { "key": "apiVersion", "type": "u32" },
       { "key": "board", "type": "string" },
@@ -50,7 +59,8 @@
       { "key": "batteryPct", "type": "u32" },
       { "key": "freeHeap", "type": "u32" },
       { "key": "maxFreeBlock", "type": "u32" },
-      { "key": "uptimeMs", "type": "u32" }
+      { "key": "uptimeMs", "type": "u32" },
+      { "key": "partitions", "type": "partitionInfo[]", "optional": true }
     ],
     "okResponse": [
       { "key": "ok", "type": "bool" }
@@ -200,7 +210,7 @@
       "auth": "token",
       "requiresCsrfHeader": false,
       "query": ["path"],
-      "description": "List directory entries under allowed user VFS roots (/books, /fonts, /mnt/sd)."
+      "description": "List directory entries under allowed user VFS roots (/books, /fonts and mounted /mnt/mmcblk0pN partitions)."
     },
     {
       "id": "fsDownload",
