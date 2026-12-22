@@ -1,0 +1,30 @@
+# 架构决策索引
+
+[项目首页](../../README.md) | [架构蓝图](../architecture-v2.md) | [术语表](../../GLOSSARY.md)
+
+ADR 保存决策背景、备选方案和影响。`status: accepted` 表示方案已采纳，交付情况见[阶段与验收](../architecture-v2.md#阶段与验收)，板上结果见[硬件记录](../hardware-validation.md)。修订旧决策时保留原编号，在新旧记录中相互引用，并更新本表和蓝图。
+
+| 编号 | 主题 | 决策 | 关键影响 |
+| --- | --- | --- | --- |
+| 0001 | 平台 | [双轨零堆核心与能力分层](0001-dual-track-zero-heap-core.md) | 限定纯 C++17 核心和基线能力 |
+| 0002 | 字库 | [外置完整中文字库](0002-external-full-cjk-font.md) | 区分内嵌应急字库与独立资源，交付见 0018 |
+| 0003 | 显示 | [自研 MIT 面板驱动](0003-in-house-mit-panel-drivers.md) | 将控制器时序和坐标映射收在驱动内 |
+| 0004 | 运行时 | [静态 Screen 栈与事件、命令](0004-screen-stack-and-command-runtime.md) | 统一模拟器和设备的导航入口，生命周期见 0014 |
+| 0005 | 平台 | [PlatformIO 与 Arduino Core](0005-unified-arduino-core-hal.md) | 复用跨芯片硬件抽象层 |
+| 0006 | 显示 | [单帧 Canvas 与视口](0006-single-frame-viewport-canvas.md) | 按板型分配一份帧缓冲 |
+| 0007 | 契约 | [Schema 与 REST API](0007-single-source-schema-codegen.md) | 由同一份定义生成 C++ 和 TypeScript 绑定 |
+| 0008 | 显示 | [图层合成与 OverlaySlot](0008-zero-buffer-zorder-compositor.md) | 按脏区合成，异步完成见 0016 |
+| 0009 | 存储 | [VFS 与目录规范](0009-linux-fhs-vfs-layout.md) | 隔离用户区和系统目录，约束 MicroSD 写入 |
+| 0010 | 输入 | [语义输入和应用注册表](0010-evdev-input-and-app-registry.md) | 分离物理按键、Action 和应用能力 |
+| 0011 | 阅读 | [Document 与内存约束](0011-document-seam-and-memory-invariants.md) | 隔离格式、限制栈和静态缓冲 |
+| 0012 | 运行时 | [互斥 WorkArena](0012-mode-scoped-work-arena.md) | 阅读、文件与传书共享存储 |
+| 0013 | 资源 | [资源预算与遥测](0013-resource-budget-and-telemetry.md) | 区分构建预算与运行时水位 |
+| 0014 | 运行时 | [Screen 生命周期与世代校验](0014-screen-lifecycle-and-arena-ownership.md) | 细化 0004 和 0012，明确挂起、恢复与释放顺序 |
+| 0015 | 恢复 | [零堆错误处理](0015-zero-heap-error-and-fault-recovery.md) | 约定命令溢出、刷屏和存储故障的处理 |
+| 0016 | 调度 | [协作任务与刷新完成](0016-cooperative-bounded-tasks.md) | 分片执行并保护面板占用中的帧缓冲 |
+| 0017 | 阅读 | [书籍身份和分页缓存](0017-book-identity-and-cache-invalidation.md) | 保留 v3 的设计依据，采样与格式由 0021 修订 |
+| 0018 | 字库 | [资源交付与离线恢复](0018-resource-delivery-and-offline-recovery.md) | 验证资源后激活，保留应急路径 |
+| 0019 | 电源 | [深睡与诊断](0019-power-state-machine-and-diagnostics.md) | 保存进度、处理收尾失败，唤醒从持久状态重建 |
+| 0020 | 部署 | [ESP8266 4m2m 布局](0020-esp8266-flash-and-recovery.md) | 区分程序升级、资源安装与整片恢复 |
+| 0021 | 阅读 | [书籍中段采样](0021-book-middle-sample.md) | 修订 0017，BookState 和 PageIndex 改用 v4 |
+| 0022 | 交互 | [墨水屏视觉与双键操作](0022-eink-ui-design-system-and-interaction.md) | 统一阅读状态栏、菜单与双视口布局 |

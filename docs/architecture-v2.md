@@ -1,222 +1,147 @@
 # InkSlip v2 架构蓝图
 
-> 术语规范见 [GLOSSARY.md](../GLOSSARY.md)，全部关键权衡见 [docs/adr/](./adr/)（ADR-0001 至 ADR-0019），实机硬件验证方案见 [hardware-validation.md](./hardware-validation.md)。
-> 本文是 InkSlip v2 全新架构的唯一总设计蓝图，用于在动手实现前统一接口边界、内存约束、目录规范与里程碑验收标准。
+[项目首页](../README.md) | [术语表](../GLOSSARY.md) | [ADR-0001 至 ADR-0022](adr/README.md) | [开发与验证](development.md) | [实机记录](hardware-validation.md)
 
----
+本文描述 v2 的模块边界、运行时约束和当前实现。设计依据保存在 ADR 中，构建目标以 [platformio.ini](../firmware/platformio.ini) 为准。已选定的设计可能分阶段落地，文末列出尚待交付或验证的部分。
 
-## 1. 架构目标与核心原则
+## 平台与依赖方向
 
-1. **双轨零堆核心（[ADR-0001](adr/0001-dual-track-zero-heap-core.md)）**：`firmware/lib/` 为纯 C++17、零动态堆分配、零芯片头文件核心，同时以 ESP8266 为一等实机目标、以 ESP32 / C3 / S3 为扩展目标，通过编译期能力档位（Capability Profile）按芯片解锁大屏与高阶格式。
-2. **解除 Flash 死锁（[ADR-0002](adr/0002-external-full-cjk-font.md)、[ADR-0003](adr/0003-in-house-mit-panel-drivers.md)）**：全量 12 px 中文字库外置到 `/usr/fonts/`，固件仅内嵌约 14 KB 的 `Emergency Font`；移除 `GxEPD2` / `Adafruit_GFX`，改为自研 MIT 许可轻量 `IPanel` 驱动，整体释放约 450–500 KB 程序区并消除 GPLv3 传染。
-3. **类 Linux 分层与解耦（[ADR-0008](adr/0008-zero-buffer-zorder-compositor.md)–[ADR-0010](adr/0010-evdev-input-and-app-registry.md)）**：统一 `VFS` 与精简 FHS 目录、零额外显存 4 层 `Compositor`、视口自适应 `uikit` 组件与集中 `OverlaySlot` 弹窗、`evdev` 语义 `Action` 输入管线、静态 `AppRegistry` 模块注册表。
-4. **单源契约与同构验证（[ADR-0004](adr/0004-screen-stack-and-command-runtime.md)、[ADR-0007](adr/0007-single-source-schema-codegen.md)）**：单一声明式 Schema 生成 C++ 与 TypeScript 配置契约；`native_sim` 运行与真机完全一致的 `AppRuntime` 并覆盖双分辨率视口。
-5. **不承担 v0.1 兼容性包袱**：配置格式、存储路径与 REST API 全部一次性理顺，仅精准迁入 v0.1 已实机验证的硬件时序常量（GPIO5 防短地仲裁、BL8025T/SHT30 寄存器、SD 阶梯降频、IL3820 `0x3C=0x33`）与底层纯算法测试集。
+ESP8266 是基线目标。共享逻辑使用纯 C++17，在 `firmware/lib/` 内禁止直接或间接动态堆分配、Arduino 和芯片头文件、网络库与板级引脚宏。ESP32 系列通过 Capability Profile 和板型能力扩展显示等特性，不给基线目标增加不使用的缓冲。嵌入式使用 PlatformIO + Arduino Core，模拟器复用同一 `AppRuntime`。见 [ADR-0001](adr/0001-dual-track-zero-heap-core.md) 和 [ADR-0005](adr/0005-unified-arduino-core-hal.md)。
 
----
+| 位置 | 职责与边界 |
+| --- | --- |
+| [src/main.cpp](../firmware/src/main.cpp) | 组装依赖、注册应用、初始化外设、运行事件循环。原生分支提供模拟存储、面板和脚本入口 |
+| [src/boards](../firmware/src/boards/)、[src/platform](../firmware/src/platform/) | 板型能力、引脚、显示尺寸、时钟、复位、功耗、遥测和 OTA 平台钩子 |
+| [src/drivers](../firmware/src/drivers/)、[src/panels](../firmware/src/panels/) | 实现总线仲裁、采样、LittleFS、MicroSD 和 IL3820 面板协议 |
+| [src/net](../firmware/src/net/) | `WifiManager` 管理 AP / STA，`TransferServer` 注册路由、处理 HTTP 和上传回调 |
+| [lib/apps](../firmware/lib/apps/) | 首页、文件、阅读、时钟、天气、传书、设置的 Screen 实例，以及待机画面绘制 |
+| [lib/runtime](../firmware/lib/runtime/) | `AppRuntime` 负责导航、命令处理、任务、工作区、配置和运行时状态。通过钩子请求平台副作用 |
+| [lib/compositor](../firmware/lib/compositor/)、[lib/uikit](../firmware/lib/uikit/)、[lib/gfx](../firmware/lib/gfx/) | 图层合成、刷新调度、控件、对话框、Canvas、字体、二维码与 Lucide 图标 |
+| [lib/reader](../firmware/lib/reader/)、[lib/vfs](../firmware/lib/vfs/) | 前者负责 Document、排版、书籍身份、BookRepository、BookState 和 PageIndex。后者负责路径、挂载、流、RecordStore 与 FileBrowser |
+| [lib/input](../firmware/lib/input/)、[lib/services](../firmware/lib/services/) | 输入消抖与语义映射，配置、文案、认证策略、编解码、遥测、天气、阅读计时和电源策略 |
+| [lib/core](../firmware/lib/core/) | 共享类型、命令队列、任务约定、资源预算和 `IPanel`、`IVfsBackend`、`IReadStream` 等接口 |
 
-## 2. 总体分层与依赖方向
+依赖保持无环。应用通过 `ScreenContext` 接收依赖，用语义事件和命令交互。核心不反向包含平台实现。网络服务可在 `src/` 内按传书会话分配对象，其运行期堆必须单独测量。
 
-```text
-+-----------------------------------------------------------------------+
-|  应用层 firmware/lib/apps/                                            |
-|    launcher / reader / files / clock / weather / transfer / settings  |
-+-----------------------------------------------------------------------+
-|  运行时与界面框架                                                      |
-|    runtime/ (AppRuntime, ScreenStack, AppRegistry, WorkArena)         |
-|    uikit/   (ListView, TileGrid, ProgressBar, QrCard, 5 类 Dialog)     |
-|    compositor/ (4-Layer Z-Order, DamageRect, OverlaySlot, Scheduler)  |
-+-----------------------------------------------------------------------+
-|  领域子系统                                                            |
-|    reader/   (IDocument, TxtDocument, Paginator, PageIndex, BookState)|
-|    vfs/      (MountTable, FHS Paths, FileBrowser, BookRepository)     |
-|    services/ (Schema Config, Telemetry, Lunar, Weather, MemoSlip)     |
-|    gfx/      (Viewport Canvas, FontRenderer, Emergency/RFNT, QR/Icons)|
-|    input/    (KeyStateMachine, Board Keymap -> Semantic Action)       |
-+-----------------------------------------------------------------------+
-|  纯抽象核心 firmware/lib/core/                                         |
-|    IPanel, IVfs, IRecordStore, IClock, ISensor, Event, CommandQueue   |
-+-----------------------------------+-----------------------------------+
-|  硬件适配 firmware/src/           |  网络传书 firmware/src/net/        |
-|    platform/ (Arduino+IDF薄HAL)   |    wifi_manager / auth / router   |
-|    boards/   (类DeviceTree描述)   |    handlers/{system,config,fs,    |
-|    panels/   (自研MIT屏驱)        |      books,fonts,standby,ota}     |
-|    drivers/  (BusGuard/传感器/FS) |                                   |
-+-----------------------------------+-----------------------------------+
-```
+## 一次交互如何执行
 
-**依赖铁律**：依赖严格自上而下无环；`firmware/lib/` 内禁止出现 `<Arduino.h>`、`ESP8266*`、`WiFi*`、`WebServer*` 或任何板级引脚宏。
+1. `InputDriver` 采样按键并探测右键引脚，`KeyStateMachine` 消抖并按时长分类，[Keymap](../firmware/lib/input/keymap.cpp) 转成 `Action`。双键对应关系见[设备指南](user-guide.md#用两颗键操作)。
+2. `AppRuntime::dispatchEvent` 首先处理过期对话结果。模态 Overlay 优先消费动作，没有模态层时才处理 Home、快捷键和当前 Screen 输入。
+3. `processCommands()` 消费定长命令队列，集中处理导航、开书、配置、传书、休眠和收纳清屏。`tick()` 调用模块后台钩子，推进一次协作任务，再向栈顶分发 Tick，处理新命令和空闲策略。
+4. `Compositor::commit()` 检查面板完成状态，必要时按脏区重绘并提交。主循环根据电源计划调整频率和采样间隔。网络启停在嵌入式 `loop()` 顶层处理，避免在 Screen 回调栈内启动 Wi-Fi。
 
----
+[应用注册表](../firmware/lib/runtime/app_registry.h)保存 `AppModuleDescriptor`，包括 ID、标题、图标、所需能力、首页可见性、借用的 Screen 指针和可选模块回调。[应用组装](../firmware/lib/apps/apps_registry.cpp)持有长期存活的具体实例。首页根据能力筛选，Reader 通过开书或续读进入。休眠策略由 `IScreen::sleepPolicy()` 提供。
 
-## 3. 仓库与目录结构
+### 有界容量与错误
 
-```text
-InkSlip/
-├── GLOSSARY.md                     # 领域术语表
-├── docs/
-│   ├── architecture-v2.md          # 本文（总架构蓝图）
-│   ├── hardware-validation.md      # 实机硬件验证步骤与观测记录表
-│   └── adr/                        # 0001–0019 架构决策记录
-├── schema/
-│   ├── config.json                 # 单源配置 Schema（类型、默认值、范围、枚举、访问级别）
-│   └── api.json                    # REST API v2 路由与契约清单（供校验与前端 Mock 使用）
-├── locales/                        # 界面多语言文案（沿用 gen_i18n.py 生成流）
-├── tools/
-│   ├── gen_schema.py               # 从 schema/ 生成 C++ Config 与 TS 类型/校验
-│   ├── gen_builtin_fonts.py        # 生成 ~14 KB 应急字库 + 预置 12 px 全量 .rfnt
-│   ├── gen_rfnt.py / gen_i18n.py   # 外置字库与本地化生成工具
-│   ├── sim_server.py / check_sim.py# 双分辨率交互模拟器与黄金帧回归
-│   ├── check_budget.py             # Flash / 静态 RAM / .bss 回归检查门禁
-│   └── check_web.mjs               # 单文件 SPA 体积、零外链与 Schema 契约门禁
-├── firmware/
-│   ├── platformio.ini              # esp8266 / esp32 / esp32c3 / esp32s3 / native_test / native_sim
-│   ├── lib/
-│   │   ├── core/
-│   │   ├── vfs/
-│   │   ├── gfx/
-│   │   ├── compositor/
-│   │   ├── uikit/
-│   │   ├── input/
-│   │   ├── reader/
-│   │   ├── services/
-│   │   ├── runtime/
-│   │   └── apps/
-│   ├── src/
-│   │   ├── platform/               # platform_hal.h + esp8266 / esp32 / arduino_common
-│   │   ├── boards/                 # board_esp8266_gdem029a01.h / esp32*_generic.h / native_sim_*.h
-│   │   ├── panels/                 # panel_il3820.cpp（首期，后续按 IC 一文件扩展）
-│   │   ├── drivers/                # bus_manager (+ RAII BusGuard), sensor_driver, vfs_littlefs, vfs_sd
-│   │   ├── net/                    # wifi_manager, auth_service, http_server, handlers/*
-│   │   └── main.cpp                # 极薄组装入口（< 150 行）
-│   └── test/                       # Unity 单元测试（按模块分套件）
-└── web/                            # 离线单文件 Preact + TypeScript + Vite SPA（< 50 KB gzip）
-```
+| 对象 | 容量与处理 |
+| --- | --- |
+| `AppRegistry` | 最多 10 个描述符。空 Screen 或容量不足时注册失败 |
+| Screen 栈 | 深度 6。满栈拒绝新增，底层不可弹出。再次进入已在栈中的单例时退回该层 |
+| `CommandQueue<8>` | 满队记录溢出。关键命令可淘汰最旧的可丢弃项，如 Toast 或全刷请求。无法腾出空间时 `push()` 返回 `false`，调用者需处理失败 |
+| `TaskRunner` | 2 个槽，按世代取消。每次轮转一个任务，预算 4,096 单位，8 ms 是提示值，实际耗时受介质影响 |
+| `OverlaySlot` | 一次构造一个通用对话框，尺寸和对齐受编译期约束 |
 
----
+`core::Status` 为 4 B，`Result<T>` 使用内联存储。[错误模型](../firmware/lib/core/status.h)将机器可读错误码与可恢复、需用户干预、致命三类严重程度分开。UI 负责选择本地化提示。诊断计数、最近错误、任务峰值和刷新统计保存在 RAM。见 [ADR-0015](adr/0015-zero-heap-error-and-fault-recovery.md)、[ADR-0016](adr/0016-cooperative-bounded-tasks.md)。
 
-## 4. 核心子系统设计边界
+## Screen 生命周期与工作区
 
-### 4.1 统一运行时（`runtime/`）、生命周期与 `AppRegistry`
-- **`AppRuntime`**：持有 `ScreenStack`（定长深度 6）、`Compositor`、`CommandQueue`（定长环形队列，满队时关键命令淘汰可丢弃提示命令）、`TaskRunner`（定长 2 槽位协作分片任务调度器）、`AppState`（只读快照）与 `WorkArena`。主循环固定为：
-  1. 采样硬件/网络事件 → 翻译为 `Event`（`ActionEvent` / `TickEvent` / `DialogResultEvent` / `NetEvent`）
-  2. 分发给当前最顶层活跃接收者（`Overlay` 优先于 `Screen`；过期 `targetScreenGen` 事件自动丢弃）
-  3. 消费 `CommandQueue` 执行状态变更（切屏、替换、弹 Dialog、开书、改配置、进出 `TransferMode`、休眠、`StorageClear`）
-  4. 在 `tick()` 中推进单步有界协作任务（[ADR-0016](adr/0016-cooperative-bounded-tasks.md)）
-  5. 调用 `Compositor::commit()` 完成脏区重绘与原子刷屏（面板忙时让出、刷屏失败保留脏区）
-  6. 依据 `PowerState`（`Active` / `Idle` / `Transfer` / `PreparingSleep` / `DeepSleep`）与 `IAppModule` 休眠策略调节 CPU 频点或进入深睡（[ADR-0019](adr/0019-power-state-machine-and-diagnostics.md)）
-- **四阶段页面生命周期与所有权（[ADR-0014](adr/0014-screen-lifecycle-and-arena-ownership.md)）**：`IScreen` 明确区分 `onEnter`、`onSuspend`、`onResume`、`onExit` 及 `persistBeforeModeChange`；打开普通 `Overlay` 不挂起底层 `Screen`、不释放 `WorkArena`；进入 `TransferMode` 或常规休眠前强制落盘阅读状态，落盘失败中止切换并保留可恢复状态。常规休眠或 StorageClear 在外设收尾失败时恢复界面并提示重试，低电量采用有界紧急休眠。
-- **`IAppModule` 静态注册表**：每个顶层应用声明 `{id, title, icon24Pgm, requiredCaps, showInLauncher, screen, onActivate, onDeactivate, onBackgroundTick}`。`LauncherScreen` 动态遍历已注册且满足当前板型能力的模块生成网格；新增功能无需修改主循环或首页代码。
-- **`WorkArena` 互斥工作区（[ADR-0012](adr/0012-mode-scoped-work-arena.md)、[ADR-0014](adr/0014-screen-lifecycle-and-arena-ownership.md)）**：阅读缓存（章节表 + 外置字库 LRU）、文件浏览目录项表与传书流式读写缓冲按模式互斥激活，通过带世代号 `ArenaHandle<T>` 访问，切出前显式析构旧对象并递增世代，阻断野指针与越权释放。
-- **核心零堆错误处理（[ADR-0015](adr/0015-zero-heap-error-and-fault-recovery.md)）**：`core::Status`（4 B）与 `core::Result<T>` 覆盖 11 类错误码与三类严重度，与界面本地化文案严格解耦，不依赖 C++ 异常。
+[AppRuntime](../firmware/lib/runtime/app_runtime.cpp) 持有栈和 [WorkArena](../firmware/lib/runtime/work_arena.h)。转换前先验证目标并按需调用 `persistBeforeModeChange()`。保存失败时保留当前可重试状态。切换接收者时取消旧任务、关闭浮层、改变世代并更新图层绑定。过期的非零 `targetScreenGen` 对话结果会被丢弃和计数。
 
-### 4.2 零额外显存 4 层合成器（`compositor/`）与 `uikit/`
-- **唯一帧缓冲**：`Canvas` 大小由板型编译期常量 `board::kDisplayWidth` × `board::kDisplayHeight` 决定（[ADR-0006](adr/0006-single-frame-viewport-canvas.md)），不分配离屏 Surface。
-- **4 层 Z-Order**：
-  - `L0 Screen`：主业务界面
-  - `L1 SystemBar`：统一托管的全局状态栏（可由阅读页配置隐藏）
-  - `L2 Overlay`：由 `Compositor` 集中持有的单个静态 `OverlaySlot`（大小等于最大单个 Dialog，约 300–500 B）
-  - `L3 Toast`：非阻塞短提示条，到期自动隐藏并标脏下方区域
-- **Damage Tracking + Atomic Commit**：图层通过 `invalidate(Rect)` 上报脏区；`Compositor` 合并脏区矩形并设置裁剪区（Clip Rect），自底向上仅重绘相交图层，再由 `RefreshScheduler` 决定 `kPartialRect` / `kPartialFull` / `kFullClean` 并一次性提交 `IPanel::flush()`。关闭 `Overlay`/`Toast` 时自动以原占用矩形作为脏区重绘下层 `Screen`。
-- **预封装 `uikit/`**：
-  - **基础组件**：`ListView`（自动滚动条 + 焦点切换仅标脏旧/新两行）、`TileGrid`（按视口宽高动态排布行列）、`ProgressBar`（4×4 Bayer 半色调底纹）、`QrCard`、`KeyHintBar`、`TextBlock`。
-  - **5 类标准 Dialog**：`ConfirmDialog`、`ActionSheet`、`OptionPicker`、`StepperDialog`、`MessageBox`，关闭后投递带 `requestId` 的 `DialogResultEvent`。
+| 操作 | 原界面 | 目标界面 |
+| --- | --- | --- |
+| 压入新 Screen | `onSuspend`，保留恢复所需的局部状态 | `onEnter` |
+| 弹出 | `onExit` | 下层 `onResume`，重建可丢弃缓存 |
+| 替换 | 栈顶 `onExit` | 新栈顶 `onEnter`，例如时钟与天气互切 |
+| 回首页 | 从栈顶逐个退出，传书时先退出 TransferMode | 首页 `onResume` |
+| 打开普通 Overlay | 保持当前工作区和 Screen 存活 | 关闭后将结果交给原世代接收者 |
+| 进入 TransferMode | 保存后挂起，释放互斥工作区 | TransferScreen 获取工作区，返回时恢复原界面 |
 
-### 4.3 自研 MIT 轻量面板驱动（`panels/`）
-- `core::IPanel` 提供极简接口：`init()`、`flush(fb, w, h, orientation, mode, dirty)`、`setInverted(bool)`、`powerOff()`、`hibernate()`。
-- 物理坐标旋转（如 180° 竖屏 / 270° 横屏）、8 px 对齐映射、边框波形命令（IL3820 `0x3C=0x33`）与控制器双 RAM 同步全部封装在具体 `panel_*.cpp` 内，彻底移出 `core/`。
-- 所有 SPI 传输必须在 `BusGuard(bus, BusMode::kSpiEpd)` 作用域内执行。
+`ReaderWorkspace` 包含文档、字库缓存、章节表、当前 BookState 和分页窗口。`FilesWorkspace` 容纳 48 个目录项。`TransferWorkspace` 使用 2,048 B I/O 缓冲、16 个目录项及配对、书籍查询状态。三者共享一块对齐存储，同时最多一个所有者。释放前先停止借用任务，再析构旧对象。新对象用 placement new 构造，`ArenaHandle<T>` 通过模式和世代验证，旧句柄不能访问或释放新对象。详见 [ADR-0012](adr/0012-mode-scoped-work-arena.md) 和 [ADR-0014](adr/0014-screen-lifecycle-and-arena-ownership.md)。
 
-### 4.4 类 `evdev` 语义输入管线（`input/`）
-- 底层 `InputDriver` 负责 25 ms 消抖、三段时长判定与 V2.3x/V2.41+ 右键引脚自动探测，产生硬件 `RawKeyEvent`。
-- 板级 `Keymap` 将硬件事件翻译为语义 `Action`：`kPrev`、`kNext`、`kConfirm`、`kBack`、`kHome`、`kQuick`（并为未来板型预留 `kPagePrev`、`kPageNext`、`kTap`）。所有 `Screen` 与 `uikit` 组件仅依赖 `Action`。
+## 显示与面板完成
 
-### 4.5 类 Linux 虚拟文件系统（`vfs/`）与 FHS 目录规范
-内部 LittleFS 挂载在 `/`，外部 MicroSD 挂载在 `/mnt/sd`（阅读期间严格只读）：
+[Canvas](../firmware/lib/gfx/canvas.h) 使用单个 1-bit 帧缓冲。布局基于逻辑视口 `Rect`。界面渲染不做导航或持久化。下表按图层合成顺序排列。
 
-| 路径 | 用途 | 读写与暴露策略 |
-|---|---|---|
-| `/etc/config.cfg`（+ `.bak`） | 系统与设备配置 | 仅 `ConfigStore` / `/api/config` 读写；对常规文件浏览隐藏 |
-| `/usr/fonts/` | 系统预置默认 12 px 外置全量字库 | 随资源镜像交付或网页一键补全；只读语义，对常规 `/api/fs` 隐藏 |
-| `/var/state/` | 持久状态（`books/<hash>.state`、`weather.bin`、`memo.bin`、`wallpaper.bin`） | 双副本 `RecordStore` 原子替换；对常规 `/api/fs` 隐藏 |
-| `/var/cache/` | 可安全删除重建缓存（`idx/<hash>.ridx`） | 可经设置或 `/api/system/cache/clear` 一键清空 |
-| `/books/` | 内部闪存用户书籍 | 用户可读可写；`FileBrowser` 与 `/api/fs` 可见 |
-| `/fonts/` | 内部闪存用户自定义 `.rfnt` 字库 | 用户可读可写；`FileBrowser` 与 `/api/fs` 可见 |
-| `/mnt/sd/` | 外部 MicroSD 挂载点（`/mnt/sd/books/`、`/mnt/sd/fonts/` 等） | 阅读期只读；`TransferMode` 允许 `/api/fs` 管理，上传先写临时文件，校验后替换并保留回滚路径 |
+| 顺序 | 图层 | 约束 |
+| --- | --- | --- |
+| L0 | Screen | 阅读界面自行绘制底部 ReaderStatusBar，由 `showSystemBar` 控制显隐 |
+| L1 | SystemBar | 全局状态栏，Reader 禁用该层 |
+| L2 | Overlay | `AppRuntime` 的 OverlaySlot 托管通用对话框，阅读菜单由 ReaderScreen 持有。合成器借用当前图层 |
+| L3 | Toast | 非阻塞提示，到期后标脏原区域 |
 
-ESP8266 使用标准 4m2m 映射。正常挂载失败时保留文件系统，禁用自动格式化。SD 缺席时保留挂载路径，禁止回落到内部存储。当前提供串口安装与整片恢复，见[部署指南](deployment.md)。下列 Web 路径为 M3 设计。
+通用对话框包括 `ConfirmDialog`、`ActionSheet`、`OptionPicker`、`StepperDialog` 和 `MessageBox`。界面焦点移动和浮层消失需同时考虑旧、新边界。合成器合并脏区，在裁剪区内自底向上重绘相交图层。相同状态和时间下，局部重绘须与完整重绘逐字节一致。视觉与交互约定见 [ADR-0022](adr/0022-eink-ui-design-system-and-interaction.md)。
 
-**资源交付与离线恢复（[ADR-0018](adr/0018-resource-delivery-and-offline-recovery.md)）**：支持（1）固件 + 独立 LittleFS 资源镜像完整安装包、（2）Web 管理台离线上传 `.rfnt` 恢复（`POST /api/fonts/system`，经 `ResourcePackageValidator` 预检空间、流式校验魔数/版本/边界/CRC 后原子激活）、（3）可选浏览器侧联网获取后上传（SPA 自身零外链、不内嵌完整中文字库）。空机状态下固件内嵌的 ~8.2 KB `Emergency Font` 保证开机菜单、错误提示、配对码与恢复流程完全可读。
+`RefreshScheduler` 选择 `kPartialRect`、`kPartialFull` 或 `kFullClean`。`IPanel::flush()` 成功表示接受提交。IL3820 发出激活命令后释放 SPI，面板忙时缓冲仍由本次传输占用。即使没有新增脏区，合成器也要调用 `pollComplete()` 以完成第二 RAM 同步或接收超时。提交失败或异步失败要恢复待刷区域和调度状态。[面板驱动](../firmware/src/panels/panel_il3820.cpp)负责旋转、物理窗口 8 px 对齐、边框波形 `0x3C=0x33` 和双 RAM 同步。见 [ADR-0003](adr/0003-in-house-mit-panel-drivers.md)、[ADR-0006](adr/0006-single-frame-viewport-canvas.md)、[ADR-0008](adr/0008-zero-buffer-zorder-compositor.md)。
 
-### 4.6 文档与阅读管线（`reader/`）
-- `IDocument` 隔离具体格式（首期实现 `TxtDocument`，保留 256 B 滑窗 UTF-8 / UTF-16 LE/BE 流式解码与跨界代理对安全；未来 ESP32 Profile 可平滑扩展 `EpubDocument` / `MdDocument`）。
-- `Paginator` 按当前视口尺寸、字号、页边距、方向、标点避头尾与英文整词换行排版；章节扫描通过 `TaskRunner` 分片协作执行，不再阻塞主循环。
-- `BookRepository` 按长度和头、中、尾采样校验书籍身份，最多读取 768 B。采样外变化和散列碰撞仍可漏检。恢复前对齐 UTF-8/UTF-16 边界，`PageIndex` 校验布局和偏移内容，损坏时独立于 `BookState` 丢弃。见 [ADR-0021](adr/0021-book-middle-sample.md)。
-- 切换、返回、回首页和睡眠前先保存进度。失败时保留当前工作区和待保存内容，允许重试。章节扫描每步最多 512 B，恢复深处进度时按页补建索引。
+## 存储与阅读
 
----
+### VFS 路径和写入边界
 
-## 5. 单源 Schema 与 REST API v2
+[路径定义](../firmware/lib/vfs/fhs_paths.h)与[挂载表](../firmware/lib/vfs/mount_table.cpp)统一内部 LittleFS 和外部 MicroSD。绝对路径规整时合并重复分隔符、去除 `.`，拒绝 `..`、反斜杠、控制字符和溢出。移动时检查两端。SD 离线时禁止落到内部同名目录。正常挂载失败不自动格式化。
 
-### 5.1 单源配置 Schema（`schema/config.json`）
-- 统一配置字段命名与极性（彻底消除 `showStatusBar` vs `hideStatusBar` 等历史分裂），由 `tools/gen_schema.py` 在构建前自动生成：
-  - C++：`Config` 结构体、只读 `PROGMEM` 字段元数据表、流式逐行读写/校验器；
-  - TypeScript：`Config` 接口、默认值、校验范围与表单选项，供 `web/` 与 Mock Server 共用。
+| 路径 | 所有者与恢复语义 |
+| --- | --- |
+| `/etc/config.cfg` | ConfigStore 逐行读写，使用临时文件与 `.bak`。校验失败时尝试备份，再用默认值 |
+| `/usr/fonts/fusion12.rfnt` | 系统默认 External Font，经独立资源镜像或专用接口安装 |
+| `/var/state/books/` | 每本书的持久 BookState。RecordStore 用主文件、替换过程中的 `.old` 和 `.bak` 提供回退 |
+| `/var/state/weather.bin`、`memo.bin`、`wallpaper.bin` | 天气与 MemoSlip 使用记录存储，壁纸为独立裸帧文件 |
+| `/var/cache/idx/` | 可清理和重建的 PageIndex，损坏时独立丢弃 |
+| `/books/`、`/fonts/` | 内部用户书籍与字库 |
+| `/mnt/sd/` | 外部用户区，阅读时只读，传书时才开放写入。FAT 替换需同时容纳新旧文件，断电恢复需检查 `.old` 和 `.part` |
 
-### 5.2 正交 REST API v2（~14 个资源端点）
-- **安全约定**：进入 `TransferMode` 生成 6 位 `Pairing PIN`，经 `POST /api/auth` 换取 `X-Reader-Token`（失败指数退避）；所有非 GET 请求必须带 `X-Reader: 1`；响应带 `Cache-Control: no-store`；前端 `api.ts` 继续经单连接串行队列 `enqueue()` 发起请求。
-- **端点清单**：
-  - 鉴权：`POST /api/auth`
-  - 系统：`GET /api/system`、`POST /api/system/time`、`POST /api/system/action`、`POST /api/system/cache/clear`、`GET /api/system/screen`
-  - 配置：`GET /api/config`、`PATCH /api/config`、`POST /api/config/reset`
-  - 统一 VFS 文件（限定用户区 `/books`、`/fonts`、`/mnt/sd`）：`GET /api/fs?path=...`、`GET /api/fs/file?path=...`、`POST /api/fs/upload?path=...`、`POST /api/fs/mkdir`、`POST /api/fs/move`、`DELETE /api/fs?path=...&soft=1`
-  - 书籍状态与字库：`GET /api/books/state?path=...`、`DELETE /api/books/state?path=...`、`GET /api/fonts`、`PUT /api/fonts/active`
-  - 待机/天气/配网/OTA：`PUT /api/weather`、`GET/PUT /api/standby/memo`、`PUT/DELETE /api/standby/wallpaper`、`GET /api/wifi/scan`、`POST /api/ota`
-- **固件端拆分**：`src/net/` 按职责拆为 `wifi_manager`、`auth_service`、`http_router`（共享单份 `ChunkedJsonWriter` 与 `MemberCallback`）以及 6 个独立子域 Handler，消除 2,360 行巨型类。
+FileBrowser 和通用文件接口只暴露最后两行的用户区。`/etc`、`/usr`、`/var` 对通用操作隐藏。见 [ADR-0009](adr/0009-linux-fhs-vfs-layout.md) 和 [ADR-0020](adr/0020-esp8266-flash-and-recovery.md)。
 
----
+### 从 TXT 到 Book Page
 
-## 6. 嵌入式资源预算与安全铁律（[ADR-0013](adr/0013-resource-budget-and-telemetry.md)）
+1. `BookRepository` 打开 `TxtDocument`，检测 UTF-8 或 UTF-16 LE / BE。`IDocument` 隔离具体格式，后续格式需另行实现。读取、解码和排版均有界。
+2. `BookIdentity` 结合长度与头、尾和可选中段样本。每段最多 256 B，分 64 B 读取，总采样最多 768 B。短读拒绝建立身份。文件移动后可按内容键查找，旧路径键回退仍需校验身份。未采样变更和散列碰撞可能漏检。
+3. BookState 与 PageIndex 当前为 v4，文件名分别为 `c<contentKey>_<fileSize>.state` 和对应的 `.ridx`。进度按源文件字节偏移保存。恢复时对齐 UTF-8 首字节或 UTF-16 码元与代理对边界。v3 格式未迁移。见 [ADR-0017](adr/0017-book-identity-and-cache-invalidation.md) 及修订 [ADR-0021](adr/0021-book-middle-sample.md)。
+4. `TextPaginator` 根据视口、方向、字号、行距、边距、标点禁则和英文换行设置排版。缓存校验书籍身份、编码、字体、布局输入、排版规则与版本、索引版本和偏移内容。当前字体标识取路径散列，同路径换字库后可手动清除索引。
+5. 章节扫描每个任务片最多 512 B，最多保留 64 个章节。PageIndex 在 RAM 中保留 128 个偏移的窗口。深处续读时按页补建索引。书签和进度由 BookState 保存，清理索引不删除它们。
 
-### 6.1 按 Capability Profile 分层预算
+### 字体与资源
 
-| Capability Profile | 目标板型 | Flash 上限 | 静态 RAM 上限 | 单帧缓冲 | `WorkArena`（互斥单次计量） | `OverlaySlot` | `CommandQueue<8>` | 单局部栈缓冲 |
-|---|---|---|---|---|---|---|---|---|
-| `kBaseline8266` | ESP8266 2.9" (296×128) | <= 65%（678,900 / 1,044,464 B） | <= 65%（53,248 / 81,920 B） | 4,736 B | <= 8,704 B | <= 512 B | <= 1,280 B | <= 256 B（4 KB 栈） |
-| `kCompactEsp32` | ESP32-C3 2.9" (296×128) | <= 70%（1,055,130 / 1,507,328 B） | <= 35%（114,688 / 327,680 B） | 4,736 B | <= 8,704 B | <= 512 B | <= 1,280 B | <= 256 B |
-| `kLargeEsp32` | ESP32 / S3 4.2" (400×300) | <= 70%（1,055,130 / 1,507,328 B） | <= 35%（114,688 / 327,680 B） | 15,000 B | <= 8,704 B | <= 512 B | <= 1,280 B | <= 256 B |
+Emergency Font 随固件提供可打印 ASCII 和界面所需字符。正文先尝试用户指定的 External Font，再尝试系统默认字库，最后回退到应急字库。完整 CJK 字库单独交付。字库来源、生成参数和大小见[字体说明](../tools/fonts/fusion-pixel/README.md)。[ADR-0018](adr/0018-resource-delivery-and-offline-recovery.md) 定义的空间预检和完整性检查能力与具体接口启用的检查需分别核对。
 
-> 注：`WorkArena` 内部互斥共享 `ReaderWorkspace`（含 `StreamRfntFont` LRU、`PageIndex`、`ChapterScanner`、`TxtDocument`）、`FilesWorkspace` 与 `TransferWorkspace`，总静态 RAM 仅按三者最大值计入一次；运行期各阶段（`Boot` / `Idle` / `Reading` / `Files` / `Transfer` / `Ota`）真实堆与栈余量经 `core::IResourceTelemetry` 采集，启动、空闲及阅读的实测水位见[硬件记录](hardware-validation.md)，传输和 OTA 仍待标定。
+## 传书与配置
 
-### 6.2 工程安全铁律
+[Schema](../schema/) 和 [locales](../locales/) 生成 C++ 与 TypeScript 绑定，[开发指南](development.md#生成文件和契约)说明更新步骤。`ConfigStore` 负责文件持久化，`api_codecs.h` 负责 HTTP 数据转换。API 时间使用 UTC Unix 秒，内部 RTC 与软件时钟按 UTC 计算，仅在显示时应用 `utcOffsetMinutes`。
 
-| 约束维度 | 硬性指标 / 规则 |
-|---|---|
-| **ESP8266 栈安全** | 4 KB 系统栈上禁止分配 > 256 B 的局部数组；`ConfigStore`、资源校验与解码必须流式执行 |
-| **`.bss` 零 Flash 浪费** | 所有 > 128 B 的静态缓冲与运行时对象（含 `gRuntime`、`gFb`）必须零初始化落入 `.bss`，CI `check_budget.py` 强制禁止 ESP8266 `.data` 出现 > 1,024 B 对象 |
-| **共享总线安全** | 所有 SPI / Soft-I2C / ADC 访问必须通过 RAII `BusGuard` 获取并在作用域结束自动释放回 `kIdle` |
-| **Web SPA 体积** | 单文件离线 gzip < 60 KB（目标维持 ~45–50 KB），零外链，图标严格仅用 `lucide-preact`，不内嵌完整中文字库 |
+传书会话由 `src/net/` 管理。STA 超时后回退到 AP。六位 Pairing PIN 换取 AuthToken，退出时停止服务并清理会话。请求策略、文件路径限制、离线资源安装和当前 OTA 平台差异见 [API 指南](api.md)。管理台目标是自包含的 Preact 单文件应用，gzip 小于 60 KB，不嵌入完整字库，不加载外部脚本或样式，设备请求经 `enqueue()` 串行发送。
 
----
+## 硬件与休眠
 
-## 7. 验证与四层 CI 门禁
+ESP8266 的 HSPI、Soft-I2C 和 ADC 访问都通过 [BusManager 与 BusGuard](../firmware/src/drivers/bus_manager.h)。GPIO0 共享中键和面板 DC，GPIO5 共享旧版右键和 SD CS，GPIO12、13、14 在总线与传感器之间复用。错误退出也要回到 `kIdle`。板型差异和验证步骤见[硬件检查表](hardware-validation.md)。
 
-1. **`native_test`**：覆盖 `core`（`Status`/`Result`、队列溢出保护、协作任务）、`vfs`（挂载与系统目录隔离）、`compositor`（4 层裁剪、局部与全屏逐字节等价、刷屏失败脏区恢复）、`uikit`（`OverlaySlot` 与焦点行局刷）、`input`（`Keymap` 映射）、`reader`（三段采样与偏移校验、UTF-8/16 边界对齐、9 因子分页失效）、`services`（流式 `ConfigStore`、资源校验、功耗状态机）、`runtime`（完整生命周期往返、世代校验、深睡唤醒恢复）以及 11 类故障注入测试。
-2. **双分辨率同构 `native_sim`**：运行真实 `AppRuntime`，同时校验 `296×128`（2.9"）与 `400×300`（4.2"）两套虚拟板型的交互回归、黄金帧与脏矩形正确性。
-3. **Schema & Web 门禁**：`gen_schema.py --check`、`npm run typecheck`、`npm test`、`npm run build:fw`、`node tools/check_web.mjs`（M3 激活 Web 检查）。
-4. **多芯片构建与预算门禁**：`pio run -e esp8266` / `esp32` / `esp32c3` / `esp32s3` 后统一执行 `tools/check_budget.py <env> --check` 校验 Flash、静态 RAM 与 `.bss` 放置回归。
+电源状态包括 `kActive`、`kIdle`、`kTransfer`、`kPreparingSleep`、`kDeepSleep`。应用决定空闲策略，后台任务与自动翻页影响降频和休眠。[ADR-0019](adr/0019-power-state-machine-and-diagnostics.md)规定以下收尾顺序：
 
----
+1. 普通休眠与 StorageClear 先保存进度，失败时中止。取消任务，挂起界面并释放工作区。
+2. 平台关闭活动读取和网络，取消传输，限时等待共享按键释放及待处理刷新结束。
+3. 绘制 StandbyScreen 或收纳白屏，提交全刷并等待面板休眠。成功后卸载卡、归还总线并进入深睡。
+4. 普通收尾失败时退出传书、恢复可操作界面并提示重试。低电量走有界紧急路径。唤醒后重新读取 LittleFS 与 RTC，不能依赖普通 RAM 或 RTC 用户内存留存。
 
-## 8. 分阶段落地路线图（`v2` 分支）
+## 资源预算
 
-| 阶段 | 核心交付内容 | 软件验证状态 | 实机验证状态 |
-|---|---|---|---|
-| **M0 — 归档与地基** | `v0.1` 归档、目录骨架、单源 `schema/` 与 `gen_schema.py`、~8.2 KB 应急字库管线、基础 CI | 已完成 | N/A |
-| **M1 — 内核与图形基础** | `core/`、`vfs/`、`gfx/`、`compositor/`、`uikit/`、`input/`、`services/` | 已完成 | N/A |
-| **M2.0 — 架构加固基座** | 架构修订（ADR-0013–0019）、资源预算与 `.bss` 门禁、四阶段生命周期与 `WorkArena` 世代所有权、零堆错误处理与 11 类故障注入 | 已完成 | N/A |
-| **M2.1 — 最小可运行实机闭环** | 最小可运行 `AppRuntime`、自研 MIT `PanelIl3820` 驱动、RAII `BusGuard`、平台遥测与诊断 | 编译与单测完成 | 单板部分验证，见 HW-01–HW-04 |
-| **M2.2 — 阅读、存储与休眠闭环** | `Launcher`、`Reader`、`VFS`、外置字库校验、三段采样书籍身份与 9 因子索引、协作式分片任务、电源状态机与深睡恢复 | 单测与模拟完成 | 内部阅读通过，SD 与深睡仍待验证，见 HW-05–HW-09 |
-| **M2.3 — 全应用模块与双分辨率回归** | `Files`、`Clock`、`Weather`、`Settings`、`Transfer` 入口、剩余 `uikit` 组件、296×128 & 400×300 同构模拟器回归 | 单测与双分辨率模拟完成 | 穿插验证 |
-| **M3 — 无线传书、Web 管理台与 OTA** | `src/net/` 拆分实现全部 REST API v2、`web/` 离线单文件 Preact SPA（< 60 KB gzip）、离线字库恢复、OTA、传书堆峰值验证、v2 i18n 文案接入 | 契约已定，待实现 | `PENDING HARDWARE VALIDATION`（HW-10–HW-12） |
-| **M4 — 完整实机回归与发版准备** | V2.3x / V2.41+ 完整实机回归、ESP32 / C3 / S3 多平台门禁、24h 稳定性测试与发版打包 | 待启动 | `PENDING HARDWARE VALIDATION`（HW-13） |
+下表为上限，单位为 B。定义见 [resource_budget.h](../firmware/lib/core/resource_budget.h)，链接检查见 [check_budget.py](../tools/check_budget.py)。每个目标均需单独验证。
+
+| Capability Profile | 目标 | BIN 上限 / 分区参考值 | 静态 RAM 上限 / 总量 | 单帧上限 |
+| --- | --- | ---: | ---: | ---: |
+| `kBaseline8266` | `esp8266`，296×128 | 678,900 / 1,044,464 | 53,248 / 81,920 | 4,736 |
+| `kCompactEsp32` | `esp32c3`，296×128 | 1,055,130 / 1,507,328 | 114,688 / 327,680 | 4,736 |
+| `kLargeEsp32` | `esp32`、`esp32s3`，400×300 | 1,055,130 / 1,507,328 | 114,688 / 327,680 | 15,000 |
+
+- WorkArena 上限 8,704 B，按最大同时存活集合含对齐计一次。OverlaySlot 上限 512 B，命令队列上限 1,280 B。它们已包含在运行时总量内。
+- ESP8266 栈为 4 KiB，单个局部缓冲上限 256 B，还要检查嵌套调用和库函数累积开销。只读表与资源通过可移植边界放入 PROGMEM。超过 128 B 的静态缓冲应零初始化放入 `.bss`，预算脚本另查 `.data` 中超过 1,024 B 的对象。
+- Flash、静态 RAM、运行期堆与栈分别报告。`IResourceTelemetry` 提供分阶段采样。主机对象大小和静态余量均无法代替板上的最低空闲堆、最大连续块和栈余量。见 [ADR-0013](adr/0013-resource-budget-and-telemetry.md)。
+
+## 阶段与验收
+
+| 阶段 | 当前证据 | 后续验收 |
+| --- | --- | --- |
+| M0、M1、M2.0 基础 | 目录、生成器、核心组件、生命周期、预算与故障注入已进入主机测试或 CI | 持续运行契约、驱动和原生测试 |
+| M2.1 至 M2.3 应用与硬件 | 具备七个 Screen、双视口脚本回归和 ESP8266 单板记录 | HW-01 至 HW-09 的未测项目及驱动修复后复测 |
+| M3 无线传书 | 已有 HTTP 服务、认证与编解码、生成绑定、外置字库恢复路径。Web 只有类型检查，ESP8266 OTA 禁用 | 管理台、离线资源恢复、传输峰值、断线和升级验证，见 HW-10 至 HW-12 |
+| M4 发布准备 | 四个嵌入式目标具备编译和预算检查 | 两代 ESP8266 板型回归、长期稳定性 HW-13、发版打包。ESP32 通用目标尚需具体板卡适配 |
+
+执行命令和输出位置见[开发与验证](development.md)。设备结果保留构建标识与测量条件，按[实机记录](hardware-validation.md)分项判定。

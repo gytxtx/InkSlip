@@ -1,115 +1,66 @@
 # InkSlip 领域术语表
 
-定义 InkSlip 墨水屏阅读器固件与管理台的统一领域语言，用于消除代码、文档与接口中的歧义。
+[项目首页](README.md) | [架构蓝图](docs/architecture-v2.md) | [架构决策](docs/adr/README.md)
 
-## 界面、合成与交互
+代码、Schema、测试和文档沿用下列英文拼写。面向读者的说明可直接使用中文。表中的领域概念不一定对应同名 C++ 类。
 
-**Screen（界面）**:
-导航栈中占据主视图区域的全屏交互单元（如首页、阅读、文件浏览、时钟、设置）。
-_Avoid_: Page, View, Mode
+## 界面、合成与输入
 
-**Overlay（浮层）**:
-叠加在当前 `Screen` 之上的临时模态层，用于确认对话、操作菜单、数值编辑或短时提示。
-_Avoid_: Popup, Modal page, Sub-page
+| 规范用语 | 含义与边界 |
+| --- | --- |
+| Screen（界面） | 参与栈导航的主视图，例如首页、阅读和设置。使用 `IScreen` 表达生命周期。避免以 Page 泛指界面 |
+| Overlay（浮层） | 叠在当前 Screen 上、优先接收输入的临时模态层，例如确认框和阅读菜单。打开时保留下层工作区 |
+| OverlaySlot（浮层存储槽） | 供通用对话框复用的定长存储。一次只容纳一个对象 |
+| Toast（轻提示） | 最上层的限时非阻塞提示，到期后恢复原区域 |
+| SystemBar（系统状态栏） | 合成器管理的全局顶栏，阅读时隐藏 |
+| ReaderStatusBar（阅读状态栏） | Reader 底部的书签、自动翻页、进度、时间和电量信息。`showSystemBar` 在阅读中控制这条状态栏 |
+| Canvas（画布） | 在单帧像素缓冲上按逻辑视口和裁剪区绘制的接口 |
+| Compositor（合成器） | 跟踪脏区，依次合成 Screen、SystemBar、Overlay、Toast，协调面板提交和完成 |
+| RefreshScheduler（刷新调度器） | 根据脏区和历史刷新情况选择局部刷新或全刷模式 |
+| Action（语义动作） | 经 Keymap 映射后的交互意图，如上一项、确认或返回。物理输入使用 RawKeyEvent |
 
-**Compositor（合成器）**:
-负责管理多图层 Z 轴叠加顺序、合并脏区并协调墨水屏原子刷新的显示合成模块。
-_Avoid_: Renderer, ScreenManager
+## 运行时与硬件
 
-**SystemBar（系统状态栏）**:
-由 `Compositor` 统一托管的全局顶栏图层，用于呈现电量、时间、存储与传书标识；阅读界面禁用该层。
-_Avoid_: Header, StatusBar（指单个界面手绘顶栏时）
-
-**ReaderStatusBar（阅读状态栏）**:
-位于阅读界面底部的单行状态条，独立于全局 `SystemBar`，用于呈现书签/自动翻页标识、页码或章节、阅读进度条、时间与电量。
-_Avoid_: Footer, SystemBar（指阅读页底部状态条时）
-
-**Toast（轻提示）**:
-叠加在合成器最顶层、短时展示后自动消失的非阻塞提示条。
-_Avoid_: Notice, Banner
-
-**Action（语义动作）**:
-输入子系统将物理按键或手势经键位映射翻译后的统一交互意图（如上一项、下一项、确认、返回、主页、快捷动作）。
-_Avoid_: KeyEvent, ButtonPress（在界面与组件逻辑层）
-
-**AppModule（应用模块）**:
-注册在应用注册表中的独立顶层功能单元，声明入口界面、图标、所需硬件能力、空闲休眠策略与周期任务。
-_Avoid_: Mode, Feature
+| 规范用语 | 含义与边界 |
+| --- | --- |
+| AppModule（应用模块） | 由 AppRegistry 登记的顶层功能，`AppModuleDescriptor` 声明入口、图标、能力要求和回调 |
+| AppRuntime（应用运行时） | 主机和设备共用的事件分发、栈导航、工作区与任务调度主体 |
+| Event（事件） / Command（命令） | 事件向接收者传递输入、时钟或结果。命令请求运行时执行导航、保存、模式切换等操作 |
+| WorkArena（共享工作区） | Reader、Files 和 TransferMode 互斥使用的一块静态存储。切换所有者后，旧世代句柄失效 |
+| Capability Profile（能力档位） | 编译期资源预算和能力分层。具体板型还通过 BoardCaps 标明可用外设 |
+| BusManager（总线管理器） / BusGuard（总线守卫） | 前者仲裁共享引脚，后者通过作用域管理占用与归还，退出时恢复空闲状态 |
 
 ## 阅读、文档与存储
 
-**Document（文档源）**:
-阅读管线消费的统一书籍内容抽象，向排版层屏蔽具体文件格式（TXT、后续 EPUB / Markdown 等）的差异。
-_Avoid_: BookStream
+| 规范用语 | 含义与边界 |
+| --- | --- |
+| Document（文档源） | 阅读管线消费的内容源，当前由 `TxtDocument` 实现 `IDocument` |
+| Book Page（书页） | 当前排版下的一屏正文。仅在明确阅读语境中可简称 Page |
+| BookIdentity（书籍身份） | 文件长度与内容采样构成的匹配依据。相同内容可跨路径复用状态，采样有漏检可能 |
+| BookRepository（书籍仓） | 打开 Document 并按身份关联 BookState 和 PageIndex |
+| ReadingContext（阅读上下文） | 当前书籍的活动文档、排版、偏移和待保存状态，分布在 ReaderScreen 和 ReaderWorkspace 中 |
+| ReadingRun（单次阅读计时） | 连续活跃阅读时长和翻页统计，避免与阅读上下文混称 ReadingSession |
+| BookState（书籍状态） | 持久化的续读字节偏移、编码偏好与书签列表 |
+| PageIndex（页偏移索引） | 特定书籍和排版条件下各书页的起始偏移缓存，可安全丢弃重建 |
+| VFS（虚拟文件系统） | 将内部 LittleFS 的 `/` 和 MicroSD 的 `/mnt/sd` 统一到一个命名空间 |
+| RecordStore（双副本记录存储） | 对持久记录提供主备轮换与恢复，供 BookState、天气和 MemoSlip 使用。配置由 ConfigStore 独立管理 |
+| FileBrowser（文件浏览） | 在允许的用户目录下列出、创建、改名或删除文件系统条目的服务。FilesScreen 是设备上的界面 |
 
-**Book Page（书页）**:
-`Document` 经过当前排版参数分页后形成的单屏正文内容；在阅读语境下可简称 `Page`。
-_Avoid_: Screen
+## 传书与资源
 
-**VFS（虚拟文件系统）**:
-将内部闪存（`/`）与外部 MicroSD（`/mnt/sd`）统一到单一路径命名空间下的存储访问层。
-_Avoid_: StorageManager（指路径命名空间语境时）
+| 规范用语 | 含义与边界 |
+| --- | --- |
+| TransferMode（传书模式） | 按需开启 Wi-Fi 和本地 HTTP 服务的运行状态。TransferScreen 是它的交互界面 |
+| AP（热点） / STA（站点） | AP 由设备提供热点，STA 由设备加入已有网络。热点密码只用于入网 |
+| Pairing PIN（配对码） | 设备为传书会话生成的六位数字字符串，通过 `POST /api/auth` 换取令牌 |
+| AuthToken（会话令牌） | 配对成功后签发的临时凭据，放在 `X-Reader-Token` 请求头中 |
+| Emergency Font（应急字库） | 编译进固件的最小点阵字库，覆盖可打印 ASCII 和界面文案 |
+| External Font（外置字库） | 存放在内部文件系统或 MicroSD 上的独立点阵字库，按需读取。RFNT 是其文件格式 |
 
-**RecordStore（双副本记录存储）**:
-提供原子替换与主备双副本校验回退的通用持久化字节存储，用于配置、书籍状态、天气缓存、电子纸条与壁纸。
-_Avoid_: IndexStore, KVStore
+## 待机与维护
 
-**PageIndex（页偏移索引）**:
-记录某本书在特定排版与字库条件下每一书页起始字节偏移的缓存文件，存放于可清理缓存区，可安全丢弃并重新生成。
-_Avoid_: Bookmark index
-
-**BookState（书籍状态）**:
-单本书的持久化阅读状态，包含当前阅读字节位置、解码偏好与书签列表。
-_Avoid_: BookmarkStore, Progress record
-
-**FileBrowser（文件浏览）**:
-面向统一 `VFS` 命名空间的目录遍历与文件管理能力（浏览、新建目录、重命名、删除与恢复）。
-_Avoid_: BookLibrary（用于文件管理语境时）
-
-**BookRepository（书籍仓）**:
-负责打开书籍 `Document` 并关联对应 `BookState` 与 `PageIndex` 持久化存储的领域仓储。
-_Avoid_: BookLibrary, FileManager
-
-## 传书与运行态
-
-**TransferMode（传书模式）**:
-按需开启 Wi-Fi（STA 或 WPA2 热点）与本地 Web 服务、用于传书和远程管理的设备运行状态。
-_Avoid_: TransferSession, Sync mode
-
-**Pairing PIN（配对码）**:
-进入 `TransferMode` 时随机生成的 6 位数字验证码，用于在网页端换取认证令牌。
-_Avoid_: WebPassword, Password
-
-**AuthToken（会话令牌）**:
-网页端通过 `Pairing PIN` 认证后获得的临时请求凭证，随 `X-Reader-Token` 请求头传递。
-_Avoid_: Session, Password
-
-**ReadingContext（阅读上下文）**:
-当前打开书籍的活动阅读状态，包含文档源、排版结果与待落盘翻页计数。
-_Avoid_: ReadingSession
-
-**ReadingRun（单次阅读计时）**:
-用户在阅读界面内连续活跃阅读的时长统计周期。
-_Avoid_: ReadingSession, SessionTime
-
-## 字体与待机
-
-**Emergency Font（应急字库）**:
-随固件编译内嵌的最小点阵字库，仅包含可打印 ASCII 与界面文案所需字符，用于在缺少外置字库时保证系统界面与引导流程可读。
-_Avoid_: Builtin full font, UI font, fallback font
-
-**External Font（外置字库）**:
-存放在设备内置文件系统或 MicroSD 卡中、按需流式读取的完整点阵字库，用于正文阅读与任意动态文本渲染。
-_Avoid_: Custom font, RFNT font
-
-**StandbyScreen（待机画面）**:
-设备进入深度休眠前保留在墨水屏上的静态画面，支持进度卡、定格当前页、电子纸条与自定义壁纸四种形态。
-_Avoid_: Sleep screen, Screensaver
-
-**MemoSlip（电子纸条）**:
-展示在 `StandbyScreen` 上的离线备忘卡片，包含标题、多行文本与可选二维码。
-_Avoid_: SleepNote, Note
-
-**StorageClear（收纳清屏）**:
-设备长期断电存放前执行的全白刷屏维护动作，不属于常规休眠原因。
-_Avoid_: SleepReason::kStorageClear
+| 规范用语 | 含义与边界 |
+| --- | --- |
+| StandbyScreen（待机画面） | 深睡前留在屏幕上的静态画面，可显示进度卡、保留当前画面、电子纸条或自定义壁纸。它不进入导航栈 |
+| MemoSlip（电子纸条） | 待机时显示的离线卡片，包含标题、正文和可选的二维码内容 |
+| StorageClear（收纳清屏） | 长期存放前将屏幕刷白再休眠的维护动作。与清除分页缓存、恢复默认设置和擦除存储分开处理 |
