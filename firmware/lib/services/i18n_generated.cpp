@@ -191,8 +191,8 @@ const char kS_51_0[] I18N_PROGMEM = "暂不支持 UTF-32";
 const char kS_51_1[] I18N_PROGMEM = "UTF-32 unsupported";
 const char kS_52_0[] I18N_PROGMEM = "尚未打开书籍";
 const char kS_52_1[] I18N_PROGMEM = "No book open";
-const char kS_53_0[] I18N_PROGMEM = "长按确认浏览 /books";
-const char kS_53_1[] I18N_PROGMEM = "Long press Confirm to browse /books";
+const char kS_53_0[] I18N_PROGMEM = "长按右键浏览文件";
+const char kS_53_1[] I18N_PROGMEM = "Hold Right to browse files";
 const char kS_54_0[] I18N_PROGMEM = "书籍内容为空";
 const char kS_54_1[] I18N_PROGMEM = "Empty book";
 const char kS_55_0[] I18N_PROGMEM = "已是第一页";
@@ -263,8 +263,8 @@ const char kS_87_0[] I18N_PROGMEM = "时间未同步";
 const char kS_87_1[] I18N_PROGMEM = "Time not synced";
 const char kS_88_0[] I18N_PROGMEM = "软时";
 const char kS_88_1[] I18N_PROGMEM = "SW";
-const char kS_89_0[] I18N_PROGMEM = "短按切换天气";
-const char kS_89_1[] I18N_PROGMEM = "Short press for Weather";
+const char kS_89_0[] I18N_PROGMEM = "确认切换天气";
+const char kS_89_1[] I18N_PROGMEM = "OK for Weather";
 const char kS_90_0[] I18N_PROGMEM = "天气";
 const char kS_90_1[] I18N_PROGMEM = "Weather";
 const char kS_91_0[] I18N_PROGMEM = "暂无天气数据";
@@ -293,10 +293,10 @@ const char kS_102_0[] I18N_PROGMEM = "Wi-Fi 启动失败";
 const char kS_102_1[] I18N_PROGMEM = "Wi-Fi start failed";
 const char kS_103_0[] I18N_PROGMEM = "热点 1/2 入网码";
 const char kS_103_1[] I18N_PROGMEM = "AP 1/2 Wi-Fi";
-const char kS_104_0[] I18N_PROGMEM = "热点 2/2 管理台";
-const char kS_104_1[] I18N_PROGMEM = "AP 2/2 Console";
-const char kS_105_0[] I18N_PROGMEM = "局域网管理台";
-const char kS_105_1[] I18N_PROGMEM = "LAN Console";
+const char kS_104_0[] I18N_PROGMEM = "热点 2/2 API 地址";
+const char kS_104_1[] I18N_PROGMEM = "AP 2/2 API URL";
+const char kS_105_0[] I18N_PROGMEM = "局域网 API 地址";
+const char kS_105_1[] I18N_PROGMEM = "LAN API URL";
 const char kS_106_0[] I18N_PROGMEM = "设置";
 const char kS_106_1[] I18N_PROGMEM = "Settings";
 const char kS_107_0[] I18N_PROGMEM = "短按: 移动  长按: 编辑";
@@ -913,14 +913,14 @@ const char* const kSampleTitles[kLangCount] I18N_PROGMEM = {kSbTitle_0, kSbTitle
 
 const char kSbFb_0_0[] I18N_PROGMEM = "InkSlip 墨水屏阅读器使用指南";
 const char kSbFb_0_1[] I18N_PROGMEM = "InkSlip E-Paper Reader Guide";
-const char kSbFb_1_0[] I18N_PROGMEM = "短按: 上一页 / 下一页";
-const char kSbFb_1_1[] I18N_PROGMEM = "Short press: Prev / Next page";
-const char kSbFb_2_0[] I18N_PROGMEM = "长按返回: 文件  长按确认: 菜单";
-const char kSbFb_2_1[] I18N_PROGMEM = "Hold Back: Files  Hold Confirm: Menu";
-const char kSbFb_3_0[] I18N_PROGMEM = "长按主页: 返回主界面";
-const char kSbFb_3_1[] I18N_PROGMEM = "Hold Home: Return to Launcher";
-const char kSbFb_4_0[] I18N_PROGMEM = "传书模式: 扫码并输入配对码";
-const char kSbFb_4_1[] I18N_PROGMEM = "Transfer Mode: Scan QR & enter PIN";
+const char kSbFb_1_0[] I18N_PROGMEM = "短按中键 / 右键  上一页 / 下一页";
+const char kSbFb_1_1[] I18N_PROGMEM = "Tap Middle / Right to turn pages";
+const char kSbFb_2_0[] I18N_PROGMEM = "长按中键返回  长按右键确认";
+const char kSbFb_2_1[] I18N_PROGMEM = "Hold Middle to go back";
+const char kSbFb_3_0[] I18N_PROGMEM = "阅读时长按右键打开菜单";
+const char kSbFb_3_1[] I18N_PROGMEM = "Hold Right to confirm or open menu";
+const char kSbFb_4_0[] I18N_PROGMEM = "传书模式  HTTP API 配对码";
+const char kSbFb_4_1[] I18N_PROGMEM = "TransferMode  HTTP API pairing";
 const char* const kSampleFallbackLines[5][kLangCount] I18N_PROGMEM = {
     {kSbFb_0_0, kSbFb_0_1},
     {kSbFb_1_0, kSbFb_1_1},
@@ -929,10 +929,10 @@ const char* const kSampleFallbackLines[5][kLangCount] I18N_PROGMEM = {
     {kSbFb_4_0, kSbFb_4_1},
 };
 
-const char kSbBody_0[] I18N_PROGMEM = "InkSlip 使用指南\n\n第 1 章 阅读与交互\n在阅读界面中，短按上一项/下一项翻页；长按返回可进入文件浏览，长按确认可打开阅读菜单（目录、跳转、书签、排版、书库、待机）。若文本出现乱码，可在「排版 / 文本编码」中切换编码，或选择「自动检测」恢复默认。随时长按主页可返回主界面。\n\n第 2 章 传书与外置字库\n进入「传书模式」后，连接设备热点或同一局域网，扫码或访问屏幕显示的地址，输入 6 位配对码即可打开管理台。你可以在管理台上传 TXT 书籍至 /books/，上传 .rfnt 外置字库至 /fonts/，或同步时间与天气。\n\n第 3 章 待机画面与收纳清屏\n在「设置 / 待机画面」中，可选择进度卡、定格当前页、电子纸条或自定义壁纸。长期存放设备前，建议在设置中执行「收纳清屏」将屏幕刷白后休眠，按左键（重置键）即可随时唤醒。\n";
-const char kSbBody_1[] I18N_PROGMEM = "InkSlip Quick Guide\n\nChapter 1: Reading & Controls\nShort-press Previous or Next to turn pages. Long-press Back to open Files, or long-press Confirm for the reader menu (Chapters, Jump, Bookmark, Typography, Books, Standby). If text looks garbled, switch encoding under Typography / Encoding or choose Auto Detect. Long-press Home from anywhere to return to the Launcher.\n\nChapter 2: Transfer Mode & External Fonts\nOpen Transfer Mode to start the device hotspot or join your LAN Wi-Fi. Scan the QR code or open the URL shown on screen, then enter the 6-digit Pairing PIN to unlock the Web Console. Upload TXT books to /books/, .rfnt External Fonts to /fonts/, or sync time and weather.\n\nChapter 3: Standby Screen & Storage Clear\nUnder Settings / Standby Screen, choose Progress Card, Freeze Page, Memo Slip, or Wallpaper. Before long-term unpowered storage, run Storage Clear to leave the panel pure white. Press the Left (Reset) key anytime to wake.\n";
+const char kSbBody_0[] I18N_PROGMEM = "InkSlip 使用指南\n\n第 1 章 开书与翻页\n短按中键选上一项，短按右键选下一项。按约一秒后松开，中键返回，右键确认。在文件中选中 TXT，再确认打开。\n阅读时短按中键或右键翻页。长按右键打开菜单，可查看目录、跳转、调整排版、进入书库或添加书签。若正文乱码，在排版中检查文本编码。\n\n第 2 章 书籍与字库\n可把 UTF-8 文本放到卡的 /books/，把 .rfnt 字库放到 /fonts/。插卡启动后，在文件中进入 /mnt/sd，选择书籍或启用字库。\n传书模式提供本地 HTTP API。连接设备热点或同一局域网，用六位配对码换取会话令牌。当前网页仅显示提示。\n\n第 3 章 返回与休眠\n先关闭弹窗。按住中键两秒回首页，按住右键两秒默认休眠。待机画面可在设置的电源与待机中选择。长期存放前，在显示设置中选择收纳清屏，屏幕刷白后设备会休眠。\n";
+const char kSbBody_1[] I18N_PROGMEM = "InkSlip Quick Guide\n\nChapter 1 - Open a book\nTap Middle for the previous item or Right for the next. Hold for about one second and release Middle to go back or Right to confirm. In Files, select a TXT file and confirm Open.\nTap Middle or Right to turn pages. Hold Right for the reader menu. Choose Chapters, Jump, Typography, Books or Add Bookmark. Check Encoding under Typography if the text looks garbled.\n\nChapter 2 - Books and fonts\nCopy UTF-8 text to /books/ and .rfnt fonts to /fonts/ on your MicroSD card. Start with the card inserted. In Files, open /mnt/sd to select a book or activate a font.\nTransferMode provides a local HTTP API. Join the hotspot or the same LAN and exchange the six-digit Pairing PIN for an AuthToken. The web page only displays a notice.\n\nChapter 3 - Sleep\nClose any dialog first. Hold Middle for two seconds to go home. Holding Right for two seconds puts the device to sleep by default. Choose a standby image under Power & Standby. For long-term storage, choose Storage Clear under Display to leave the screen white and put the device to sleep.\n";
 const char* const kSampleBodies[kLangCount] = {kSbBody_0, kSbBody_1};
-const size_t kSampleBodyLens[kLangCount] = {980u, 950u};
+const size_t kSampleBodyLens[kLangCount] = {968u, 1079u};
 
 }  // namespace
 

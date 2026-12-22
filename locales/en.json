@@ -89,7 +89,7 @@
         "encodingBinary": "Likely binary file",
         "encodingUnsupported": "UTF-32 unsupported",
         "noBookOpen": "No book open",
-        "noBookHint": "Long press Confirm to browse /books",
+        "noBookHint": "Hold Right to browse files",
         "emptyBook": "Empty book",
         "firstPage": "First page",
         "endOfBook": "End of book",
@@ -129,7 +129,7 @@
         "outdoor": "Outdoor",
         "timeNotSynced": "Time not synced",
         "swClockTag": "SW",
-        "toWeatherHint": "Short press for Weather"
+        "toWeatherHint": "OK for Weather"
       },
       "weather": {
         "title": "Weather",
@@ -148,8 +148,8 @@
         "connecting": "Connecting Wi-Fi...",
         "startFailed": "Wi-Fi start failed",
         "qrWifi": "AP 1/2 Wi-Fi",
-        "qrWebAp": "AP 2/2 Console",
-        "qrWebSta": "LAN Console"
+        "qrWebAp": "AP 2/2 API URL",
+        "qrWebSta": "LAN API URL"
       },
       "settings": {
         "title": "Settings",
@@ -274,13 +274,13 @@
     },
     "sampleBook": {
       "title": "Guide",
-      "body": "InkSlip Quick Guide\n\nChapter 1: Reading & Controls\nShort-press Previous or Next to turn pages. Long-press Back to open Files, or long-press Confirm for the reader menu (Chapters, Jump, Bookmark, Typography, Books, Standby). If text looks garbled, switch encoding under Typography / Encoding or choose Auto Detect. Long-press Home from anywhere to return to the Launcher.\n\nChapter 2: Transfer Mode & External Fonts\nOpen Transfer Mode to start the device hotspot or join your LAN Wi-Fi. Scan the QR code or open the URL shown on screen, then enter the 6-digit Pairing PIN to unlock the Web Console. Upload TXT books to /books/, .rfnt External Fonts to /fonts/, or sync time and weather.\n\nChapter 3: Standby Screen & Storage Clear\nUnder Settings / Standby Screen, choose Progress Card, Freeze Page, Memo Slip, or Wallpaper. Before long-term unpowered storage, run Storage Clear to leave the panel pure white. Press the Left (Reset) key anytime to wake.\n",
+      "body": "InkSlip Quick Guide\n\nChapter 1 - Open a book\nTap Middle for the previous item or Right for the next. Hold for about one second and release Middle to go back or Right to confirm. In Files, select a TXT file and confirm Open.\nTap Middle or Right to turn pages. Hold Right for the reader menu. Choose Chapters, Jump, Typography, Books or Add Bookmark. Check Encoding under Typography if the text looks garbled.\n\nChapter 2 - Books and fonts\nCopy UTF-8 text to /books/ and .rfnt fonts to /fonts/ on your MicroSD card. Start with the card inserted. In Files, open /mnt/sd to select a book or activate a font.\nTransferMode provides a local HTTP API. Join the hotspot or the same LAN and exchange the six-digit Pairing PIN for an AuthToken. The web page only displays a notice.\n\nChapter 3 - Sleep\nClose any dialog first. Hold Middle for two seconds to go home. Holding Right for two seconds puts the device to sleep by default. Choose a standby image under Power & Standby. For long-term storage, choose Storage Clear under Display to leave the screen white and put the device to sleep.\n",
       "fallbackLines": [
         "InkSlip E-Paper Reader Guide",
-        "Short press: Prev / Next page",
-        "Hold Back: Files  Hold Confirm: Menu",
-        "Hold Home: Return to Launcher",
-        "Transfer Mode: Scan QR & enter PIN"
+        "Tap Middle / Right to turn pages",
+        "Hold Middle to go back",
+        "Hold Right to confirm or open menu",
+        "TransferMode  HTTP API pairing"
       ]
     }
   },
