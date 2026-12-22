@@ -152,7 +152,8 @@ void ClockScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const int16_t top = compositor::SystemBar::heightFor(viewport);
     const core::Rect content{0, top, viewport.w, static_cast<int16_t>(viewport.h - top)};
     const bool large = (viewport.h >= 200);
-    const int16_t splitX = static_cast<int16_t>((viewport.w * 58) / 100);
+    const int16_t marginX = viewport.w >= 360 ? 10 : 6;
+    const int16_t splitX = static_cast<int16_t>((viewport.w * 56) / 100);
 
     char timeStr[8] = "--:--";
     if (state_ && state_->timeValid) {
@@ -165,27 +166,28 @@ void ClockScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     }
 
     // Left hero clock zone: centered 44px numerals + dotted rule + UTC & Weather switch hint
-    const int16_t leftRuleY = static_cast<int16_t>(viewport.h - (large ? 38 : 28));
+    const int16_t leftRuleY = static_cast<int16_t>(viewport.h - (large ? 38 : 26));
     const int16_t clockZoneH = static_cast<int16_t>(leftRuleY - content.y);
     const uint16_t numW = gfx::measureDisplayNumerals(timeStr, gfx::DisplayNumeralSize::kLarge);
+    const uint8_t numH = gfx::displayNumeralsHeight(gfx::DisplayNumeralSize::kLarge);
     const int16_t nx = static_cast<int16_t>((splitX - static_cast<int16_t>(numW)) / 2);
-    const int16_t ny = static_cast<int16_t>(content.y + (clockZoneH - 38) / 2);
+    const int16_t ny = static_cast<int16_t>(content.y + (clockZoneH - static_cast<int16_t>(numH)) / 2);
     gfx::drawDisplayNumerals(canvas, nx > 4 ? nx : 4, ny > content.y + 2 ? ny : static_cast<int16_t>(content.y + 2),
                              timeStr, gfx::DisplayNumeralSize::kLarge, true);
 
-    canvas.drawDottedHLine(10, leftRuleY, static_cast<int16_t>(splitX - 20), 2, true);
+    canvas.drawDottedHLine(marginX, leftRuleY, static_cast<int16_t>(splitX - marginX * 2), 2, true);
 
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
-    const int16_t footY = static_cast<int16_t>(leftRuleY + (large ? 12 : 8));
+    const int16_t footY = static_cast<int16_t>(leftRuleY + (large ? 12 : 7));
     char zone[16];
     formatUtcZone(zone, sizeof(zone), config_ ? config_->utcOffsetMinutes : 0);
-    font.drawText(canvas, 10, footY, zone, true);
+    font.drawText(canvas, marginX, footY, zone, true);
 
     const char* swHint = tr(lang, StrId::kClockToWeatherHint);
     const uint16_t swW = font.measureText(swHint);
-    const int16_t swX = static_cast<int16_t>(splitX - 10 - static_cast<int16_t>(swW));
-    if (swX > 76) {
+    const int16_t swX = static_cast<int16_t>(splitX - marginX - static_cast<int16_t>(swW));
+    if (swX > marginX + 66) {
         font.drawText(canvas, swX, footY, swHint, true);
     }
 
@@ -193,38 +195,48 @@ void ClockScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     canvas.drawVLine(splitX, static_cast<int16_t>(content.y + 6),
                      static_cast<int16_t>(content.h - 12), true);
 
-    const int16_t rightX = static_cast<int16_t>(splitX + (large ? 12 : 6));
-    const int16_t rightEnd = static_cast<int16_t>(viewport.w - (large ? 12 : 6));
+    const int16_t rightX = static_cast<int16_t>(splitX + (large ? 12 : 7));
+    const int16_t rightEnd = static_cast<int16_t>(viewport.w - marginX);
     const int16_t midY = static_cast<int16_t>(content.y + content.h / 2);
+    const uint8_t medH = gfx::displayNumeralsHeight(gfx::DisplayNumeralSize::kMedium);
 
     // Right-top: Indoor sensor (SHT30)
-    const int16_t inLabelY = static_cast<int16_t>(content.y + (large ? 18 : 6));
+    const int16_t halfH = static_cast<int16_t>(content.h / 2);
+    const int16_t blockGap = large ? 26 : 20;
+    const int16_t blockH = static_cast<int16_t>(blockGap + static_cast<int16_t>(medH));
+    const int16_t inLabelY = large ? static_cast<int16_t>(content.y + (halfH - blockH) / 2)
+                                   : static_cast<int16_t>(content.y + 5);
     canvas.drawBitmap1BppProgmem(rightX, inLabelY, gfx::icons::kThermometer16, 16, 16, true);
     font.drawText(canvas, static_cast<int16_t>(rightX + 18), static_cast<int16_t>(inLabelY + 2),
                   tr(lang, StrId::kClockIndoor), true);
 
-    const int16_t inValY = static_cast<int16_t>(inLabelY + (large ? 30 : 20));
+    const int16_t inValY = static_cast<int16_t>(inLabelY + blockGap);
     if (state_ && state_->indoorValid) {
         char tempNum[16];
         formatTempDigits(state_->indoorTempC, tempNum, sizeof(tempNum));
-        gfx::drawDisplayNumerals(canvas, static_cast<int16_t>(rightX + 2), inValY,
-                                 tempNum, gfx::DisplayNumeralSize::kMedium, true);
+        const uint16_t tw = gfx::drawDisplayNumerals(canvas, static_cast<int16_t>(rightX + 2), inValY,
+                                                     tempNum, gfx::DisplayNumeralSize::kMedium, true);
+        const int16_t unitX = static_cast<int16_t>(rightX + 4 + static_cast<int16_t>(tw));
+        const int16_t baseY = static_cast<int16_t>(inValY + static_cast<int16_t>(medH) - 12);
+        const uint16_t uw = uikit::drawDegreeC(canvas, font, unitX, baseY, true);
         char humi[12];
         std::snprintf(humi, sizeof(humi), "%.0f%%", static_cast<double>(state_->indoorHumiPct));
         const uint16_t hw = font.measureText(humi);
-        font.drawText(canvas, static_cast<int16_t>(rightEnd - static_cast<int16_t>(hw)),
-                      static_cast<int16_t>(inValY + 5), humi, true);
+        const int16_t hx = static_cast<int16_t>(rightEnd - static_cast<int16_t>(hw));
+        if (hx > unitX + static_cast<int16_t>(uw) + 4) {
+            font.drawText(canvas, hx, baseY, humi, true);
+        }
     } else {
         font.drawText(canvas, static_cast<int16_t>(rightX + 2), static_cast<int16_t>(inValY + 2),
                       "--", true);
     }
 
     // Dotted horizontal separator between Indoor and Outdoor
-    canvas.drawDottedHLine(static_cast<int16_t>(splitX + 8), midY,
-                           static_cast<int16_t>(viewport.w - splitX - 16), 2, true);
+    canvas.drawDottedHLine(rightX, midY, static_cast<int16_t>(rightEnd - rightX), 2, true);
 
     // Right-bottom: Outdoor weather
-    const int16_t outLabelY = static_cast<int16_t>(midY + (large ? 14 : 5));
+    const int16_t outLabelY = large ? static_cast<int16_t>(midY + (halfH - blockH) / 2)
+                                    : static_cast<int16_t>(midY + 5);
     const bool hasOut = state_ && state_->weather.hasData();
     canvas.drawBitmap1BppProgmem(rightX, outLabelY,
                                  weatherIconByCode(hasOut ? state_->weather.condCode : 0u, false),
@@ -232,20 +244,25 @@ void ClockScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     font.drawText(canvas, static_cast<int16_t>(rightX + 18), static_cast<int16_t>(outLabelY + 2),
                   tr(lang, StrId::kClockOutdoor), true);
 
-    const int16_t outValY = static_cast<int16_t>(outLabelY + (large ? 30 : 20));
+    const int16_t outValY = static_cast<int16_t>(outLabelY + blockGap);
     if (hasOut) {
         char outTemp[16];
         services::WeatherStore::formatTenths(state_->weather.tempTenths, outTemp, sizeof(outTemp), "");
-        gfx::drawDisplayNumerals(canvas, static_cast<int16_t>(rightX + 2), outValY,
-                                 outTemp, gfx::DisplayNumeralSize::kMedium, true);
+        const uint16_t tw = gfx::drawDisplayNumerals(canvas, static_cast<int16_t>(rightX + 2), outValY,
+                                                     outTemp, gfx::DisplayNumeralSize::kMedium, true);
+        const int16_t unitX = static_cast<int16_t>(rightX + 4 + static_cast<int16_t>(tw));
+        const int16_t baseY = static_cast<int16_t>(outValY + static_cast<int16_t>(medH) - 12);
+        const uint16_t uw = uikit::drawDegreeC(canvas, font, unitX, baseY, true);
         const char* cond = state_->weather.condCode != 0u
                                ? services::i18n::weatherConditionName(lang, state_->weather.condCode)
                                : state_->weather.condition;
         if (cond && cond[0]) {
             const uint16_t cw = font.measureText(cond);
-            const int16_t cx = static_cast<int16_t>(rightEnd - static_cast<int16_t>(cw));
-            if (cx > rightX + 46) {
-                font.drawTextEllipsis(canvas, cx, static_cast<int16_t>(outValY + 5),
+            const int16_t minCx = static_cast<int16_t>(unitX + static_cast<int16_t>(uw) + 4);
+            const int16_t prefCx = static_cast<int16_t>(rightEnd - static_cast<int16_t>(cw));
+            const int16_t cx = prefCx > minCx ? prefCx : minCx;
+            if (rightEnd > cx + 8) {
+                font.drawTextEllipsis(canvas, cx, baseY,
                                       static_cast<uint16_t>(rightEnd - cx), cond, true);
             }
         }
@@ -312,14 +329,19 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         const int16_t splitX = static_cast<int16_t>((viewport.w * 45) / 100);
 
         // Left current-weather panel: 24px icon + medium bold temp + condition/city + range/humi
-        const int16_t curY = static_cast<int16_t>(top + (large ? 22 : 8));
+        const int16_t curY = large ? static_cast<int16_t>(top + (upperH - 76) / 2)
+                                   : static_cast<int16_t>(top + 8);
         canvas.drawBitmap1BppProgmem(marginX, curY, weatherIconByCode(w.condCode, true), 24, 24, true);
 
         char tempNum[16];
         services::WeatherStore::formatTenths(w.tempTenths, tempNum, sizeof(tempNum), "");
-        gfx::drawDisplayNumerals(canvas, static_cast<int16_t>(marginX + 30),
-                                 static_cast<int16_t>(curY + 2),
-                                 tempNum, gfx::DisplayNumeralSize::kMedium, true);
+        const uint8_t medH = gfx::displayNumeralsHeight(gfx::DisplayNumeralSize::kMedium);
+        const uint16_t tw = gfx::drawDisplayNumerals(canvas, static_cast<int16_t>(marginX + 30),
+                                                     static_cast<int16_t>(curY + 2),
+                                                     tempNum, gfx::DisplayNumeralSize::kMedium, true);
+        uikit::drawDegreeC(canvas, font,
+                           static_cast<int16_t>(marginX + 32 + static_cast<int16_t>(tw)),
+                           static_cast<int16_t>(curY + 2 + static_cast<int16_t>(medH) - 12), true);
 
         const char* condStr = w.condCode != 0u
                                   ? services::i18n::weatherConditionName(lang, w.condCode)
@@ -369,15 +391,17 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                                   tr(lang, StrId::kWeatherNoData), true);
         } else {
             const uint8_t rows = w.forecastCount > 3u ? 3u : w.forecastCount;
-            const int16_t rowStep = static_cast<int16_t>((upperH - 10) / 3);
+            const int16_t rowStep = static_cast<int16_t>((upperH - 8) / 3);
             for (uint8_t i = 0; i < rows; ++i) {
-                const int16_t ry = static_cast<int16_t>(top + 6 + i * rowStep);
+                const int16_t slotY = static_cast<int16_t>(top + 4 + i * rowStep);
+                const int16_t iconY = static_cast<int16_t>(slotY + (rowStep - 16) / 2);
+                const int16_t textY = static_cast<int16_t>(slotY + (rowStep - 12) / 2);
                 const char* dayLbl = w.dayLabelSlots[i] != 0u
                                          ? services::i18n::weatherDaySlotName(lang, w.dayLabelSlots[i])
                                          : w.days[i].label;
                 if (!dayLbl || !dayLbl[0]) dayLbl = w.days[i].label;
-                font.drawTextEllipsis(canvas, rx, static_cast<int16_t>(ry + 2), 34, dayLbl, true);
-                canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rx + 36), ry,
+                font.drawTextEllipsis(canvas, rx, textY, 34, dayLbl, true);
+                canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rx + 36), iconY,
                                              weatherIconByCode(w.dayCondCodes[i], false),
                                              16, 16, true);
                 char rangeBuf[16];
@@ -385,28 +409,41 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                               static_cast<int>(w.days[i].lowC), static_cast<int>(w.days[i].highC));
                 const uint16_t rw = font.measureText(rangeBuf);
                 const int16_t rangeX = static_cast<int16_t>(rightEnd - static_cast<int16_t>(rw));
-                font.drawText(canvas, rangeX, static_cast<int16_t>(ry + 2), rangeBuf, true);
+                font.drawText(canvas, rangeX, textY, rangeBuf, true);
 
                 const char* dCond = w.dayCondCodes[i] != 0u
                                         ? services::i18n::weatherConditionName(lang, w.dayCondCodes[i])
                                         : w.days[i].cond;
                 const int16_t condX = static_cast<int16_t>(rx + 56);
                 if (dCond && dCond[0] && rangeX > condX + 12) {
-                    font.drawTextEllipsis(canvas, condX, static_cast<int16_t>(ry + 2),
+                    font.drawTextEllipsis(canvas, condX, textY,
                                           static_cast<uint16_t>(rangeX - condX - 4), dCond, true);
                 }
                 if (i + 1u < rows) {
-                    canvas.drawDottedHLine(rx, static_cast<int16_t>(ry + rowStep - 2),
+                    canvas.drawDottedHLine(rx, static_cast<int16_t>(slotY + rowStep - 1),
                                            static_cast<int16_t>(rightEnd - rx), 3, true);
                 }
             }
         }
     }
 
-    // Bottom horizontal divider + indoor sensor strip
+    // Bottom horizontal divider + indoor sensor strip + clock switch cue
     canvas.drawHLine(marginX, bottomRuleY, static_cast<int16_t>(viewport.w - marginX * 2), true);
     const int16_t stripY = static_cast<int16_t>(bottomRuleY + (indoorH - 16) / 2);
+    const int16_t stripTextY = static_cast<int16_t>(bottomRuleY + (indoorH - 12) / 2);
     canvas.drawBitmap1BppProgmem(marginX, stripY, gfx::icons::kThermometer16, 16, 16, true);
+
+    int16_t stripRight = static_cast<int16_t>(viewport.w - marginX);
+    const char* clkLbl = tr(lang, StrId::kLauncherClock);
+    const uint16_t clkW = font.measureText(clkLbl);
+    const int16_t clkX = static_cast<int16_t>(stripRight - static_cast<int16_t>(clkW));
+    if (clkX > marginX + 110) {
+        font.drawText(canvas, clkX, stripTextY, clkLbl, true);
+        canvas.drawBitmap1BppProgmem(static_cast<int16_t>(clkX - 18), stripY,
+                                     gfx::icons::kClock16, 16, 16, true);
+        stripRight = static_cast<int16_t>(clkX - 24);
+    }
+
     char inBuf[64];
     if (state_ && state_->indoorValid) {
         std::snprintf(inBuf, sizeof(inBuf), "%s %.1fC  %.0f%%",
@@ -416,9 +453,10 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     } else {
         std::snprintf(inBuf, sizeof(inBuf), "%s --", tr(lang, StrId::kClockIndoor));
     }
-    font.drawTextEllipsis(canvas, static_cast<int16_t>(marginX + 20),
-                          static_cast<int16_t>(bottomRuleY + (indoorH - 12) / 2),
-                          static_cast<uint16_t>(viewport.w - marginX * 2 - 20), inBuf, true);
+    if (stripRight > marginX + 24) {
+        font.drawTextEllipsis(canvas, static_cast<int16_t>(marginX + 20), stripTextY,
+                              static_cast<uint16_t>(stripRight - (marginX + 20)), inBuf, true);
+    }
     font.setTargetPixelSize(prevPx);
 }
 
@@ -500,43 +538,72 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
             std::snprintf(payload, sizeof(payload), "%s", ws->url);
         }
         const bool invertQr = config_ && config_->invertDisplay;
-        uikit::drawQrCard(canvas, font, qrArea, payload, nullptr, invertQr);
+        const char* qrCaption = large ? (showWifiQr_ && ws->isApMode ? "Wi-Fi" : "Web") : nullptr;
+        uikit::drawQrCard(canvas, font, qrArea, payload, qrCaption, invertQr);
 
         const uint16_t infoW = static_cast<uint16_t>(divX > marginX + 16 ? divX - marginX - 6 : 16);
         const uint8_t prevPx = font.pixelSize();
         font.setTargetPixelSize(12);
 
-        const int16_t stepY = large ? 26 : 18;
-        int16_t cy = static_cast<int16_t>(content.y + (large ? 18 : 6));
-
+        // High-contrast inverted mode header strip with Lucide icon
+        const int16_t badgeH = large ? 22 : 18;
+        int16_t cy = static_cast<int16_t>(content.y + (large ? 12 : 4));
+        const core::Rect badgeRect{marginX, cy, static_cast<int16_t>(infoW), badgeH};
+        canvas.fillRect(badgeRect, true);
+        const uint8_t* modeIcon = (showWifiQr_ && ws->isApMode) ? gfx::icons::kWifi16 : gfx::icons::kLink16;
+        canvas.drawBitmap1BppProgmem(static_cast<int16_t>(badgeRect.x + 4),
+                                     static_cast<int16_t>(badgeRect.y + (badgeH - 16) / 2),
+                                     modeIcon, 16, 16, false);
         const char* modeBadge = ws->isApMode
                                     ? tr(lang, showWifiQr_ ? StrId::kTransferQrWifi : StrId::kTransferQrWebAp)
                                     : tr(lang, StrId::kTransferQrWebSta);
-        font.drawTextEllipsis(canvas, marginX, cy, infoW, modeBadge, true);
-        cy = static_cast<int16_t>(cy + stepY);
+        if (infoW > 28) {
+            font.drawTextEllipsis(canvas, static_cast<int16_t>(badgeRect.x + 24),
+                                  static_cast<int16_t>(badgeRect.y + (badgeH - 12) / 2),
+                                  static_cast<uint16_t>(infoW - 28), modeBadge, false);
+        }
+        cy = static_cast<int16_t>(cy + badgeH + (large ? 14 : 6));
 
         char line[96];
         std::snprintf(line, sizeof(line), "%s: %s",
                       tr(lang, ws->isApMode ? StrId::kTransferApLabel : StrId::kTransferLanLabel),
                       ws->isApMode ? ws->apSsid : ws->staIp);
         font.drawTextEllipsis(canvas, marginX, cy, infoW, line, true);
-        cy = static_cast<int16_t>(cy + stepY);
+        cy = static_cast<int16_t>(cy + (large ? 22 : 15));
 
         font.drawTextEllipsis(canvas, marginX, cy, infoW, ws->url, true);
-        cy = static_cast<int16_t>(cy + stepY);
+        cy = static_cast<int16_t>(cy + (large ? 26 : 18));
 
-        // Grouped 6-digit Pairing PIN ("123 456") for effortless reading.
+        // Grouped 6-digit Pairing PIN rendered in bold display numerals for instant scanning.
         char pinFmt[16]{};
         if (std::strlen(ws->pairingPin) == 6u) {
             std::snprintf(pinFmt, sizeof(pinFmt), "%.3s %.3s", ws->pairingPin, ws->pairingPin + 3);
         } else {
             std::snprintf(pinFmt, sizeof(pinFmt), "%s", ws->pairingPin);
         }
-        std::snprintf(line, sizeof(line), "%s: %s", tr(lang, StrId::kTransferPinLabel), pinFmt);
-        font.drawTextEllipsis(canvas, marginX, cy, infoW, line, true);
+        const uint8_t medH = gfx::displayNumeralsHeight(gfx::DisplayNumeralSize::kMedium);
+        const char* pinLbl = tr(lang, StrId::kTransferPinLabel);
+        const uint16_t lblW = font.measureText(pinLbl);
+        const uint16_t pinW = gfx::measureDisplayNumerals(pinFmt, gfx::DisplayNumeralSize::kMedium);
+        if (large) {
+            font.drawText(canvas, marginX, cy, pinLbl, true);
+            cy = static_cast<int16_t>(cy + 16);
+            gfx::drawDisplayNumerals(canvas, marginX, cy, pinFmt, gfx::DisplayNumeralSize::kMedium, true);
+            cy = static_cast<int16_t>(cy + static_cast<int16_t>(medH));
+        } else if (static_cast<uint16_t>(lblW + 8u + pinW) <= infoW) {
+            font.drawText(canvas, marginX, static_cast<int16_t>(cy + static_cast<int16_t>(medH) - 12),
+                          pinLbl, true);
+            gfx::drawDisplayNumerals(canvas, static_cast<int16_t>(marginX + static_cast<int16_t>(lblW) + 8),
+                                     cy, pinFmt, gfx::DisplayNumeralSize::kMedium, true);
+            cy = static_cast<int16_t>(cy + static_cast<int16_t>(medH));
+        } else {
+            std::snprintf(line, sizeof(line), "%s: %s", pinLbl, pinFmt);
+            font.drawTextEllipsis(canvas, marginX, cy, infoW, line, true);
+            cy = static_cast<int16_t>(cy + 14);
+        }
 
-        const int16_t hintY = static_cast<int16_t>(viewport.h - (large ? 22 : 16));
-        if (hintY > cy + 16) {
+        const int16_t hintY = static_cast<int16_t>(viewport.h - (large ? 22 : 15));
+        if (hintY > cy + 8) {
             canvas.drawDottedHLine(marginX, static_cast<int16_t>(hintY - 4),
                                    static_cast<int16_t>(infoW), 2, true);
             font.drawTextEllipsis(canvas, marginX, hintY, infoW,
@@ -866,12 +933,39 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const auto lang = activeLang(cfg_);
     using services::i18n::StrId;
     using services::i18n::tr;
-    char valBuf[24] = {};
+    char valBuf[36] = {};
 
     if (activeGroup_ < 0) {
         list_.render(canvas, font, damage, [&](uint16_t idx) -> uikit::ListItemView {
             const auto& grp = kSettingsGroups[idx < kGroupCount ? idx : 0u];
-            std::snprintf(valBuf, sizeof(valBuf), "%u", static_cast<unsigned>(grp.count));
+            valBuf[0] = '\0';
+            switch (idx) {
+                case 0:
+                    std::snprintf(valBuf, sizeof(valBuf), "%upx / %s",
+                                  static_cast<unsigned>(cfg_ ? cfg_->fontPixelSize : 12u),
+                                  settingsLayoutLabel(cfg_ ? cfg_->layout : 0u, lang));
+                    break;
+                case 1:
+                    std::snprintf(valBuf, sizeof(valBuf), "%s: %s",
+                                  tr(lang, StrId::kSettingsInvertDisplay),
+                                  (cfg_ && cfg_->invertDisplay) ? tr(lang, StrId::kCommonOn)
+                                                                : tr(lang, StrId::kCommonOff));
+                    break;
+                case 2: {
+                    const uint16_t mins = cfg_ ? cfg_->autoSleepMinutes : 10u;
+                    if (mins == 0u) {
+                        std::snprintf(valBuf, sizeof(valBuf), "%s", tr(lang, StrId::kCommonOff));
+                    } else {
+                        std::snprintf(valBuf, sizeof(valBuf), tr(lang, StrId::kCommonMinutesFmt),
+                                      static_cast<unsigned>(mins));
+                    }
+                    break;
+                }
+                case 3:
+                default:
+                    std::snprintf(valBuf, sizeof(valBuf), "%s", services::i18n::localeNativeName(lang));
+                    break;
+            }
             return {tr(lang, grp.titleId), valBuf, grp.icon16, false, true};
         });
         return;
@@ -941,14 +1035,14 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                 return {tr(lang, StrId::kSettingsAutoTurn), valBuf, gfx::icons::kClock16, true, true};
             }
             case SettingId::kClearCache:
-                return {tr(lang, StrId::kSettingsClearCache), "/var/cache",
+                return {tr(lang, StrId::kSettingsClearCache), tr(lang, StrId::kCommonRun),
                         gfx::icons::kTrash16, false, false};
             case SettingId::kStorageClear:
                 return {tr(lang, StrId::kSettingsStorageClear), tr(lang, StrId::kCommonRun),
                         gfx::icons::kInfo16, false, false};
             case SettingId::kResetDefaults:
                 return {tr(lang, StrId::kSettingsResetConfig), nullptr,
-                        gfx::icons::kRotateCcw16, false, false};
+                        gfx::icons::kRotateCcw16, false, true};
             case SettingId::kDeviceInfo:
             default:
                 return {tr(lang, StrId::kSettingsDeviceInfo), nullptr,

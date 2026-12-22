@@ -1,4 +1,5 @@
 #include "dialogs.h"
+#include "display_numerals.h"
 #include "widgets.h"
 
 #include <cstdio>
@@ -28,10 +29,11 @@ core::Rect centeredDialogBox(core::Rect viewport, int16_t prefW, int16_t prefH) 
     };
 }
 
-// Draws 3px white moat + 2px crisp 0px black frame + white title bar (optional 16x16 icon) + 1px divider.
+// Draws 3px white moat + 2px crisp 0px black frame + white title bar (optional 16x16 icon + right counter) + 1px divider.
 // Returns the inner frame rect (box.inset(kModalMoat)).
 core::Rect drawDialogFrame(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect outerBox,
-                           const char* title, const uint8_t* titleIcon16Pgm = nullptr) {
+                           const char* title, const uint8_t* titleIcon16Pgm = nullptr,
+                           const char* rightTag = nullptr) {
     canvas.fillRect(outerBox, false);
     const core::Rect frame = outerBox.inset(kModalMoat);
     if (frame.w < 12 || frame.h < 12) return frame;
@@ -42,13 +44,23 @@ core::Rect drawDialogFrame(gfx::Canvas& canvas, const gfx::FontRenderer& font, c
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
 
+    int16_t rightLimit = static_cast<int16_t>(frame.right() - 8);
+    if (rightTag && rightTag[0]) {
+        const uint16_t rw = font.measureText(rightTag);
+        const int16_t rx = static_cast<int16_t>(rightLimit - static_cast<int16_t>(rw));
+        if (rx > frame.x + 36) {
+            font.drawText(canvas, rx, static_cast<int16_t>(frame.y + 6), rightTag, true);
+            rightLimit = static_cast<int16_t>(rx - 6);
+        }
+    }
+
     int16_t tx = static_cast<int16_t>(frame.x + 8);
     if (titleIcon16Pgm) {
         canvas.drawBitmap1BppProgmem(tx, static_cast<int16_t>(frame.y + 4), titleIcon16Pgm, 16, 16, true);
         tx = static_cast<int16_t>(tx + 20);
     }
     if (title && title[0]) {
-        const int16_t maxW = static_cast<int16_t>(frame.right() - 8 - tx);
+        const int16_t maxW = static_cast<int16_t>(rightLimit - tx);
         if (maxW > 8) {
             font.drawTextEllipsis(canvas, tx, static_cast<int16_t>(frame.y + 6),
                                   static_cast<uint16_t>(maxW), title, true);
@@ -61,6 +73,20 @@ core::Rect drawDialogFrame(gfx::Canvas& canvas, const gfx::FontRenderer& font, c
     }
     font.setTargetPixelSize(prevPx);
     return frame;
+}
+
+void drawModalScrollbar(gfx::Canvas& canvas, core::Rect track, uint8_t total,
+                        uint8_t visible, uint8_t scrollTop) {
+    if (track.empty() || total <= visible || track.h < 10) return;
+    const int16_t lineX = static_cast<int16_t>(track.x + track.w / 2);
+    canvas.drawDottedVLine(lineX, track.y, track.h, 2, true);
+    const int16_t thumbH = static_cast<int16_t>((static_cast<uint16_t>(track.h) * visible) / total);
+    const int16_t clampedH = thumbH < 8 ? 8 : (thumbH > track.h ? track.h : thumbH);
+    const uint8_t maxScroll = static_cast<uint8_t>(total - visible);
+    const int16_t travel = static_cast<int16_t>(track.h - clampedH);
+    const int16_t thumbY = static_cast<int16_t>(
+        track.y + (maxScroll > 0u ? (static_cast<uint16_t>(travel) * scrollTop) / maxScroll : 0u));
+    canvas.fillRect(static_cast<int16_t>(lineX - 1), thumbY, 3, clampedH, true);
 }
 
 void drawButton(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect r,
@@ -90,27 +116,30 @@ ConfirmDialog::ConfirmDialog(uint16_t requestId, const char* title, const char* 
 }
 
 core::Rect ConfirmDialog::bounds(core::Rect viewport) const {
-    return centeredDialogBox(viewport, 224, 92);
+    return centeredDialogBox(viewport, 224, viewport.h >= 200 ? 112 : 92);
 }
 
 void ConfirmDialog::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                            core::Rect viewport, core::Rect /*damage*/) {
     const core::Rect frame = drawDialogFrame(canvas, font, bounds(viewport), title_, titleIcon_);
+    const bool large = viewport.h >= 200;
+    const int16_t btnH = large ? 22 : 18;
+    const int16_t btnBottomPad = large ? 8 : 6;
+    const int16_t btnY = static_cast<int16_t>(frame.bottom() - btnBottomPad - btnH);
 
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
     const core::Rect body{static_cast<int16_t>(frame.x + 8),
-                          static_cast<int16_t>(frame.y + kHeaderDivY + 5),
+                          static_cast<int16_t>(frame.y + kHeaderDivY + (large ? 8 : 5)),
                           static_cast<int16_t>(frame.w - 16),
-                          static_cast<int16_t>(frame.h - kHeaderDivY - 32)};
-    drawTextBlock(canvas, font, body, message_, true, 3);
+                          static_cast<int16_t>(btnY - (frame.y + kHeaderDivY + (large ? 12 : 8)))};
+    drawTextBlock(canvas, font, body, message_, true, large ? 4 : 3);
     font.setTargetPixelSize(prevPx);
 
     const int16_t btnW = static_cast<int16_t>((frame.w - 24) / 2);
-    const int16_t btnY = static_cast<int16_t>(frame.bottom() - 24);
-    drawButton(canvas, font, {static_cast<int16_t>(frame.x + 8), btnY, btnW, 18},
+    drawButton(canvas, font, {static_cast<int16_t>(frame.x + 8), btnY, btnW, btnH},
                cancelLabel_, !focusConfirm_);
-    drawButton(canvas, font, {static_cast<int16_t>(frame.x + 16 + btnW), btnY, btnW, 18},
+    drawButton(canvas, font, {static_cast<int16_t>(frame.x + 16 + btnW), btnY, btnW, btnH},
                okLabel_, focusConfirm_);
 }
 
@@ -155,27 +184,41 @@ ActionSheet::ActionSheet(uint16_t requestId, const char* title,
 }
 
 core::Rect ActionSheet::bounds(core::Rect viewport) const {
-    const int16_t h = static_cast<int16_t>(kHeaderDivY + 10 + count_ * 20);
+    const int16_t rowH = viewport.h >= 200 ? 22 : 20;
+    const int16_t maxRows = viewport.h >= 200 ? 6 : 4;
+    const int16_t rows = count_ > maxRows ? maxRows : count_;
+    const int16_t h = static_cast<int16_t>(kHeaderDivY + 10 + rows * rowH);
     return centeredDialogBox(viewport, 212, h);
 }
 
 void ActionSheet::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                          core::Rect viewport, core::Rect /*damage*/) {
-    const core::Rect frame = drawDialogFrame(canvas, font, bounds(viewport), title_, titleIcon_);
+    const core::Rect outer = bounds(viewport);
+    const core::Rect innerPreview = outer.inset(kModalMoat);
+    const int16_t rowH = viewport.h >= 200 ? 22 : 20;
+    const int16_t bodyY = static_cast<int16_t>(innerPreview.y + kHeaderDivY + 4);
+    const int16_t availH = static_cast<int16_t>(innerPreview.bottom() - 4 - bodyY);
+    const uint8_t maxVis = static_cast<uint8_t>(availH / rowH > 0 ? availH / rowH : 1);
+    const bool showScroll = count_ > maxVis;
+
+    char countTag[12]{};
+    if (showScroll) {
+        std::snprintf(countTag, sizeof(countTag), "%u/%u",
+                      static_cast<unsigned>(selected_ + 1u), static_cast<unsigned>(count_));
+    }
+    const core::Rect frame = drawDialogFrame(canvas, font, outer, title_, titleIcon_,
+                                             showScroll ? countTag : nullptr);
 
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
-    const int16_t rowH = 20;
-    const int16_t bodyY = static_cast<int16_t>(frame.y + kHeaderDivY + 4);
-    const int16_t availH = static_cast<int16_t>(frame.bottom() - 4 - bodyY);
-    const uint8_t maxVis = static_cast<uint8_t>(availH / rowH > 0 ? availH / rowH : 1);
-    const uint8_t start = selected_ >= maxVis ? static_cast<uint8_t>(selected_ - maxVis + 1u) : 0u;
+    if (selected_ < scrollTop_) scrollTop_ = selected_;
+    if (selected_ >= scrollTop_ + maxVis) scrollTop_ = static_cast<uint8_t>(selected_ - maxVis + 1u);
 
-    for (uint8_t row = 0; row < maxVis && (start + row) < count_; ++row) {
-        const uint8_t idx = static_cast<uint8_t>(start + row);
+    const int16_t rowW = static_cast<int16_t>(frame.w - (showScroll ? 16 : 10));
+    for (uint8_t row = 0; row < maxVis && (scrollTop_ + row) < count_; ++row) {
+        const uint8_t idx = static_cast<uint8_t>(scrollTop_ + row);
         const core::Rect rr{static_cast<int16_t>(frame.x + 5),
-                            static_cast<int16_t>(bodyY + row * rowH),
-                            static_cast<int16_t>(frame.w - 10), rowH};
+                            static_cast<int16_t>(bodyY + row * rowH), rowW, rowH};
         const bool focused = (idx == selected_);
         const bool ink = !focused;
         canvas.fillRect(rr, focused);
@@ -200,6 +243,12 @@ void ActionSheet::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
             font.drawTextEllipsis(canvas, tx, textY, static_cast<uint16_t>(rightLimit - tx),
                                   items_[idx], ink);
         }
+    }
+    if (showScroll) {
+        drawModalScrollbar(canvas,
+                           {static_cast<int16_t>(frame.right() - 9), bodyY, 4,
+                            static_cast<int16_t>(maxVis * rowH)},
+                           count_, maxVis, scrollTop_);
     }
     font.setTargetPixelSize(prevPx);
 }
@@ -246,37 +295,66 @@ OptionPicker::OptionPicker(uint16_t requestId, const char* title,
 }
 
 core::Rect OptionPicker::bounds(core::Rect viewport) const {
+    const int16_t rowH = viewport.h >= 200 ? 20 : 18;
     const int16_t maxRows = viewport.h >= 200 ? 8 : 4;
     const int16_t rows = count_ > maxRows ? maxRows : count_;
-    const int16_t h = static_cast<int16_t>(kHeaderDivY + 10 + rows * 18);
+    const int16_t h = static_cast<int16_t>(kHeaderDivY + 10 + rows * rowH);
     return centeredDialogBox(viewport, 212, h);
 }
 
 void OptionPicker::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                           core::Rect viewport, core::Rect /*damage*/) {
-    const core::Rect frame = drawDialogFrame(canvas, font, bounds(viewport), title_);
+    const core::Rect outer = bounds(viewport);
+    const core::Rect innerPreview = outer.inset(kModalMoat);
+    const int16_t rowH = viewport.h >= 200 ? 20 : 18;
+    const int16_t bodyY = static_cast<int16_t>(innerPreview.y + kHeaderDivY + 4);
+    const int16_t availH = static_cast<int16_t>(innerPreview.bottom() - 4 - bodyY);
+    const uint8_t maxVis = static_cast<uint8_t>(availH / rowH > 0 ? availH / rowH : 1);
+    const bool showScroll = count_ > maxVis;
+
+    char countTag[12]{};
+    if (showScroll) {
+        std::snprintf(countTag, sizeof(countTag), "%u/%u",
+                      static_cast<unsigned>(selected_ + 1u), static_cast<unsigned>(count_));
+    }
+    const core::Rect frame = drawDialogFrame(canvas, font, outer, title_, nullptr,
+                                             showScroll ? countTag : nullptr);
 
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
-    const int16_t rowH = 18;
-    const int16_t bodyY = static_cast<int16_t>(frame.y + kHeaderDivY + 4);
-    const int16_t availH = static_cast<int16_t>(frame.bottom() - 4 - bodyY);
-    const uint8_t maxVis = static_cast<uint8_t>(availH / rowH > 0 ? availH / rowH : 1);
     if (selected_ < scrollTop_) scrollTop_ = selected_;
     if (selected_ >= scrollTop_ + maxVis) scrollTop_ = static_cast<uint8_t>(selected_ - maxVis + 1u);
 
+    const int16_t rowW = static_cast<int16_t>(frame.w - (showScroll ? 16 : 10));
     for (uint8_t row = 0; row < maxVis && (scrollTop_ + row) < count_; ++row) {
         const uint8_t idx = static_cast<uint8_t>(scrollTop_ + row);
         const core::Rect rr{static_cast<int16_t>(frame.x + 5),
-                            static_cast<int16_t>(bodyY + row * rowH),
-                            static_cast<int16_t>(frame.w - 10), rowH};
+                            static_cast<int16_t>(bodyY + row * rowH), rowW, rowH};
         const bool focused = (idx == selected_);
+        const bool ink = !focused;
         canvas.fillRect(rr, focused);
-        char line[28];
-        std::snprintf(line, sizeof(line), "%s %s", (idx == active_) ? "[*]" : "[ ]", options_[idx]);
-        font.drawTextEllipsis(canvas, static_cast<int16_t>(rr.x + 5),
-                              static_cast<int16_t>(rr.y + 3),
-                              static_cast<uint16_t>(rr.w - 10), line, !focused);
+
+        // Crisp 0px geometric 8x8 radio indicator (hollow = inactive, 4x4 core = active).
+        const int16_t radioX = static_cast<int16_t>(rr.x + 6);
+        const int16_t radioY = static_cast<int16_t>(rr.y + (rr.h - 8) / 2);
+        canvas.drawRect(radioX, radioY, 8, 8, ink);
+        if (idx == active_) {
+            canvas.fillRect(static_cast<int16_t>(radioX + 2),
+                            static_cast<int16_t>(radioY + 2), 4, 4, ink);
+        }
+
+        const int16_t tx = static_cast<int16_t>(radioX + 13);
+        const int16_t maxW = static_cast<int16_t>(rr.right() - 5 - tx);
+        if (maxW > 8) {
+            font.drawTextEllipsis(canvas, tx, static_cast<int16_t>(rr.y + (rr.h - 12) / 2),
+                                  static_cast<uint16_t>(maxW), options_[idx], ink);
+        }
+    }
+    if (showScroll) {
+        drawModalScrollbar(canvas,
+                           {static_cast<int16_t>(frame.right() - 9), bodyY, 4,
+                            static_cast<int16_t>(maxVis * rowH)},
+                           count_, maxVis, scrollTop_);
     }
     font.setTargetPixelSize(prevPx);
 }
@@ -325,31 +403,68 @@ StepperDialog::StepperDialog(uint16_t requestId, const char* title,
 }
 
 core::Rect StepperDialog::bounds(core::Rect viewport) const {
-    return centeredDialogBox(viewport, 208, 86);
+    return centeredDialogBox(viewport, 212, viewport.h >= 200 ? 104 : 90);
 }
 
 void StepperDialog::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                            core::Rect viewport, core::Rect /*damage*/) {
     const core::Rect frame = drawDialogFrame(canvas, font, bounds(viewport), title_);
+    const bool large = viewport.h >= 200;
 
-    char valText[32];
-    if (unit_[0]) {
-        std::snprintf(valText, sizeof(valText), "<  %d %s  >", static_cast<int>(value_), unit_);
-    } else {
-        std::snprintf(valText, sizeof(valText), "<  %d  >", static_cast<int>(value_));
-    }
+    char numBuf[16];
+    std::snprintf(numBuf, sizeof(numBuf), "%d", static_cast<int>(value_));
 
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
-    font.drawTextCentered(canvas, static_cast<int16_t>(frame.x + 8),
-                          static_cast<int16_t>(frame.y + kHeaderDivY + 14),
-                          static_cast<uint16_t>(frame.w - 16), valText, true);
-    const core::Rect bar{static_cast<int16_t>(frame.x + 12),
-                         static_cast<int16_t>(frame.bottom() - 18),
-                         static_cast<int16_t>(frame.w - 24), 8};
-    const uint32_t span = static_cast<uint32_t>(static_cast<int32_t>(max_) - static_cast<int32_t>(min_));
-    const uint32_t cur = static_cast<uint32_t>(static_cast<int32_t>(value_) - static_cast<int32_t>(min_));
-    drawProgressBar(canvas, bar, cur, span > 0u ? span : 1u, true);
+
+    const uint16_t numW = gfx::measureDisplayNumerals(numBuf, gfx::DisplayNumeralSize::kMedium);
+    const uint8_t numH = gfx::displayNumeralsHeight(gfx::DisplayNumeralSize::kMedium);
+    const uint16_t unitW = unit_[0] ? font.measureText(unit_) : 0u;
+    const uint16_t totalW = static_cast<uint16_t>(numW + (unitW > 0u ? (4u + unitW) : 0u));
+
+    const int16_t barY = static_cast<int16_t>(frame.bottom() - (large ? 22 : 18));
+    const int16_t valZoneTop = static_cast<int16_t>(frame.y + kHeaderDivY + 2);
+    const int16_t valZoneH = static_cast<int16_t>(barY - valZoneTop - 4);
+    const int16_t valY = static_cast<int16_t>(valZoneTop + (valZoneH - static_cast<int16_t>(numH)) / 2);
+    const int16_t valX = static_cast<int16_t>(frame.x + (frame.w - static_cast<int16_t>(totalW)) / 2);
+
+    gfx::drawDisplayNumerals(canvas, valX, valY, numBuf, gfx::DisplayNumeralSize::kMedium, true);
+    if (unitW > 0u) {
+        font.drawText(canvas, static_cast<int16_t>(valX + static_cast<int16_t>(numW) + 4),
+                      static_cast<int16_t>(valY + static_cast<int16_t>(numH) - 12), unit_, true);
+    }
+
+    // Crisp left/right step indicators, hidden at min/max bounds for immediate feedback.
+    const int16_t arrowY = static_cast<int16_t>(valY + (static_cast<int16_t>(numH) - 12) / 2);
+    if (value_ > min_) {
+        font.drawText(canvas, static_cast<int16_t>(frame.x + 12), arrowY, "<", true);
+    }
+    if (value_ < max_) {
+        const uint16_t gw = font.measureText(">");
+        font.drawText(canvas, static_cast<int16_t>(frame.right() - 12 - static_cast<int16_t>(gw)),
+                      arrowY, ">", true);
+    }
+
+    // Min/max labels flanking the halftone progress bar.
+    char minStr[12];
+    char maxStr[12];
+    std::snprintf(minStr, sizeof(minStr), "%d", static_cast<int>(min_));
+    std::snprintf(maxStr, sizeof(maxStr), "%d", static_cast<int>(max_));
+    const uint16_t minW = font.measureText(minStr);
+    const uint16_t maxW = font.measureText(maxStr);
+    const int16_t labelY = static_cast<int16_t>(barY - 2);
+    font.drawText(canvas, static_cast<int16_t>(frame.x + 10), labelY, minStr, true);
+    font.drawText(canvas, static_cast<int16_t>(frame.right() - 10 - static_cast<int16_t>(maxW)),
+                  labelY, maxStr, true);
+
+    const int16_t barX = static_cast<int16_t>(frame.x + 14 + static_cast<int16_t>(minW));
+    const int16_t barEnd = static_cast<int16_t>(frame.right() - 14 - static_cast<int16_t>(maxW));
+    if (barEnd > barX + 16) {
+        const core::Rect bar{barX, barY, static_cast<int16_t>(barEnd - barX), 8};
+        const uint32_t span = static_cast<uint32_t>(static_cast<int32_t>(max_) - static_cast<int32_t>(min_));
+        const uint32_t cur = static_cast<uint32_t>(static_cast<int32_t>(value_) - static_cast<int32_t>(min_));
+        drawProgressBar(canvas, bar, cur, span > 0u ? span : 1u, true);
+    }
     font.setTargetPixelSize(prevPx);
 }
 
@@ -394,26 +509,29 @@ MessageBox::MessageBox(uint16_t requestId, const char* title, const char* body,
 }
 
 core::Rect MessageBox::bounds(core::Rect viewport) const {
-    return centeredDialogBox(viewport, 228, 94);
+    return centeredDialogBox(viewport, 228, viewport.h >= 200 ? 116 : 94);
 }
 
 void MessageBox::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                         core::Rect viewport, core::Rect /*damage*/) {
     const core::Rect frame = drawDialogFrame(canvas, font, bounds(viewport), title_, titleIcon_);
+    const bool large = viewport.h >= 200;
+    const int16_t btnH = large ? 22 : 18;
+    const int16_t btnBottomPad = large ? 8 : 6;
+    const int16_t btnY = static_cast<int16_t>(frame.bottom() - btnBottomPad - btnH);
 
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
     const core::Rect body{static_cast<int16_t>(frame.x + 8),
-                          static_cast<int16_t>(frame.y + kHeaderDivY + 5),
+                          static_cast<int16_t>(frame.y + kHeaderDivY + (large ? 8 : 5)),
                           static_cast<int16_t>(frame.w - 16),
-                          static_cast<int16_t>(frame.h - kHeaderDivY - 32)};
-    drawTextBlock(canvas, font, body, body_, true, 4);
+                          static_cast<int16_t>(btnY - (frame.y + kHeaderDivY + (large ? 12 : 8)))};
+    drawTextBlock(canvas, font, body, body_, true, large ? 5 : 4);
     font.setTargetPixelSize(prevPx);
 
-    const int16_t btnW = 76;
+    const int16_t btnW = large ? 88 : 76;
     drawButton(canvas, font,
-               {static_cast<int16_t>(frame.x + (frame.w - btnW) / 2),
-                static_cast<int16_t>(frame.bottom() - 24), btnW, 18},
+               {static_cast<int16_t>(frame.x + (frame.w - btnW) / 2), btnY, btnW, btnH},
                okLabel_, true);
 }
 

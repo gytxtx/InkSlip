@@ -250,11 +250,25 @@ void FilesScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
             if (std::strcmp(ws->currentDir, "/") == 0) {
                 ctx.commands.push(core::Command::simple(core::CommandType::kPopScreen));
             } else {
+                char exitedName[64]{};
+                if (std::strcmp(ws->currentDir, vfs::kSdMountPoint) == 0) {
+                    std::snprintf(exitedName, sizeof(exitedName), "mnt/sd");
+                } else {
+                    std::snprintf(exitedName, sizeof(exitedName), "%.63s", vfs::baseName(ws->currentDir));
+                }
                 char parent[vfs::MountTable::kMaxPathLen];
                 if (vfs::parentDir(ws->currentDir, parent, sizeof(parent))) {
                     // Jump from /mnt directly back to / since /mnt itself is not a user root
                     if (std::strcmp(parent, "/mnt") == 0) std::snprintf(parent, sizeof(parent), "/");
                     reloadDir(ctx, parent);
+                    if (exitedName[0]) {
+                        for (uint16_t i = 0; i < ws->count; ++i) {
+                            if (ws->entries[i].isDir && std::strcmp(ws->entries[i].name, exitedName) == 0) {
+                                list_.setSelected(i);
+                                break;
+                            }
+                        }
+                    }
                 }
             }
             break;
@@ -278,15 +292,24 @@ void FilesScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         if (content.intersects(damage)) {
             const uint8_t prevPx = font.pixelSize();
             font.setTargetPixelSize(12);
+            const int16_t blockH = 24 + 6 + 12 + 4 + 12;
+            const int16_t startY = static_cast<int16_t>(content.y + (content.h - blockH) / 2);
+            canvas.drawBitmap1BppProgmem(static_cast<int16_t>(content.x + (content.w - 24) / 2),
+                                         startY, gfx::icons::kFolder24, 24, 24, true);
             font.drawTextCentered(canvas, static_cast<int16_t>(content.x + 8),
-                                  static_cast<int16_t>(content.y + content.h / 2 - 6),
+                                  static_cast<int16_t>(startY + 30),
                                   static_cast<uint16_t>(content.w - 16),
                                   tr(lang, StrId::kFilesEmptyDir), true);
+            font.drawTextCentered(canvas, static_cast<int16_t>(content.x + 8),
+                                  static_cast<int16_t>(startY + 46),
+                                  static_cast<uint16_t>(content.w - 16),
+                                  tr(lang, StrId::kFilesHintBackUp), true);
             font.setTargetPixelSize(prevPx);
         }
         return;
     }
 
+    char sizeBuf[16]{};
     list_.render(canvas, font, damage, [&](uint16_t idx) -> uikit::ListItemView {
         const auto& e = ws->entries[idx];
         const bool isFont = !e.isDir && vfs::hasExtensionIgnoreCase(e.name, ".rfnt");
@@ -310,7 +333,18 @@ void FilesScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         if (isActiveFont) {
             return {e.name, tr(lang, StrId::kFilesTagActive), icon, true, false};
         }
-        return {e.name, nullptr, icon, false, false};
+        if (e.size >= 1024u * 1024u) {
+            const uint32_t tenths = static_cast<uint32_t>((static_cast<uint64_t>(e.size) * 10u) / (1024u * 1024u));
+            std::snprintf(sizeBuf, sizeof(sizeBuf), "%lu.%lu MB",
+                          static_cast<unsigned long>(tenths / 10u),
+                          static_cast<unsigned long>(tenths % 10u));
+        } else if (e.size >= 1024u) {
+            std::snprintf(sizeBuf, sizeof(sizeBuf), "%lu KB",
+                          static_cast<unsigned long>((e.size + 512u) / 1024u));
+        } else {
+            std::snprintf(sizeBuf, sizeof(sizeBuf), "%lu B", static_cast<unsigned long>(e.size));
+        }
+        return {e.name, sizeBuf, icon, false, false};
     });
 }
 

@@ -72,13 +72,14 @@ FocusDelta ListView::moveFocus(int16_t delta, bool wrap) {
 }
 
 void ListView::drawRow(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect rr,
-                       const ListItemView& item, bool focused) const {
+                       const ListItemView& item, bool focused, bool drawDivider) const {
     canvas.fillRect(rr, focused);
     const bool ink = !focused;
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
 
-    int16_t x = static_cast<int16_t>(rr.x + 6);
+    const int16_t padX = area_.w >= 360 ? 10 : 6;
+    int16_t x = static_cast<int16_t>(rr.x + padX);
     const int16_t textY = static_cast<int16_t>(rr.y + (rr.h - 12) / 2);
 
     if (item.icon16Pgm) {
@@ -87,7 +88,7 @@ void ListView::drawRow(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
         x = static_cast<int16_t>(x + 20);
     }
 
-    int16_t rightLimit = static_cast<int16_t>(rr.right() - 6);
+    int16_t rightLimit = static_cast<int16_t>(rr.right() - padX);
     if (item.chevron) {
         const int16_t cy = static_cast<int16_t>(rr.y + (rr.h - 16) / 2);
         canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rightLimit - 12), cy,
@@ -120,6 +121,12 @@ void ListView::drawRow(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
     if (item.primary && item.primary[0] && rightLimit > x) {
         font.drawTextEllipsis(canvas, x, textY, static_cast<uint16_t>(rightLimit - x),
                               item.primary, ink);
+    }
+
+    if (drawDivider && rr.w > padX * 2) {
+        canvas.drawDottedHLine(static_cast<int16_t>(rr.x + padX),
+                               static_cast<int16_t>(rr.bottom() - 1),
+                               static_cast<int16_t>(rr.w - padX * 2), 3, true);
     }
     font.setTargetPixelSize(prevPx);
 }
@@ -189,14 +196,21 @@ void TileGrid::configure(core::Rect area, uint16_t itemCount, int16_t minTileW, 
 }
 
 core::Rect TileGrid::tileRect(uint16_t index) const {
-    if (index >= count_ || cols_ == 0u) return {};
+    if (index >= count_ || cols_ == 0u || rows_ == 0u) return {};
     const uint16_t r = static_cast<uint16_t>(index / cols_);
     const uint16_t c = static_cast<uint16_t>(index % cols_);
+    // Distribute remainder pixels evenly so outer edges align pixel-perfectly with area_.
+    const int32_t spanW = static_cast<int32_t>(area_.w) + gap_;
+    const int32_t spanH = static_cast<int32_t>(area_.h) + gap_;
+    const int16_t x0 = static_cast<int16_t>(area_.x + (static_cast<int32_t>(c) * spanW) / cols_);
+    const int16_t x1 = static_cast<int16_t>(area_.x + (static_cast<int32_t>(c + 1u) * spanW) / cols_ - gap_);
+    const int16_t y0 = static_cast<int16_t>(area_.y + (static_cast<int32_t>(r) * spanH) / rows_);
+    const int16_t y1 = static_cast<int16_t>(area_.y + (static_cast<int32_t>(r + 1u) * spanH) / rows_ - gap_);
     return {
-        static_cast<int16_t>(area_.x + static_cast<int16_t>(c) * (tileW_ + gap_)),
-        static_cast<int16_t>(area_.y + static_cast<int16_t>(r) * (tileH_ + gap_)),
-        tileW_,
-        tileH_,
+        x0,
+        y0,
+        static_cast<int16_t>(x1 > x0 ? x1 - x0 : 1),
+        static_cast<int16_t>(y1 > y0 ? y1 - y0 : 1),
     };
 }
 
@@ -248,10 +262,22 @@ void drawBatteryIcon(gfx::Canvas& canvas, int16_t x, int16_t y, uint8_t percent,
     if (percent > 100u) percent = 100u;
     canvas.drawRect(x, y, 16, 9, black);
     canvas.fillRect(static_cast<int16_t>(x + 16), static_cast<int16_t>(y + 3), 2, 3, black);
-    const int16_t fillW = static_cast<int16_t>((static_cast<uint16_t>(percent) * 12u + 50u) / 100u);
+    int16_t fillW = static_cast<int16_t>((static_cast<uint16_t>(percent) * 12u + 50u) / 100u);
+    if (percent > 0u && fillW == 0) fillW = 1;
     if (fillW > 0) {
         canvas.fillRect(static_cast<int16_t>(x + 2), static_cast<int16_t>(y + 2), fillW, 5, black);
     }
+}
+
+uint16_t drawDegreeC(gfx::Canvas& canvas, const gfx::FontRenderer& font, int16_t x, int16_t y,
+                     bool black) {
+    // 3x3 hollow square ring at top-left + 'C' in 12px font (100% crisp on 1-bit E-ink).
+    canvas.drawRect(x, static_cast<int16_t>(y + 1), 3, 3, black);
+    const uint8_t prevPx = font.pixelSize();
+    font.setTargetPixelSize(12);
+    const uint16_t cw = font.drawText(canvas, static_cast<int16_t>(x + 4), y, "C", black);
+    font.setTargetPixelSize(prevPx);
+    return static_cast<uint16_t>(4u + cw);
 }
 
 void TileGrid::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,

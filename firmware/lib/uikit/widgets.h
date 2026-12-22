@@ -43,7 +43,7 @@ public:
                 FetchFn&& fetchItem) const {
         if (area_.empty() || !area_.intersects(damage)) return;
         const bool showScroll = count_ > visibleRows_;
-        const int16_t contentW = showScroll ? static_cast<int16_t>(area_.w - 6) : area_.w;
+        const int16_t contentW = showScroll ? static_cast<int16_t>(area_.w - 8) : area_.w;
 
         for (uint16_t row = 0; row < visibleRows_; ++row) {
             const uint16_t idx = static_cast<uint16_t>(scrollTop_ + row);
@@ -52,17 +52,21 @@ public:
                                 contentW, rowHeight_};
             if (!rr.intersects(damage)) continue;
             const ListItemView item = fetchItem(idx);
-            drawRow(canvas, font, rr, item, idx == selected_);
+            const bool focused = (idx == selected_);
+            const bool drawDivider = !focused && (idx + 1u < count_) && (row + 1u < visibleRows_);
+            drawRow(canvas, font, rr, item, focused, drawDivider);
         }
 
         if (showScroll) {
-            drawScrollbar(canvas, {static_cast<int16_t>(area_.right() - 4), area_.y, 4, area_.h});
+            const int16_t trackH = area_.h > 4 ? static_cast<int16_t>(area_.h - 4) : area_.h;
+            drawScrollbar(canvas, {static_cast<int16_t>(area_.right() - 6),
+                                   static_cast<int16_t>(area_.y + 2), 4, trackH});
         }
     }
 
 private:
     void drawRow(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect rr,
-                 const ListItemView& item, bool focused) const;
+                 const ListItemView& item, bool focused, bool drawDivider) const;
     void drawScrollbar(gfx::Canvas& canvas, core::Rect track) const;
 
     core::Rect area_{};
@@ -109,6 +113,10 @@ void drawModeTile(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect
 
 // 0px square-corner battery icon (18x9 px) with proportional fill 0..100.
 void drawBatteryIcon(gfx::Canvas& canvas, int16_t x, int16_t y, uint8_t percent,
+                     bool black = true);
+
+// Crisp 1-bit hollow degree ring + 'C' unit (12px font height, zero external glyph dependency).
+uint16_t drawDegreeC(gfx::Canvas& canvas, const gfx::FontRenderer& font, int16_t x, int16_t y,
                      bool black = true);
 
 // 0px square-corner 4x4 Bayer halftone progress bar.

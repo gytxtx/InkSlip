@@ -274,7 +274,7 @@ void AppRuntime::syncSystemBar() {
     bar.batteryValid = state_.batteryValid;
     bar.sdMounted = state_.sdMounted;
     bar.transferActive = state_.transferActive;
-    if (state_.timeValid) {
+    if (state_.timeValid && (!top || top->wantsSystemBarClock())) {
         const uint32_t localSec = static_cast<uint32_t>(
             static_cast<int64_t>(state_.utcSeconds) +
             static_cast<int64_t>(config_.utcOffsetMinutes) * 60);

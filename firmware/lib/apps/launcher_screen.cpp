@@ -1,6 +1,7 @@
 #include "launcher_screen.h"
 #include "fhs_paths.h"
 #include "i18n_generated.h"
+#include "icons.h"
 #include "system_bar.h"
 
 #include <cstdio>
@@ -68,7 +69,7 @@ void LauncherScreen::onResume(runtime::ScreenContext& ctx) {
 void LauncherScreen::syncLayout(core::Rect viewport) {
     lastViewport_ = viewport;
     const bool large = (viewport.h >= 200);
-    const int16_t marginX = large ? 12 : 6;
+    const int16_t marginX = viewport.w >= 360 ? 10 : 6;
     const int16_t top = static_cast<int16_t>(compositor::SystemBar::heightFor(viewport) + (large ? 14 : 6));
     const int16_t resumeH = large ? 50 : 26;
     const int16_t bottomMargin = large ? 14 : 6;
@@ -165,14 +166,14 @@ void LauncherScreen::renderResumeBar(gfx::Canvas& canvas, const gfx::FontRendere
     const int16_t rightPad = static_cast<int16_t>(r.right() - 8);
 
     if (r.h >= 44) {
-        // 400x300 two-line spacious summary inside Continue Reading bar.
-        const int16_t line1Y = static_cast<int16_t>(r.y + 8);
-        const int16_t line2Y = static_cast<int16_t>(r.y + 28);
-        if (rightPad > titleX + 12) {
-            font.drawTextEllipsis(canvas, titleX, line1Y,
-                                  static_cast<uint16_t>(rightPad - titleX), bookTitle, fgBlack);
-        }
+        // 400x300 spacious Continue Reading bar.
         if (hasLastBook_) {
+            const int16_t line1Y = static_cast<int16_t>(r.y + 8);
+            const int16_t line2Y = static_cast<int16_t>(r.y + 28);
+            if (rightPad > titleX + 12) {
+                font.drawTextEllipsis(canvas, titleX, line1Y,
+                                      static_cast<uint16_t>(rightPad - titleX), bookTitle, fgBlack);
+            }
             char pctBuf[16];
             std::snprintf(pctBuf, sizeof(pctBuf), "%u%%", static_cast<unsigned>(lastBookPct_));
             const uint16_t pw = font.measureText(pctBuf);
@@ -182,6 +183,15 @@ void LauncherScreen::renderResumeBar(gfx::Canvas& canvas, const gfx::FontRendere
             if (barW > 24) {
                 uikit::drawProgressBar(canvas, {titleX, static_cast<int16_t>(line2Y + 3), barW, 7},
                                        lastBookPct_, 100u, fgBlack);
+            }
+        } else {
+            const int16_t cy = static_cast<int16_t>(r.y + (r.h - 16) / 2);
+            canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rightPad - 12), cy,
+                                         gfx::icons::kChevronRight16, 16, 16, fgBlack);
+            const int16_t textEnd = static_cast<int16_t>(rightPad - 16);
+            if (textEnd > titleX + 12) {
+                font.drawTextEllipsis(canvas, titleX, static_cast<int16_t>(r.y + (r.h - 12) / 2),
+                                      static_cast<uint16_t>(textEnd - titleX), bookTitle, fgBlack);
             }
         }
     } else {
@@ -204,6 +214,11 @@ void LauncherScreen::renderResumeBar(gfx::Canvas& canvas, const gfx::FontRendere
                                        lastBookPct_, 100u, fgBlack);
                 rightEdge = static_cast<int16_t>(barX - 8);
             }
+        } else {
+            const int16_t cy = static_cast<int16_t>(r.y + (r.h - 16) / 2);
+            canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rightEdge - 12), cy,
+                                         gfx::icons::kChevronRight16, 16, 16, fgBlack);
+            rightEdge = static_cast<int16_t>(rightEdge - 16);
         }
         if (rightEdge > titleX + 12) {
             font.drawTextEllipsis(canvas, titleX, textY,

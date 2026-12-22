@@ -38,7 +38,7 @@ namespace {
 void drawStandbyHeader(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect vp,
                        const char* title, const runtime::AppState& state) {
     const int16_t h = vp.h >= 200 ? 22 : 18;
-    const int16_t marginX = 6;
+    const int16_t marginX = vp.w >= 360 ? 10 : 6;
     const int16_t textY = static_cast<int16_t>((h - 2 - 12) / 2);
     int16_t rightEdge = static_cast<int16_t>(vp.w - marginX);
 
@@ -47,12 +47,12 @@ void drawStandbyHeader(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
         char pctBuf[8];
         std::snprintf(pctBuf, sizeof(pctBuf), "%u%%", static_cast<unsigned>(pct));
         const uint16_t pw = font.measureText(pctBuf);
-        const int16_t px = static_cast<int16_t>(rightEdge - static_cast<int16_t>(pw));
-        const int16_t batX = static_cast<int16_t>(px - 3 - 18);
-        if (batX > marginX + 24) {
-            font.drawText(canvas, px, textY, pctBuf, true);
+        const int16_t batX = static_cast<int16_t>(rightEdge - 18);
+        const int16_t px = static_cast<int16_t>(batX - 3 - static_cast<int16_t>(pw));
+        if (px > marginX + 24) {
             uikit::drawBatteryIcon(canvas, batX, static_cast<int16_t>((h - 2 - 9) / 2), pct, true);
-            rightEdge = static_cast<int16_t>(batX - 6);
+            font.drawText(canvas, px, textY, pctBuf, true);
+            rightEdge = static_cast<int16_t>(px - 6);
         }
     }
     if (title && title[0] && rightEdge > marginX + 12) {

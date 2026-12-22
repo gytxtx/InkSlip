@@ -9,6 +9,7 @@ class ClockScreen final : public runtime::IScreen {
 public:
     core::AppId appId() const override { return core::AppId::kClock; }
     core::SleepPolicy sleepPolicy() const override { return core::SleepPolicy::kDesk; }
+    bool wantsSystemBarClock() const override { return false; }
     const char* barTitle() const override;
 
     void onEnter(runtime::ScreenContext& ctx) override;

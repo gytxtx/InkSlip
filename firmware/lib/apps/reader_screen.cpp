@@ -17,7 +17,12 @@ ReaderScreen::ReaderScreen() = default;
 
 namespace {
 constexpr int16_t kStatusBarH = 16;
+constexpr int16_t kLargeStatusBarH = 20;
 constexpr uint16_t kLayoutItemCount = 7u;
+
+int16_t statusBarHeightFor(core::Rect viewport) {
+    return viewport.h >= 200 ? kLargeStatusBarH : kStatusBarH;
+}
 
 services::i18n::Lang activeLang(const services::Config* cfg) {
     return services::i18n::langFromConfig(cfg ? cfg->locale : 0u);
@@ -62,7 +67,7 @@ void drawSubViewHeader(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
                        const char* title, const char* rightText) {
     const int16_t h = compositor::SystemBar::heightFor(vp);
     canvas.fillRect(0, 0, vp.w, h, false);
-    const int16_t marginX = 6;
+    const int16_t marginX = vp.w >= 360 ? 10 : 6;
     const int16_t textY = static_cast<int16_t>((h - 2 - 12) / 2);
 
     const uint8_t prevPx = font.pixelSize();
@@ -165,7 +170,7 @@ void ReaderScreen::ReaderMenuOverlay::render(gfx::Canvas& canvas, const gfx::Fon
         return;
     }
 
-    // Landscape 5-tile 20x20 icon dock.
+    // Landscape 5-tile 20x20 icon dock with exact-edge pixel distribution.
     const uint8_t* icons20[kItemCount] = {
         gfx::icons::kToc20,
         gfx::icons::kProgress20,
@@ -173,13 +178,16 @@ void ReaderScreen::ReaderMenuOverlay::render(gfx::Canvas& canvas, const gfx::Fon
         gfx::icons::kBook20,
         bookmarked_ ? gfx::icons::kBookmarkCheck20 : gfx::icons::kBookmark20,
     };
-    const int16_t marginX = viewport.w >= 360 ? 10 : 5;
-    const int16_t gap = viewport.w >= 360 ? 6 : 4;
-    const int16_t tileW = static_cast<int16_t>((box.w - marginX * 2 - gap * (kItemCount - 1)) / kItemCount);
+    const int16_t marginX = viewport.w >= 360 ? 10 : 4;
+    const int16_t gap = viewport.w >= 360 ? 6 : 3;
+    const int16_t availW = static_cast<int16_t>(box.w - marginX * 2);
+    const int32_t spanW = static_cast<int32_t>(availW) + gap;
     const int16_t tileH = static_cast<int16_t>(box.bottom() - (divY + 6) - 4);
     const int16_t tileY = static_cast<int16_t>(divY + 6);
     for (uint8_t i = 0; i < kItemCount; ++i) {
-        const core::Rect trRect{static_cast<int16_t>(marginX + i * (tileW + gap)), tileY, tileW, tileH};
+        const int16_t x0 = static_cast<int16_t>(marginX + (static_cast<int32_t>(i) * spanW) / kItemCount);
+        const int16_t x1 = static_cast<int16_t>(marginX + (static_cast<int32_t>(i + 1u) * spanW) / kItemCount - gap);
+        const core::Rect trRect{x0, tileY, static_cast<int16_t>(x1 > x0 ? x1 - x0 : 1), tileH};
         uikit::drawModeTile(canvas, font, trRect, icons20[i], 20u, labels[i], i == focus_);
     }
 }
@@ -499,12 +507,20 @@ void ReaderScreen::handleSubViewAction(core::Action action, runtime::ScreenConte
     switch (action) {
         case core::Action::kPrev: {
             const auto d = subList_.moveFocus(-1);
-            if (d.changed) ctx.compositor.invalidate(d.damage);
+            if (d.changed) {
+                const core::Rect vp = ctx.compositor.viewport();
+                const core::Rect hdr{0, 0, vp.w, compositor::SystemBar::heightFor(vp)};
+                ctx.compositor.invalidate(d.damage.unite(hdr));
+            }
             break;
         }
         case core::Action::kNext: {
             const auto d = subList_.moveFocus(1);
-            if (d.changed) ctx.compositor.invalidate(d.damage);
+            if (d.changed) {
+                const core::Rect vp = ctx.compositor.viewport();
+                const core::Rect hdr{0, 0, vp.w, compositor::SystemBar::heightFor(vp)};
+                ctx.compositor.invalidate(d.damage.unite(hdr));
+            }
             break;
         }
         case core::Action::kBack:
@@ -626,27 +642,45 @@ void ReaderScreen::renderSubView(gfx::Canvas& canvas, const gfx::FontRenderer& f
 
     if (subView_ == SubView::kToc) {
         char countTag[16]{};
-        if (ws) {
-            std::snprintf(countTag, sizeof(countTag), "%u", static_cast<unsigned>(ws->chapters.count()));
+        uint16_t activeChap = 0u;
+        bool hasActiveChap = false;
+        if (ws && ws->chapters.count() > 0u) {
+            std::snprintf(countTag, sizeof(countTag), "%u/%u",
+                          static_cast<unsigned>(subList_.selected() + 1u),
+                          static_cast<unsigned>(ws->chapters.count()));
+            for (uint16_t i = 0; i < ws->chapters.count(); ++i) {
+                if (ws->chapters.entry(i).byteOffset <= currentOffset_) {
+                    activeChap = i;
+                    hasActiveChap = true;
+                } else {
+                    break;
+                }
+            }
         }
         drawSubViewHeader(canvas, font, viewport, tr(lang, StrId::kReaderChaptersTitle), countTag);
         if (ws && ws->chapters.count() > 0u) {
+            char pctBuf[8]{};
             subList_.render(canvas, font, damage, [&](uint16_t idx) -> uikit::ListItemView {
                 const auto& ch = ws->chapters.entry(idx);
-                char pctBuf[8]{};
+                pctBuf[0] = '\0';
                 if (ws->doc.size() > 0u) {
                     const unsigned pct = static_cast<unsigned>(
                         (static_cast<uint64_t>(ch.byteOffset) * 100u) / ws->doc.size());
                     std::snprintf(pctBuf, sizeof(pctBuf), "%u%%", pct);
                 }
-                return {ch.title, pctBuf[0] ? pctBuf : nullptr, nullptr, false, false};
+                const bool isCurrent = hasActiveChap && (idx == activeChap);
+                return {ch.title, pctBuf[0] ? pctBuf : nullptr, nullptr, isCurrent, false};
             });
         }
         return;
     }
 
     if (subView_ == SubView::kLayout) {
-        drawSubViewHeader(canvas, font, viewport, tr(lang, StrId::kReaderType), nullptr);
+        char countTag[16]{};
+        std::snprintf(countTag, sizeof(countTag), "%u/%u",
+                      static_cast<unsigned>(subList_.selected() + 1u),
+                      static_cast<unsigned>(kLayoutItemCount));
+        drawSubViewHeader(canvas, font, viewport, tr(lang, StrId::kReaderType), countTag);
         char valBuf[24]{};
         subList_.render(canvas, font, damage, [&](uint16_t idx) -> uikit::ListItemView {
             valBuf[0] = '\0';
@@ -715,7 +749,8 @@ reader::LayoutConfig ReaderScreen::buildLayoutConfig(core::Rect viewport, const 
     }
 
     const int16_t top = 4;
-    const int16_t bottomReserve = showStatusBar_ ? static_cast<int16_t>(kStatusBarH + 2) : 4;
+    const int16_t sbH = statusBarHeightFor(viewport);
+    const int16_t bottomReserve = showStatusBar_ ? static_cast<int16_t>(sbH + 2) : 4;
     const int16_t availW = static_cast<int16_t>(viewport.w - 2 * padX);
     const int16_t availH = static_cast<int16_t>(viewport.h - top - bottomReserve);
     lc.fontPixelSize = cfg.fontPixelSize;
@@ -805,7 +840,8 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
                 showStatusBar_ && ctx.compositor.activeOverlay() == nullptr) {
                 lastFooterMinute_ = mins;
                 const core::Rect vp = ctx.compositor.viewport();
-                ctx.compositor.invalidate({0, static_cast<int16_t>(vp.h - kStatusBarH), vp.w, kStatusBarH});
+                const int16_t sbH = statusBarHeightFor(vp);
+                ctx.compositor.invalidate({0, static_cast<int16_t>(vp.h - sbH), vp.w, sbH});
             }
 
             const bool inReaderBody = (subView_ == SubView::kBody) && !layoutDirty_ && !page_.readError &&
@@ -837,7 +873,8 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
             currentPage_ = ws->pageIndex.locatePageByOffset(*ws->doc.stream(), paginator, currentOffset_);
             if (subView_ == SubView::kBody && showStatusBar_) {
                 const core::Rect vp = ctx.compositor.viewport();
-                ctx.compositor.invalidate({0, static_cast<int16_t>(vp.h - kStatusBarH), vp.w, kStatusBarH});
+                const int16_t sbH = statusBarHeightFor(vp);
+                ctx.compositor.invalidate({0, static_cast<int16_t>(vp.h - sbH), vp.w, sbH});
             }
         }
         return;
@@ -907,7 +944,8 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
                     }
                     if (showStatusBar_) {
                         const core::Rect vp = ctx.compositor.viewport();
-                        ctx.compositor.invalidate({0, static_cast<int16_t>(vp.h - kStatusBarH), vp.w, kStatusBarH});
+                        const int16_t sbH = statusBarHeightFor(vp);
+                        ctx.compositor.invalidate({0, static_cast<int16_t>(vp.h - sbH), vp.w, sbH});
                     }
                     break;
                 }
@@ -1095,14 +1133,17 @@ void ReaderScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 
     runtime::ReaderWorkspace* ws = workspace();
     if (!ws || !ws->doc.isOpen()) {
-        const core::Rect body = {8, static_cast<int16_t>(viewport.h / 2 - 18),
-                                 static_cast<int16_t>(viewport.w - 16), 36};
+        const core::Rect body = {8, static_cast<int16_t>(viewport.h / 2 - 30),
+                                 static_cast<int16_t>(viewport.w - 16), 60};
         if (body.intersects(damage)) {
             const uint8_t prevPx = font.pixelSize();
             font.setTargetPixelSize(12);
-            font.drawTextCentered(canvas, body.x, body.y, static_cast<uint16_t>(body.w),
+            canvas.drawBitmap1BppProgmem(static_cast<int16_t>(viewport.w / 2 - 12),
+                                         body.y, gfx::icons::kBookOpen24, 24, 24, true);
+            font.drawTextCentered(canvas, body.x, static_cast<int16_t>(body.y + 30),
+                                  static_cast<uint16_t>(body.w),
                                   tr(lang, StrId::kReaderNoBookOpen), true);
-            font.drawTextCentered(canvas, body.x, static_cast<int16_t>(body.y + 16),
+            font.drawTextCentered(canvas, body.x, static_cast<int16_t>(body.y + 46),
                                   static_cast<uint16_t>(body.w),
                                   tr(lang, StrId::kReaderNoBookHint), true);
             font.setTargetPixelSize(prevPx);
@@ -1144,16 +1185,17 @@ void ReaderScreen::drawReaderStatusBar(runtime::ReaderWorkspace& ws, gfx::Canvas
     using services::i18n::StrId;
     using services::i18n::tr;
 
-    const int16_t marginX = 6;
-    const int16_t barY = static_cast<int16_t>(viewport.h - kStatusBarH);
-    canvas.fillRect(0, barY, viewport.w, kStatusBarH, false);
+    const int16_t sbH = statusBarHeightFor(viewport);
+    const int16_t marginX = viewport.w >= 360 ? 10 : 6;
+    const int16_t barY = static_cast<int16_t>(viewport.h - sbH);
+    canvas.fillRect(0, barY, viewport.w, sbH, false);
     if (viewport.w > marginX * 2) {
         canvas.drawHLine(marginX, barY, static_cast<int16_t>(viewport.w - marginX * 2), true);
     }
 
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
-    const int16_t textY = static_cast<int16_t>(barY + 3);
+    const int16_t textY = static_cast<int16_t>(barY + 1 + (sbH - 1 - 12) / 2);
     const unsigned pct = ws.doc.size() > 0u
                              ? static_cast<unsigned>((static_cast<uint64_t>(page_.nextOffset) * 100u) /
                                                      ws.doc.size())
@@ -1162,13 +1204,11 @@ void ReaderScreen::drawReaderStatusBar(runtime::ReaderWorkspace& ws, gfx::Canvas
     // Left cluster: micro-icons (bookmark 12x12, auto-turn 12x12) + page/chapter
     int16_t leftX = marginX;
     if (ws.state.containsBookmark(currentOffset_)) {
-        canvas.drawBitmap1BppProgmem(leftX, static_cast<int16_t>(barY + 3),
-                                     gfx::icons::kBookmark12, 12, 12, true);
+        canvas.drawBitmap1BppProgmem(leftX, textY, gfx::icons::kBookmark12, 12, 12, true);
         leftX = static_cast<int16_t>(leftX + 14);
     }
     if (autoTurnRef_ && autoTurnRef_->intervalSeconds() > 0u) {
-        canvas.drawBitmap1BppProgmem(leftX, static_cast<int16_t>(barY + 3),
-                                     gfx::icons::kPlay12, 12, 12, true);
+        canvas.drawBitmap1BppProgmem(leftX, textY, gfx::icons::kPlay12, 12, 12, true);
         leftX = static_cast<int16_t>(leftX + 14);
     }
 
@@ -1177,7 +1217,8 @@ void ReaderScreen::drawReaderStatusBar(runtime::ReaderWorkspace& ws, gfx::Canvas
     const bool wide = (viewport.w >= 200);
     if (wide && batteryValid_) {
         const int16_t batX = static_cast<int16_t>(rightEdge - 18);
-        uikit::drawBatteryIcon(canvas, batX, static_cast<int16_t>(barY + 4), batteryPct_, true);
+        uikit::drawBatteryIcon(canvas, batX, static_cast<int16_t>(barY + 1 + (sbH - 1 - 9) / 2),
+                               batteryPct_, true);
         rightEdge = static_cast<int16_t>(batX - 5);
     }
     if (clockText_[0]) {
@@ -1197,10 +1238,10 @@ void ReaderScreen::drawReaderStatusBar(runtime::ReaderWorkspace& ws, gfx::Canvas
         rightEdge = static_cast<int16_t>(px - 5);
     }
     if (wide) {
-        const int16_t barW = viewport.w >= 360 ? 52 : 30;
+        const int16_t barW = viewport.w >= 360 ? 56 : 30;
         const int16_t bx = static_cast<int16_t>(rightEdge - barW);
         if (bx > leftX + 48) {
-            uikit::drawProgressBar(canvas, {bx, static_cast<int16_t>(barY + 6), barW, 5},
+            uikit::drawProgressBar(canvas, {bx, static_cast<int16_t>(barY + 1 + (sbH - 1 - 5) / 2), barW, 5},
                                    pct, 100u, true);
             rightEdge = static_cast<int16_t>(bx - 6);
         }
@@ -1288,7 +1329,8 @@ void ReaderScreen::drawPage(runtime::ReaderWorkspace& workspace, gfx::Canvas& ca
     }
 
     if (showStatusBar_) {
-        const core::Rect footer{0, static_cast<int16_t>(viewport.h - kStatusBarH), viewport.w, kStatusBarH};
+        const int16_t sbH = statusBarHeightFor(viewport);
+        const core::Rect footer{0, static_cast<int16_t>(viewport.h - sbH), viewport.w, sbH};
         if (footer.intersects(damage)) {
             drawReaderStatusBar(*ws, canvas, font, viewport);
         }

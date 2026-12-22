@@ -47,6 +47,7 @@ private:
     uint16_t requestId_ = 0;
     uint8_t count_ = 0;
     uint8_t selected_ = 0;
+    uint8_t scrollTop_ = 0;
     const uint8_t* titleIcon_ = nullptr;
     const uint8_t* itemIcons_[kMaxItems]{};
     char title_[32]{};

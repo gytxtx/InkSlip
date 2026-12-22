@@ -67,6 +67,7 @@ public:
     virtual core::AppId appId() const = 0;
     virtual core::SleepPolicy sleepPolicy() const = 0;
     virtual bool wantsSystemBar() const { return true; }
+    virtual bool wantsSystemBarClock() const { return true; }
     virtual bool wantsPortrait() const { return false; }
     virtual const char* barTitle() const { return "InkSlip"; }
 
