@@ -358,6 +358,15 @@
       "description": "Configured STA Wi-Fi passphrase (never returned by GET /api/config)."
     },
     {
+      "id": "wifiAutoConnectEnabled",
+      "type": "bool",
+      "access": "public",
+      "group": "network",
+      "default": true,
+      "preserveOnReset": true,
+      "description": "Try the selected saved Wi-Fi network when entering TransferMode; false starts the device AP."
+    },
+    {
       "id": "autoTimeSyncEnabled",
       "legacyId": "autoSyncTime",
       "type": "bool",

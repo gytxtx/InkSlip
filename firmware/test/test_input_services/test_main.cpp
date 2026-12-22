@@ -18,6 +18,7 @@
 #include "resource_package.h"
 #include "telemetry.h"
 #include "weather_cache.h"
+#include "wifi_history.h"
 
 namespace {
 
@@ -446,6 +447,108 @@ void test_config_v4_migrates_to_v5_with_legacy_keys() {
     TEST_ASSERT_EQUAL_INT(0, std::strncmp(header, "# version=5", 11));
 }
 
+void test_wifi_history_limit_selection_forget_and_record_persistence() {
+    services::WifiHistory h;
+    h.reset();
+    TEST_ASSERT_TRUE(h.structureValid());
+    TEST_ASSERT_TRUE(h.remember("Alpha", "passA"));
+    TEST_ASSERT_TRUE(h.remember("Bravo", ""));
+    TEST_ASSERT_TRUE(h.remember("Charlie", "passC"));
+    TEST_ASSERT_TRUE(h.remember("Delta", "passD"));
+    TEST_ASSERT_EQUAL_UINT8(4u, h.count);
+    TEST_ASSERT_TRUE(h.select("Charlie"));
+    TEST_ASSERT_EQUAL_STRING("Charlie", h.active()->ssid);
+    TEST_ASSERT_EQUAL_STRING("passC", h.active()->pass);
+
+    // Adding a fifth network evicts the oldest non-active entry, never the selected one.
+    TEST_ASSERT_TRUE(h.remember("Echo", "passE"));
+    TEST_ASSERT_EQUAL_UINT8(4u, h.count);
+    TEST_ASSERT_EQUAL_INT(-1, h.find("Alpha"));
+    TEST_ASSERT_TRUE(h.find("Echo") >= 0);
+    TEST_ASSERT_EQUAL_STRING("Charlie", h.active()->ssid);
+    TEST_ASSERT_TRUE(h.remember("Delta", "newD"));
+    TEST_ASSERT_EQUAL_UINT8(4u, h.count);  // still four entries, updated in place
+    TEST_ASSERT_EQUAL_STRING("newD", h.entries[h.find("Delta")].pass);
+    TEST_ASSERT_FALSE(h.select("Missing"));
+    TEST_ASSERT_FALSE(h.forget("Missing"));
+    TEST_ASSERT_TRUE(h.forget("Charlie"));
+    TEST_ASSERT_EQUAL_UINT8(services::WifiHistory::kNoActive, h.activeIndex);
+    TEST_ASSERT_TRUE(h.active() == nullptr);
+    TEST_ASSERT_FALSE(h.remember("bad\nssid", "x"));
+    TEST_ASSERT_FALSE(h.remember("ok", "bad\npass"));
+
+    // Evicting when full with kNoActive must keep activeIndex == kNoActive and structureValid().
+    services::WifiHistory noActive;
+    noActive.reset();
+    TEST_ASSERT_TRUE(noActive.remember("N1", "p1"));
+    TEST_ASSERT_TRUE(noActive.remember("N2", "p2"));
+    TEST_ASSERT_TRUE(noActive.remember("N3", "p3"));
+    TEST_ASSERT_TRUE(noActive.remember("N4", "p4"));
+    TEST_ASSERT_EQUAL_UINT8(services::WifiHistory::kNoActive, noActive.activeIndex);
+    TEST_ASSERT_TRUE(noActive.remember("N5", "p5"));
+    TEST_ASSERT_EQUAL_UINT8(services::WifiHistory::kNoActive, noActive.activeIndex);
+    TEST_ASSERT_TRUE(noActive.structureValid());
+    TEST_ASSERT_EQUAL_INT(-1, noActive.find("N1"));
+    TEST_ASSERT_TRUE(noActive.find("N5") >= 0);
+
+    // Persist and recover from the primary copy; corrupt primary falls back to .bak.
+    MemVfs backend;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &backend, false));
+    vfs::VfsRecordStore store(vfs, vfs::kWifiHistoryStatePath);
+    TEST_ASSERT_TRUE(services::WifiHistoryStore::save(store, h));
+    TEST_ASSERT_TRUE(services::WifiHistory::validSsid("Echo"));
+    services::WifiHistory loaded;
+    loaded.reset();
+    TEST_ASSERT_TRUE(services::WifiHistoryStore::load(store, loaded));
+    TEST_ASSERT_EQUAL_UINT8(h.count, loaded.count);
+    TEST_ASSERT_EQUAL_INT(-1, loaded.find("Charlie"));
+    TEST_ASSERT_EQUAL_STRING("newD", loaded.entries[loaded.find("Delta")].pass);
+
+    TEST_ASSERT_TRUE(h.remember("Foxtrot", "passF"));
+    TEST_ASSERT_TRUE(services::WifiHistoryStore::save(store, h));
+    const uint8_t junk[] = "not a wifi record";
+    TEST_ASSERT_TRUE(vfs.writeAll(vfs::kWifiHistoryStatePath, junk, sizeof(junk) - 1u));
+    services::WifiHistory backupLoaded;
+    backupLoaded.reset();
+    TEST_ASSERT_TRUE(services::WifiHistoryStore::load(store, backupLoaded));
+    TEST_ASSERT_TRUE(backupLoaded.find("Delta") >= 0);
+    TEST_ASSERT_EQUAL_INT(-1, backupLoaded.find("Foxtrot"));
+}
+
+void test_wifi_history_legacy_config_migration_and_policy() {
+    services::Config cfg{};
+    services::configInitDefaults(cfg);
+    TEST_ASSERT_TRUE(cfg.wifiAutoConnectEnabled);
+    std::snprintf(cfg.wifiSsid, sizeof(cfg.wifiSsid), "HomeWiFi");
+    std::snprintf(cfg.wifiPassword, sizeof(cfg.wifiPassword), "Secret123");
+
+    // Old config without a history record seeds the first saved entry.
+    services::WifiHistory h;
+    h.reset();
+    TEST_ASSERT_TRUE(h.syncWithConfig(cfg.wifiSsid, cfg.wifiPassword));
+    TEST_ASSERT_EQUAL_UINT8(1u, h.count);
+    TEST_ASSERT_EQUAL_STRING("HomeWiFi", h.active()->ssid);
+    TEST_ASSERT_EQUAL_STRING("Secret123", h.active()->pass);
+    TEST_ASSERT_FALSE(h.syncWithConfig(cfg.wifiSsid, cfg.wifiPassword));  // idempotent
+    TEST_ASSERT_TRUE(services::shouldStartWifiSta(cfg.wifiAutoConnectEnabled, cfg.wifiSsid));
+    TEST_ASSERT_FALSE(services::shouldStartWifiSta(false, cfg.wifiSsid));
+    TEST_ASSERT_FALSE(services::shouldStartWifiSta(true, ""));
+
+    // Selecting another migrated config credential keeps the previous network saved.
+    std::snprintf(cfg.wifiSsid, sizeof(cfg.wifiSsid), "Office");
+    std::snprintf(cfg.wifiPassword, sizeof(cfg.wifiPassword), "WorkPass");
+    TEST_ASSERT_TRUE(h.syncWithConfig(cfg.wifiSsid, cfg.wifiPassword));
+    TEST_ASSERT_EQUAL_UINT8(2u, h.count);
+    TEST_ASSERT_EQUAL_STRING("Office", h.active()->ssid);
+    TEST_ASSERT_TRUE(h.find("HomeWiFi") >= 0);
+
+    // Clearing the active config SSID clears selection but keeps the history list.
+    TEST_ASSERT_TRUE(h.syncWithConfig("", ""));
+    TEST_ASSERT_EQUAL_UINT8(services::WifiHistory::kNoActive, h.activeIndex);
+    TEST_ASSERT_EQUAL_UINT8(2u, h.count);
+}
+
 void test_auto_turn_and_reading_run_services() {
     services::AutoTurnController at;
     TEST_ASSERT_EQUAL_UINT16(0u, at.intervalSeconds());
@@ -494,6 +597,8 @@ int main() {
     RUN_TEST(test_input_state_machine_and_keymaps);
     RUN_TEST(test_streaming_config_store_roundtrip_and_backup_recovery);
     RUN_TEST(test_config_v4_migrates_to_v5_with_legacy_keys);
+    RUN_TEST(test_wifi_history_limit_selection_forget_and_record_persistence);
+    RUN_TEST(test_wifi_history_legacy_config_migration_and_policy);
     RUN_TEST(test_weather_and_memo_slip_dual_copy_stores);
     RUN_TEST(test_lunar_telemetry_and_power_policy);
     RUN_TEST(test_resource_package_validation_space_and_atomic_recovery);

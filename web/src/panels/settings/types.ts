@@ -1,4 +1,4 @@
-import type { PublicConfig, WifiNetwork } from '../../generated/schema';
+import type { PublicConfig, WifiNetwork, WifiSavedNetwork } from '../../generated/schema';
 import type { Messages } from '../../i18n';
 
 export type SettingsTabKey =
@@ -30,4 +30,8 @@ export interface NetworkTabProps extends SettingsFormProps {
   scanning: boolean;
   onScan: () => void;
   onPickNetwork: (ssid: string) => void;
+  savedNetworks: WifiSavedNetwork[];
+  maxSavedNetworks: number;
+  onSelectNetwork: (ssid: string) => void;
+  onForgetNetwork: (ssid: string) => void;
 }

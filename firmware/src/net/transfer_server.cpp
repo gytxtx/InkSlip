@@ -36,6 +36,7 @@ using HttpServer = WebServer;
 #include "platform/platform_hal.h"
 #include "request_policy.h"
 #include "resource_package.h"
+#include "wifi_history.h"
 
 namespace net {
 
@@ -83,8 +84,10 @@ public:
     bool begin(uint32_t nowMs) {
         auth_.begin(randomForAuth, nullptr, nowMs);
 
+        loadWifiHistory();
         const services::Config& cfg = rt_.config();
-        wifi_.start(cfg.wifiSsid, cfg.wifiPassword, nowMs);
+        const bool trySta = services::shouldStartWifiSta(cfg.wifiAutoConnectEnabled, cfg.wifiSsid);
+        wifi_.start(trySta ? cfg.wifiSsid : "", trySta ? cfg.wifiPassword : "", nowMs);
         if (wifi_.mode() == WifiManager::Mode::kOff) return false;
 
         const char* keys[] = {api::kHeaderCsrf, api::kHeaderAuthToken};
@@ -112,6 +115,9 @@ public:
                    []() { self().handleWallpaperChunk(); });
         server_.on(api::kPathWallpaperDelete, HTTP_DELETE, []() { self().handleWallpaperDelete(); });
         server_.on(api::kPathWifiScan, HTTP_GET, []() { self().handleWifiScan(); });
+        server_.on(api::kPathWifiNetworks, HTTP_GET, []() { self().handleWifiNetworks(); });
+        server_.on(api::kPathWifiNetworks, HTTP_DELETE, []() { self().handleWifiForget(); });
+        server_.on(api::kPathWifiSetActive, HTTP_PUT, []() { self().handleWifiSetActive(); });
         server_.on(api::kPathOtaUpload, HTTP_POST, []() { self().handleOtaRequest(); },
                    []() { self().handleOtaChunk(); });
         server_.on(api::kPathWeatherPut, HTTP_PUT, []() { self().handleWeatherPut(); });
@@ -492,11 +498,27 @@ private:
             sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
             return;
         }
-        rt_.config() = scratch;
+        const bool wifiChanged =
+            std::strcmp(rt_.config().wifiSsid, scratch.wifiSsid) != 0 ||
+            std::strcmp(rt_.config().wifiPassword, scratch.wifiPassword) != 0;
+        if (wifiChanged) {
+            const bool historyChanged =
+                history_.syncWithConfig(scratch.wifiSsid, scratch.wifiPassword);
+            if ((historyChanged || !historyPersisted_) && !saveWifiHistory()) {
+                (void)reloadWifiHistory();
+                sendError(api::kErrInternal, api::kErrInternalStatus);
+                return;
+            }
+        }
         if (!rt_.commands().push(core::Command::simple(core::CommandType::kSaveConfig))) {
+            if (wifiChanged) {
+                (void)history_.syncWithConfig(rt_.config().wifiSsid, rt_.config().wifiPassword);
+                (void)saveWifiHistory();
+            }
             sendError(api::kErrInternal, api::kErrInternalStatus);
             return;
         }
+        rt_.config() = scratch;
         sendOk();
     }
 
@@ -504,11 +526,27 @@ private:
         if (!authorize(services::AuthLevel::kToken, true)) return;
         services::Config scratch = rt_.config();
         services::ConfigStore::resetDefaults(scratch, true);
-        rt_.config() = scratch;
+        const bool wifiChanged =
+            std::strcmp(rt_.config().wifiSsid, scratch.wifiSsid) != 0 ||
+            std::strcmp(rt_.config().wifiPassword, scratch.wifiPassword) != 0;
+        if (wifiChanged) {
+            const bool historyChanged =
+                history_.syncWithConfig(scratch.wifiSsid, scratch.wifiPassword);
+            if ((historyChanged || !historyPersisted_) && !saveWifiHistory()) {
+                (void)reloadWifiHistory();
+                sendError(api::kErrInternal, api::kErrInternalStatus);
+                return;
+            }
+        }
         if (!rt_.commands().push(core::Command::simple(core::CommandType::kSaveConfig))) {
+            if (wifiChanged) {
+                (void)history_.syncWithConfig(rt_.config().wifiSsid, rt_.config().wifiPassword);
+                (void)saveWifiHistory();
+            }
             sendError(api::kErrInternal, api::kErrInternalStatus);
             return;
         }
+        rt_.config() = scratch;
         sendOk();
     }
 
@@ -1067,6 +1105,158 @@ private:
         endJson(w);
     }
 
+    void loadWifiHistory() {
+        history_.reset();
+        historyPersisted_ = false;
+        bool loaded = false;
+        if (rt_.vfs()) {
+            vfs::VfsRecordStore store(*rt_.vfs(), vfs::kWifiHistoryStatePath);
+            loaded = services::WifiHistoryStore::load(store, history_);
+        }
+        const bool changed =
+            history_.syncWithConfig(rt_.config().wifiSsid, rt_.config().wifiPassword);
+        if (loaded && !changed) {
+            historyPersisted_ = true;
+        } else {
+            historyPersisted_ = saveWifiHistory();
+        }
+    }
+
+    bool reloadWifiHistory() {
+        history_.reset();
+        historyPersisted_ = false;
+        if (!rt_.vfs()) return false;
+        vfs::VfsRecordStore store(*rt_.vfs(), vfs::kWifiHistoryStatePath);
+        historyPersisted_ = services::WifiHistoryStore::load(store, history_);
+        return historyPersisted_;
+    }
+
+    bool saveWifiHistory() {
+        if (!rt_.vfs()) return false;
+        vfs::VfsRecordStore store(*rt_.vfs(), vfs::kWifiHistoryStatePath);
+        const bool ok = services::WifiHistoryStore::save(store, history_);
+        if (ok) historyPersisted_ = true;
+        return ok;
+    }
+
+    void handleWifiNetworks() {
+        if (!authorize(services::AuthLevel::kToken, false)) return;
+        beginJson(200);
+        JsonWriter w;
+        w.begin(sink, &server_);
+        w.objectStart();
+        w.key(PGM_C(api::kModelWifiSavedNetworksResponseMaxNetworks));
+        w.u32(services::WifiHistory::kMaxSavedNetworks);
+        w.key(PGM_C(api::kModelWifiSavedNetworksResponseNetworks));
+        w.arrayStart();
+        for (uint8_t i = 0u; i < history_.count && i < services::WifiHistory::kMaxSavedNetworks; ++i) {
+            w.objectStart();
+            w.key(PGM_C(api::kModelWifiSavedNetworkSsid));
+            w.str(history_.entries[i].ssid);
+            w.key(PGM_C(api::kModelWifiSavedNetworkActive));
+            w.boolean(history_.activeIndex == i);
+            w.objectEnd();
+        }
+        w.arrayEnd();
+        w.objectEnd();
+        endJson(w);
+    }
+
+    void handleWifiSetActive() {
+        if (!authorize(services::AuthLevel::kToken, true)) return;
+        String body = server_.arg(String(F("plain")));
+        char raw[64]{};
+        if (body.length() == 0u || body.length() > 160u ||
+            !services::jsonFindString(body.c_str(), "ssid", raw, sizeof(raw)) ||
+            !services::WifiHistory::validSsid(raw)) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        const int idx = history_.find(raw);
+        if (idx < 0) {
+            sendError(api::kErrNotFound, api::kErrNotFoundStatus);
+            return;
+        }
+        const uint8_t oldActive = history_.activeIndex;
+        history_.activeIndex = static_cast<uint8_t>(idx);
+        if (!saveWifiHistory()) {
+            history_.activeIndex = oldActive;
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        const services::WifiSavedNetwork* active = history_.active();
+        if (!active) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        if (!rt_.commands().push(core::Command::simple(core::CommandType::kSaveConfig))) {
+            history_.activeIndex = oldActive;
+            (void)saveWifiHistory();
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        std::snprintf(rt_.config().wifiSsid, sizeof(rt_.config().wifiSsid), "%s", active->ssid);
+        std::snprintf(rt_.config().wifiPassword, sizeof(rt_.config().wifiPassword), "%s", active->pass);
+        sendOk();
+    }
+
+    void handleWifiForget() {
+        if (!authorize(services::AuthLevel::kToken, true)) return;
+        if (!server_.hasArg("ssid")) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        const String arg = server_.arg(String(F("ssid")));
+        char ssid[33]{};
+        if (arg.length() == 0u || arg.length() >= sizeof(ssid)) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        std::memcpy(ssid, arg.c_str(), arg.length());
+        ssid[arg.length()] = '\0';
+        if (!services::WifiHistory::validSsid(ssid)) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        const int idx = history_.find(ssid);
+        if (idx < 0) {
+            sendError(api::kErrNotFound, api::kErrNotFoundStatus);
+            return;
+        }
+        const uint8_t pos = static_cast<uint8_t>(idx);
+        const uint8_t oldActive = history_.activeIndex;
+        const bool wasActive = oldActive == pos;
+        const services::WifiSavedNetwork removed = history_.entries[pos];
+        if (!history_.forget(ssid)) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
+        }
+        if (!saveWifiHistory()) {
+            (void)reloadWifiHistory();
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        if (wasActive &&
+            !rt_.commands().push(core::Command::simple(core::CommandType::kSaveConfig))) {
+            if (history_.count < services::WifiHistory::kMaxSavedNetworks) {
+                for (uint8_t i = history_.count; i > pos; --i) {
+                    history_.entries[i] = history_.entries[i - 1u];
+                }
+                history_.entries[pos] = removed;
+                ++history_.count;
+                history_.activeIndex = oldActive;
+                (void)saveWifiHistory();
+            }
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        if (wasActive) {
+            rt_.config().wifiSsid[0] = '\0';
+            rt_.config().wifiPassword[0] = '\0';
+        }
+        sendOk();
+    }
+
     void handleWallpaperDelete() {
         if (!authorize(services::AuthLevel::kToken, true)) return;
         if (!rt_.vfs() || !rt_.vfs()->remove(vfs::kWallpaperStatePath)) {
@@ -1264,6 +1454,8 @@ private:
     runtime::AppRuntime& rt_;
     HttpServer server_;
     WifiManager wifi_;
+    services::WifiHistory history_{};
+    bool historyPersisted_ = false;
     DNSServer dns_;
     bool dnsStarted_ = false;
     bool dnsAttempted_ = false;

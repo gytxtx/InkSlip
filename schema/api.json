@@ -126,6 +126,14 @@
     "wifiScanResponse": [
       { "key": "networks", "type": "wifiNetwork[]" }
     ],
+    "wifiSavedNetwork": [
+      { "key": "ssid", "type": "string" },
+      { "key": "active", "type": "bool" }
+    ],
+    "wifiSavedNetworksResponse": [
+      { "key": "maxNetworks", "type": "u32" },
+      { "key": "networks", "type": "wifiSavedNetwork[]" }
+    ],
     "systemTimeRequest": [
       { "key": "utcSeconds", "type": "u32" }
     ]
@@ -344,6 +352,31 @@
       "auth": "token",
       "requiresCsrfHeader": false,
       "description": "Scan nearby 2.4 GHz Wi-Fi networks."
+    },
+    {
+      "id": "wifiNetworks",
+      "method": "GET",
+      "path": "/api/wifi/networks",
+      "auth": "token",
+      "requiresCsrfHeader": false,
+      "description": "List saved Wi-Fi SSIDs and the active selection without credentials."
+    },
+    {
+      "id": "wifiSetActive",
+      "method": "PUT",
+      "path": "/api/wifi/active",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "description": "Select the active saved Wi-Fi network by SSID."
+    },
+    {
+      "id": "wifiForget",
+      "method": "DELETE",
+      "path": "/api/wifi/networks",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "query": ["ssid"],
+      "description": "Forget a saved Wi-Fi network by SSID."
     },
     {
       "id": "otaUpload",

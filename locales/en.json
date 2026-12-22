@@ -747,6 +747,26 @@
       "hintStartupScreen": "Screen opened on boot; Last Screen records only Reader, Files, Clock, and Weather.",
       "hintSsid": "Leave blank to start AP directly; when saved, TransferMode tries this LAN first.",
       "hintPass": "Leave blank to keep the saved password unchanged.",
+      "lblWifiAutoConnect": "Auto-Connect Selected Wi-Fi",
+      "hintWifiAutoConnect": "When off, TransferMode starts the device AP immediately.",
+      "secSavedWifi": "Saved Wi-Fi Networks",
+      "hintSavedWifi": {
+        "params": ["max:number"],
+        "template": "Save up to {max} networks; adding another replaces the oldest non-active one."
+      },
+      "savedWifiEmpty": "No saved Wi-Fi networks",
+      "savedWifiActive": "Active",
+      "savedWifiUse": "Select",
+      "savedWifiForget": "Forget",
+      "savedWifiUsed": "Active Wi-Fi network changed",
+      "savedWifiForgot": "Saved Wi-Fi network forgotten",
+      "savedWifiSelectFail": "Failed to select Wi-Fi network",
+      "savedWifiForgetFail": "Failed to forget Wi-Fi network",
+      "cfmForgetWifiTitle": "Forget Wi-Fi",
+      "cfmForgetWifiMsg": {
+        "params": ["ssid:string"],
+        "template": "Forget \"{ssid}\"? Its saved password will be removed from the device."
+      },
       "hintNtp": "Leave blank to use the default pool.ntp.org.",
       "hintAutoSntp": "Syncs once per TransferMode session after STA connects.",
       "invalidNumber": {

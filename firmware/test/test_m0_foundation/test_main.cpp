@@ -107,6 +107,11 @@ void test_config_parse_format_and_validation() {
     TEST_ASSERT_FALSE(services::configParseField(cfg, barIdx, "yes"));
 
     // Text capacity & newline injection protection
+    const size_t autoConnectIdx = services::findConfigField("wifiAutoConnectEnabled");
+    TEST_ASSERT_TRUE(services::configParseField(cfg, autoConnectIdx, "false"));
+    TEST_ASSERT_FALSE(cfg.wifiAutoConnectEnabled);
+    TEST_ASSERT_TRUE(services::configParseField(cfg, autoConnectIdx, "true"));
+    TEST_ASSERT_TRUE(cfg.wifiAutoConnectEnabled);
     const size_t ssidIdx = services::findConfigField("wifiSsid");
     TEST_ASSERT_TRUE(services::configParseField(cfg, ssidIdx, "InkSlip-AP"));
     TEST_ASSERT_EQUAL_STRING("InkSlip-AP", cfg.wifiSsid);

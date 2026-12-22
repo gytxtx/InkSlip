@@ -401,6 +401,20 @@ export interface Messages {
     readonly hintStartupScreen: string;
     readonly hintSsid: string;
     readonly hintPass: string;
+    readonly lblWifiAutoConnect: string;
+    readonly hintWifiAutoConnect: string;
+    readonly secSavedWifi: string;
+    readonly hintSavedWifi: (max:number) => string;
+    readonly savedWifiEmpty: string;
+    readonly savedWifiActive: string;
+    readonly savedWifiUse: string;
+    readonly savedWifiForget: string;
+    readonly savedWifiUsed: string;
+    readonly savedWifiForgot: string;
+    readonly savedWifiSelectFail: string;
+    readonly savedWifiForgetFail: string;
+    readonly cfmForgetWifiTitle: string;
+    readonly cfmForgetWifiMsg: (ssid:string) => string;
     readonly hintNtp: string;
     readonly hintAutoSntp: string;
     readonly invalidNumber: (min:number, max:number) => string;
@@ -765,6 +779,18 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["settings", "hintStartupScreen"],
   ["settings", "hintSsid"],
   ["settings", "hintPass"],
+  ["settings", "lblWifiAutoConnect"],
+  ["settings", "hintWifiAutoConnect"],
+  ["settings", "secSavedWifi"],
+  ["settings", "savedWifiEmpty"],
+  ["settings", "savedWifiActive"],
+  ["settings", "savedWifiUse"],
+  ["settings", "savedWifiForget"],
+  ["settings", "savedWifiUsed"],
+  ["settings", "savedWifiForgot"],
+  ["settings", "savedWifiSelectFail"],
+  ["settings", "savedWifiForgetFail"],
+  ["settings", "cfmForgetWifiTitle"],
   ["settings", "hintNtp"],
   ["settings", "hintAutoSntp"],
   ["ota", "title"],
@@ -1143,6 +1169,18 @@ export const I18N: Record<LocaleCode, Messages> = {
       "开机默认进入的界面；上次功能仅记录阅读、文件、时钟与天气。",
       "留空则传书模式直接开启热点；保存后优先连接该局域网。",
       "留空表示不修改已保存的密码。",
+      "自动连接已选 Wi-Fi",
+      "关闭后进入传书模式时直接开启设备热点。",
+      "已保存的 Wi-Fi",
+      "尚未保存 Wi-Fi 网络",
+      "当前",
+      "选择",
+      "忘记",
+      "已切换当前 Wi-Fi 网络",
+      "已忘记该 Wi-Fi 网络",
+      "切换 Wi-Fi 网络失败",
+      "忘记 Wi-Fi 网络失败",
+      "忘记 Wi-Fi",
       "留空使用默认的 pool.ntp.org。",
       "仅在传书模式成功连接 Wi-Fi 时校时一次。",
       "无线固件升级 (OTA)",
@@ -1184,6 +1222,8 @@ export const I18N: Record<LocaleCode, Messages> = {
         autoTurnOption: (seconds:number) => `${seconds} 秒`,
         channel: (channel:number) => `信道 ${channel}`,
         wifiSelected: (ssid:string) => `已填入 Wi-Fi 名称: ${ssid}`,
+        hintSavedWifi: (max:number) => `最多保存 ${max} 个网络；新增网络时替换最早的非当前网络。`,
+        cfmForgetWifiMsg: (ssid:string) => `确认忘记「${ssid}」？其保存的密码也会从设备移除。`,
         invalidNumber: (min:number, max:number) => `请输入 ${min} 至 ${max} 之间的整数`,
         invalidText: (max:number) => `内容过长，最多 ${max} 字节`,
         fixErrors: (count:number) => `有 ${count} 项设置无效，请修正后再保存`,
@@ -1536,6 +1576,18 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Screen opened on boot; Last Screen records only Reader, Files, Clock, and Weather.",
       "Leave blank to start AP directly; when saved, TransferMode tries this LAN first.",
       "Leave blank to keep the saved password unchanged.",
+      "Auto-Connect Selected Wi-Fi",
+      "When off, TransferMode starts the device AP immediately.",
+      "Saved Wi-Fi Networks",
+      "No saved Wi-Fi networks",
+      "Active",
+      "Select",
+      "Forget",
+      "Active Wi-Fi network changed",
+      "Saved Wi-Fi network forgotten",
+      "Failed to select Wi-Fi network",
+      "Failed to forget Wi-Fi network",
+      "Forget Wi-Fi",
       "Leave blank to use the default pool.ntp.org.",
       "Syncs once per TransferMode session after STA connects.",
       "Wireless Firmware Update (OTA)",
@@ -1577,6 +1629,8 @@ export const I18N: Record<LocaleCode, Messages> = {
         autoTurnOption: (seconds:number) => `${seconds}s`,
         channel: (channel:number) => `Channel ${channel}`,
         wifiSelected: (ssid:string) => `Selected Wi-Fi SSID: ${ssid}`,
+        hintSavedWifi: (max:number) => `Save up to ${max} networks; adding another replaces the oldest non-active one.`,
+        cfmForgetWifiMsg: (ssid:string) => `Forget "${ssid}"? Its saved password will be removed from the device.`,
         invalidNumber: (min:number, max:number) => `Enter a whole number from ${min} to ${max}`,
         invalidText: (max:number) => `Too long. Maximum is ${max} bytes.`,
         fixErrors: (count:number) => (count === 1 ? `${count} setting is invalid. Fix it before saving.` : `${count} settings are invalid. Fix them before saving.`),

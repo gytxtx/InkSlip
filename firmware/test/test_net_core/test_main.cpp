@@ -410,6 +410,7 @@ void test_config_json_omits_write_only_and_internal() {
     TEST_ASSERT_TRUE(w.finish());
     TEST_ASSERT_NOT_NULL(std::strstr(gOut, "\"wifiSsid\":\"HomeNet\""));
     TEST_ASSERT_NOT_NULL(std::strstr(gOut, "\"utcOffsetMinutes\":480"));
+    TEST_ASSERT_NOT_NULL(std::strstr(gOut, "\"wifiAutoConnectEnabled\":true"));
     TEST_ASSERT_NOT_NULL(std::strstr(gOut, "\"readingFontSizePx\":12"));
     TEST_ASSERT_NOT_NULL(std::strstr(gOut, "\"kinsokuEnabled\":true"));
     TEST_ASSERT_NULL(std::strstr(gOut, "wifiPassword"));
@@ -425,7 +426,8 @@ void test_config_patch_validates_types_access_and_ranges() {
     Config scratch = cfg;
     TEST_ASSERT_TRUE(applyConfigPatchJson(
         "{\"readingFontSizePx\":20,\"readingLayout\":\"compact\",\"invertDisplayEnabled\":true,"
-        "\"utcOffsetMinutes\":-300,\"wifiSsid\":\"MyAP\",\"wifiPassword\":\"p@ss\"}",
+        "\"utcOffsetMinutes\":-300,\"wifiSsid\":\"MyAP\",\"wifiPassword\":\"p@ss\","
+        "\"wifiAutoConnectEnabled\":false}",
         scratch));
     TEST_ASSERT_EQUAL_UINT8(20u, scratch.readingFontSizePx);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(LayoutPreset::kCompact), scratch.readingLayout);
@@ -433,6 +435,7 @@ void test_config_patch_validates_types_access_and_ranges() {
     TEST_ASSERT_EQUAL_INT16(-300, scratch.utcOffsetMinutes);
     TEST_ASSERT_EQUAL_STRING("MyAP", scratch.wifiSsid);
     TEST_ASSERT_EQUAL_STRING("p@ss", scratch.wifiPassword);
+    TEST_ASSERT_FALSE(scratch.wifiAutoConnectEnabled);
 
     TEST_ASSERT_TRUE(applyConfigPatchJson(
         R"({"autoTurnIntervalSeconds":25,"timeRegion":"berlin","startupScreen":"last","autoTimeSyncEnabled":true})",

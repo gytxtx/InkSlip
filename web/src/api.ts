@@ -16,6 +16,7 @@ import {
   type PublicConfig,
   type SystemInfo,
   type WeatherPayload,
+  type WifiSavedNetworksResponse,
   type WifiScanResponse,
 } from './generated/schema';
 
@@ -68,6 +69,11 @@ const mockFiles: Record<string, FsEntry[]> = {
 };
 
 let mockConfig: PublicConfig = { ...PUBLIC_CONFIG_DEFAULTS, utcOffsetMinutes: 480, wifiSsid: 'InkSlip-Lab' };
+let mockSavedWifi = [
+  { ssid: 'InkSlip-Lab', active: true },
+  { ssid: 'Studio-2.4G', active: false },
+  { ssid: 'Guest', active: false },
+];
 let mockMemo: MemoSlip = {
   title: '今日阅读',
   body: '完成第 4 章\n记录三个值得回看的段落',
@@ -196,11 +202,25 @@ async function mockJson<T>(
     case 'auth': return { token: 'mock-token' } as T;
     case 'systemInfo': return mockSystem() as T;
     case 'configGet': return mockConfig as T;
-    case 'configPatch':
-      mockConfig = { ...mockConfig, ...(options?.body as ConfigPatch) };
+    case 'configPatch': {
+      const patch = (options?.body ?? {}) as ConfigPatch;
+      mockConfig = { ...mockConfig, ...patch };
+      if (typeof patch.wifiSsid === 'string' && patch.wifiSsid.length > 0) {
+        const ssid = patch.wifiSsid;
+        mockSavedWifi = [
+          { ssid, active: true },
+          ...mockSavedWifi.filter((item) => item.ssid !== ssid).map((item) => ({ ...item, active: false })),
+        ].slice(0, 4);
+      }
       return { ok: true } as T;
+    }
     case 'configReset':
       mockConfig = { ...PUBLIC_CONFIG_DEFAULTS, utcOffsetMinutes: 480, wifiSsid: 'InkSlip-Lab' };
+      mockSavedWifi = [
+        { ssid: 'InkSlip-Lab', active: true },
+        { ssid: 'Studio-2.4G', active: false },
+        { ssid: 'Guest', active: false },
+      ];
       mockActiveFontPath = '/fonts/NotoSansCJK-Regular.rfnt';
       mockActiveUiFontPath = '';
       return { ok: true } as T;
@@ -224,6 +244,27 @@ async function mockJson<T>(
         { ssid: 'Studio-2.4G', rssi: -67, channel: 1, encrypted: true },
         { ssid: 'Guest', rssi: -78, channel: 11, encrypted: false },
       ] } as T;
+    case 'wifiNetworks':
+      return { maxNetworks: 4, networks: mockSavedWifi } as T;
+    case 'wifiSetActive': {
+      const body = (options?.body ?? {}) as { ssid?: string };
+      if (!body.ssid || !mockSavedWifi.some((item) => item.ssid === body.ssid)) {
+        throw new ApiError(404, 'not_found');
+      }
+      mockSavedWifi = mockSavedWifi.map((item) => ({ ...item, active: item.ssid === body.ssid }));
+      mockConfig = { ...mockConfig, wifiSsid: body.ssid };
+      return { ok: true } as T;
+    }
+    case 'wifiForget': {
+      const ssid = query.ssid ?? '';
+      if (!mockSavedWifi.some((item) => item.ssid === ssid)) {
+        throw new ApiError(404, 'not_found');
+      }
+      const wasActive = mockSavedWifi.some((item) => item.ssid === ssid && item.active);
+      mockSavedWifi = mockSavedWifi.filter((item) => item.ssid !== ssid);
+      if (wasActive) mockConfig = { ...mockConfig, wifiSsid: '' };
+      return { ok: true } as T;
+    }
     default: return { ok: true } as T;
   }
 }
@@ -452,6 +493,18 @@ export function deleteWallpaper(): Promise<OkResponse> {
 
 export function scanWifi(): Promise<WifiScanResponse> {
   return requestJson<WifiScanResponse>(API_ENDPOINTS.wifiScan);
+}
+
+export function listWifiNetworks(): Promise<WifiSavedNetworksResponse> {
+  return requestJson<WifiSavedNetworksResponse>(API_ENDPOINTS.wifiNetworks);
+}
+
+export function setActiveWifi(ssid: string): Promise<OkResponse> {
+  return requestJson<OkResponse>(API_ENDPOINTS.wifiSetActive, { body: { ssid } });
+}
+
+export function forgetWifi(ssid: string): Promise<OkResponse> {
+  return requestJson<OkResponse>(API_ENDPOINTS.wifiForget, { query: { ssid } });
 }
 
 export function uploadOta(file: File, onProgress?: (pct: number) => void): Promise<OkResponse> {

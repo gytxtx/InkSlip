@@ -20,6 +20,7 @@ inline constexpr char kBookStateDir[] = "/var/state/books";
 inline constexpr char kWeatherStatePath[] = "/var/state/weather.bin";
 inline constexpr char kMemoSlipStatePath[] = "/var/state/memo.bin";
 inline constexpr char kWallpaperStatePath[] = "/var/state/wallpaper.bin";
+inline constexpr char kWifiHistoryStatePath[] = "/var/state/wifi.bin";
 inline constexpr char kCacheDir[] = "/var/cache";
 inline constexpr char kPageIndexDir[] = "/var/cache/idx";
 inline constexpr char kBooksDir[] = "/books";

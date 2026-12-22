@@ -54,8 +54,11 @@ inline constexpr char kPathMemoPut[] = "/api/standby/memo";  // PUT
 inline constexpr char kPathWallpaperPut[] = "/api/standby/wallpaper";  // PUT
 inline constexpr char kPathWallpaperDelete[] = "/api/standby/wallpaper";  // DELETE
 inline constexpr char kPathWifiScan[] = "/api/wifi/scan";  // GET
+inline constexpr char kPathWifiNetworks[] = "/api/wifi/networks";  // GET
+inline constexpr char kPathWifiSetActive[] = "/api/wifi/active";  // PUT
+inline constexpr char kPathWifiForget[] = "/api/wifi/networks";  // DELETE
 inline constexpr char kPathOtaUpload[] = "/api/ota";  // POST
-inline constexpr size_t kApiEndpointCount = 27u;
+inline constexpr size_t kApiEndpointCount = 30u;
 
 // Error codes (JSON error field) and HTTP status; strings live in PROGMEM on ESP8266
 // and must be copied out (INKSLIP_PGM_STRNCPY) before use.
@@ -147,6 +150,10 @@ inline constexpr char kModelWifiNetworkRssi[] INKSLIP_PROGMEM = "rssi";
 inline constexpr char kModelWifiNetworkChannel[] INKSLIP_PROGMEM = "channel";
 inline constexpr char kModelWifiNetworkEncrypted[] INKSLIP_PROGMEM = "encrypted";
 inline constexpr char kModelWifiScanResponseNetworks[] INKSLIP_PROGMEM = "networks";
+inline constexpr char kModelWifiSavedNetworkSsid[] INKSLIP_PROGMEM = "ssid";
+inline constexpr char kModelWifiSavedNetworkActive[] INKSLIP_PROGMEM = "active";
+inline constexpr char kModelWifiSavedNetworksResponseMaxNetworks[] INKSLIP_PROGMEM = "maxNetworks";
+inline constexpr char kModelWifiSavedNetworksResponseNetworks[] INKSLIP_PROGMEM = "networks";
 inline constexpr char kModelSystemTimeRequestUtcSeconds[] INKSLIP_PROGMEM = "utcSeconds";
 
 }  // namespace api

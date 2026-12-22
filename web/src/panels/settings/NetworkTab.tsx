@@ -1,4 +1,5 @@
 import { Eye, EyeOff, Lock, Wifi } from '../../components/Icons';
+import { Badge } from '../../components/ui/Feedback';
 import { Button, IconButton } from '../../components/ui/Button';
 import { FieldGroup, TextField, ToggleField } from '../../components/ui/Form';
 import type { NetworkTabProps } from './types';
@@ -15,6 +16,10 @@ export function NetworkTab({
   scanning,
   onScan,
   onPickNetwork,
+  savedNetworks,
+  maxSavedNetworks,
+  onSelectNetwork,
+  onForgetNetwork,
 }: NetworkTabProps) {
   return (
     <>
@@ -54,6 +59,13 @@ export function NetworkTab({
           </div>
           <span class="field-hint">{t.settings.hintPass}</span>
         </div>
+        <ToggleField
+          full
+          label={t.settings.lblWifiAutoConnect}
+          description={t.settings.hintWifiAutoConnect}
+          checked={draft.wifiAutoConnectEnabled}
+          onChange={(checked) => setField('wifiAutoConnectEnabled', checked)}
+        />
 
         <div class="field field--full">
           <div class="files-row">
@@ -89,6 +101,46 @@ export function NetworkTab({
                       </span>
                     )}
                   </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <FieldGroup
+          title={t.settings.secSavedWifi}
+          description={t.settings.hintSavedWifi(maxSavedNetworks)}
+        />
+        <div class="field field--full">
+          {savedNetworks.length === 0 ? (
+            <span class="field-hint">{t.settings.savedWifiEmpty}</span>
+          ) : (
+            <div class="card wifi-card">
+              <div class="rows">
+                {savedNetworks.map((net) => (
+                  <div class="wifi-row" key={net.ssid}>
+                    <Wifi size={15} class="row-icon" />
+                    <span class="row-body">
+                      <span class="row-title">{net.ssid}</span>
+                      {net.active && <Badge tone="teal">{t.settings.savedWifiActive}</Badge>}
+                    </span>
+                    <span class="wifi-actions">
+                      <Button
+                        size="sm"
+                        disabled={net.active}
+                        onClick={() => onSelectNetwork(net.ssid)}
+                      >
+                        {t.settings.savedWifiUse}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() => onForgetNetwork(net.ssid)}
+                      >
+                        {t.settings.savedWifiForget}
+                      </Button>
+                    </span>
+                  </div>
                 ))}
               </div>
             </div>

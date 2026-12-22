@@ -53,7 +53,7 @@
 
 | 编号 | 验证项 | 操作步骤 | 预期结果与观测指标 | 状态 |
 |---|---|---|---|---|
-| HW-10 | `TransferMode` 堆峰值与 Wi-Fi/HTTP 并发 | 将快捷动作设为传书，从阅读页进入 `TransferMode`，用 [HTTP 客户端](api.md)在 AP 与 STA 下分别配对、上传、下载并比对文件；AP 下用 iOS、Android 和 Windows 设备连入热点，检查控制台认证页自动弹出，并确认退出后 DNS 不再应答 | 进入前 `BookState` 正确落盘并释放 `ReaderWorkspace`；AP 下门户探测重定向到 `http://192.168.4.1/` 且 `/api` 不重定向；记录传书期最低 `freeHeapBytes` 与 `largestFreeBlockBytes` | `PENDING HARDWARE VALIDATION` |
+| HW-10 | `TransferMode` 堆峰值与 Wi-Fi/HTTP 并发 | 将快捷动作设为传书，从阅读页进入 `TransferMode`，用 [HTTP 客户端](api.md)在 AP 与 STA 下分别配对、上传、下载并比对文件；AP 下用 iOS、Android 和 Windows 设备连入热点，检查控制台认证页自动弹出，并确认退出后 DNS 不再应答。另保存 5 个 Wi-Fi、选择切换并忘记，分别测试自动连接开关和错误密码超时 | 进入前 `BookState` 正确落盘并释放 `ReaderWorkspace`；AP 下门户探测重定向到 `http://192.168.4.1/` 且 `/api` 不重定向；记录传书期最低 `freeHeapBytes` 与 `largestFreeBlockBytes`；历史最多保留 4 个，切换后连接目标正确，忘记后不再尝试，关闭自动连接或连接失败回退 AP，所有响应与页面均不回显密码 | `PENDING HARDWARE VALIDATION` |
 | HW-11 | 离线字库恢复与中断回退 | 在用户目录准备损坏或截断的 `fusion12.rfnt`，请求安装。再换成完整版本重试，另测上传断链 | 错误文件头或截断应被拒绝，原字库与应急路径可用。完整文件安装后重开书验证。另记录未传全文件校验值时的检查范围 | `PENDING HARDWARE VALIDATION` |
 | HW-12 | HTTP OTA 升级 | 当前 ESP8266 仅核对不支持响应。未来启用后再用可恢复测试机验证升级 | 当前应拒绝升级并保持原程序。启用后应校验成功、重启并保留配置和阅读状态 | `BLOCKED` ESP8266 OTA 已禁用 |
 

@@ -4,11 +4,11 @@
 
 [API Schema](../schema/api.json) 定义方法、路径、请求头、数据模型和错误码。[配置 Schema](../schema/config.json) 定义字段、类型、权限、范围和默认值。本页说明怎样调用，以及[当前 HTTP 服务](../firmware/src/net/transfer_server.cpp)与契约之间的差异。
 
-**适用范围**　固件已注册 27 条 API 路由，根路径 `GET /` 返回内嵌的离线 Web 管理台。以下示例用于实机联调，AP / STA 传输、断线恢复、栈余量和 OTA 仍需按 [HW-10 至 HW-12](hardware-validation.md) 验证。`native_sim` 不监听 HTTP 端口。
+**适用范围**　固件已注册 30 条 API 路由，根路径 `GET /` 返回内嵌的离线 Web 管理台。以下示例用于实机联调，AP / STA 传输、断线恢复、栈余量和 OTA 仍需按 [HW-10 至 HW-12](hardware-validation.md) 验证。`native_sim` 不监听 HTTP 端口。
 
 ## 连接与配对
 
-1. 在首页打开传书。若已配置 `wifiSsid`，设备先尝试加入局域网（STA），约 15 秒未连接则切到热点（AP）。没有配置时直接启用热点。
+1. 在首页打开传书。若 `wifiAutoConnectEnabled` 开启（默认）且已选择 `wifiSsid`，设备先尝试加入该局域网（STA），约 15 秒未连接则切到热点（AP）。关闭自动连接、没有选择网络或网络连接失败时直接启用热点。
 2. AP 下短按中键或右键切换入网和地址二维码，先连入设备热点。热点模式启用强制门户：连接后系统通常会自动打开设备控制台的 Pairing PIN 认证页；若未弹出，请手动打开屏幕显示的 `http://` 地址（端口 80）。门户重定向不作用于 `/api` 路径，脚本客户端仍按 JSON 接口调用。STA 下让客户端与设备在同一可达网络。只在可信的本地网络使用，HTTP 明文传输。
 3. 使用屏幕上的六位 Pairing PIN 配对。去掉显示分隔空格，**保留前导零**。热点密码、Pairing PIN 和 AuthToken 用途各不相同。
 4. 串行发送请求。除 `POST /api/auth` 外，所有 `/api/` 请求都需 `X-Reader-Token`。所有非 GET 请求（含配对）还需 `X-Reader: 1`。普通 JSON 请求使用 `Content-Type: application/json`。JSON 响应带 `Cache-Control: no-store`。
@@ -53,8 +53,11 @@ Invoke-RestMethod -Uri "$base/api/fs/file?path=$path" -Headers $headers -OutFile
 | `POST /api/system/cache/clear` | 请求清理 `/var/cache/idx` 下的分页索引，保留 BookState |
 | `GET /api/config` | 只返回 `public` 字段 |
 | `PATCH /api/config` | 最多 512 B。`batteryDisplay` 可选 `icon_percent`（默认）、`icon`、`percent` 或 `voltage`。例如 `{"readingLayout":"compact","readingFontSizePx":16,"utcOffsetMinutes":480}` |
-| `POST /api/config/reset` | 重置设置，保留语言、Wi-Fi 名称、密码、最近书籍路径和偏移 |
+| `POST /api/config/reset` | 重置设置，保留语言、Wi-Fi 网络历史与当前选择、最近书籍路径和偏移 |
 | `GET /api/wifi/scan` | 扫描结果 `networks` 最多 12 项 |
+| `GET /api/wifi/networks` | 已保存的 Wi-Fi 列表 `networks`（仅 `ssid` 和 `active`，不含密码）和 `maxNetworks` |
+| `PUT /api/wifi/active` | `{"ssid":"HomeNet"}`，选择已保存网络为当前 STA 目标 |
+| `DELETE /api/wifi/networks?ssid=…` | 忘记已保存网络；若删除当前网络则同时清空 `wifiSsid` 与密码 |
 
 配置 Schema 为 v5，字段与枚举命名规范见 [ADR-0027](adr/0027-config-naming-settings-ia.md)：布尔开关统一以 `Enabled` 结尾，带单位数值以单位结尾，枚举值使用小写 ASCII。旧版 `config.cfg` 的旧键名和旧枚举值由 `ConfigStore` 在本地迁移时兼容解析并写回 v5；`PATCH /api/config` 只接受新字段名和规范枚举值。
 

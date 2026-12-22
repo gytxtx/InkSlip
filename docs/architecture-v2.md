@@ -86,6 +86,7 @@ ESP8266 是基线目标。共享逻辑使用纯 C++17，在 `firmware/lib/` 内�
 | `/usr/fonts/fusion12.rfnt` | 系统默认 External Font，经独立资源镜像或专用接口安装 |
 | `/var/state/books/` | 每本书的持久 BookState。RecordStore 用主文件、替换过程中的 `.old` 和 `.bak` 提供回退 |
 | `/var/state/weather.bin`、`memo.bin`、`wallpaper.bin` | 天气与 MemoSlip 使用记录存储，壁纸为独立裸帧文件 |
+| `/var/state/wifi.bin` | 最多 4 个已保存 Wi-Fi 网络，双副本记录存储；当前选择的 SSID 同步到 `/etc/config.cfg` |
 | `/var/cache/idx/` | 可清理和重建的 PageIndex，损坏时独立丢弃 |
 | `/books/`、`/fonts/` | 内部用户书籍与字库 |
 | `/mnt/mmcblk0pN/` | 外部 MicroSD 分区，阅读时只读，传书时才开放写入。FAT 替换需同时容纳新旧文件，断电恢复需检查 `.old` 和 `.part` |
@@ -112,7 +113,7 @@ Emergency Font 随固件提供可打印 ASCII 和界面所需字符。界面使�
 
 AppRuntime 按 [ADR-0023](adr/0023-clock-and-resume.md) 延迟保存上次功能，启动时先进入首页再按能力和资源恢复。自动翻页只持久化间隔，运行计时与停止状态留在内存。ClockScreen 按 UTC 分钟调度全刷，离开时恢复常规刷新策略。
 
-传书会话由 `src/net/` 管理。STA 超时后回退到 AP。仅 AP 会话启用通配 DNS 和强制门户重定向：热点下非 `/api` 的导航与门户探测请求跳转到设备根地址，由现有 Web 控制台配对页完成 Pin 认证，API 请求保持 JSON 响应语义。六位 Pairing PIN 换取 AuthToken，退出时停止 HTTP 与 DNS 服务并清理会话。请求策略、文件路径限制、离线资源安装和当前 OTA 平台差异见 [API 指南](api.md)。管理台是自包含的 Preact 单文件应用，gzip 小于 60 KB，由 `GET /` 提供，不嵌入完整字库，不加载外部脚本或样式，设备请求经 `enqueue()` 串行发送。
+传书会话由 `src/net/` 管理。`WifiHistory` 保存最多 4 个网络并自动迁移旧的 `wifiSsid`/`wifiPassword`；`wifiAutoConnectEnabled` 开启时尝试当前选择，STA 超时后回退到 AP，关闭时直接启用热点。仅 AP 会话启用通配 DNS 和强制门户重定向：热点下非 `/api` 的导航与门户探测请求跳转到设备根地址，由现有 Web 控制台配对页完成 Pin 认证，API 请求保持 JSON 响应语义。六位 Pairing PIN 换取 AuthToken，退出时停止 HTTP 与 DNS 服务并清理会话。请求策略、文件路径限制、离线资源安装和当前 OTA 平台差异见 [API 指南](api.md)。管理台是自包含的 Preact 单文件应用，gzip 小于 60 KB，由 `GET /` 提供，不嵌入完整字库，不加载外部脚本或样式，设备请求经 `enqueue()` 串行发送。
 
 ## 硬件与休眠
 

@@ -120,6 +120,7 @@ struct Config {
     uint8_t sdMaxFrequency;  // SdMaxFrequency
     char wifiSsid[33];
     char wifiPassword[65];
+    bool wifiAutoConnectEnabled;
     bool autoTimeSyncEnabled;
     char ntpServer[48];
     uint8_t locale;  // LocaleId
@@ -156,7 +157,7 @@ struct ConfigFieldMeta {
     bool isString() const { return type == ConfigType::kText || type == ConfigType::kChoice; }
 };
 
-inline constexpr size_t kConfigFieldCount = 40u;
+inline constexpr size_t kConfigFieldCount = 41u;
 
 size_t configFieldCount();
 ConfigFieldMeta configFieldAt(size_t index);

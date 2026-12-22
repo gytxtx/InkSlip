@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'preact/hooks';
-import { getConfig, patchConfig, resetConfig, scanWifi } from '../api';
+import {
+  forgetWifi,
+  getConfig,
+  listWifiNetworks,
+  patchConfig,
+  resetConfig,
+  scanWifi,
+  setActiveWifi,
+} from '../api';
 import { RotateCcw, Save } from '../components/Icons';
 import { Button } from '../components/ui/Button';
 import { Card, CardFoot } from '../components/ui/Card';
@@ -11,6 +19,7 @@ import {
   type ConfigPatch,
   type PublicConfig,
   type WifiNetwork,
+  type WifiSavedNetwork,
 } from '../generated/schema';
 import type { Messages } from '../i18n';
 import type { ConfirmState, ToastTone } from '../types';
@@ -67,8 +76,20 @@ export function SettingsPanel({
   const [wifiPassword, setWifiPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [networks, setNetworks] = useState<WifiNetwork[]>([]);
+  const [savedNetworks, setSavedNetworks] = useState<WifiSavedNetwork[]>([]);
+  const [maxSavedNetworks, setMaxSavedNetworks] = useState(4);
   const [scanning, setScanning] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  async function loadSavedWifi() {
+    try {
+      const res = await listWifiNetworks();
+      setSavedNetworks(res.networks);
+      setMaxSavedNetworks(res.maxNetworks);
+    } catch {
+      setSavedNetworks([]);
+    }
+  }
 
   async function load() {
     try {
@@ -77,6 +98,7 @@ export function SettingsPanel({
       setDraft(cfg);
       setWifiPassword('');
       onConfigLoaded(cfg);
+      await loadSavedWifi();
     } catch {
       onToast(t.common.actionFail, 'err');
     }
@@ -114,6 +136,7 @@ export function SettingsPanel({
       setSaved(draft);
       setWifiPassword('');
       onConfigLoaded(draft);
+      await loadSavedWifi();
       onToast(t.settings.saved, 'ok');
     } catch {
       onToast(t.settings.saveFail, 'err');
@@ -157,6 +180,41 @@ export function SettingsPanel({
     onToast(t.settings.wifiSelected(ssid), 'info');
   }
 
+  async function handleSelectNetwork(ssid: string) {
+    try {
+      await setActiveWifi(ssid);
+      const cfg = await getConfig();
+      setSaved(cfg);
+      setDraft(cfg);
+      onConfigLoaded(cfg);
+      await loadSavedWifi();
+      onToast(t.settings.savedWifiUsed, 'ok');
+    } catch {
+      onToast(t.settings.savedWifiSelectFail, 'err');
+    }
+  }
+
+  function handleForgetNetwork(ssid: string) {
+    onConfirm({
+      title: t.settings.cfmForgetWifiTitle,
+      message: t.settings.cfmForgetWifiMsg(ssid),
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await forgetWifi(ssid);
+          const cfg = await getConfig();
+          setSaved(cfg);
+          setDraft(cfg);
+          onConfigLoaded(cfg);
+          await loadSavedWifi();
+          onToast(t.settings.savedWifiForgot, 'ok');
+        } catch {
+          onToast(t.settings.savedWifiForgetFail, 'err');
+        }
+      },
+    });
+  }
+
   const tabItems: TabItem<SettingsTabKey>[] = [
     { id: 'reading', label: t.settings.tabReading },
     { id: 'display', label: t.settings.tabDisplay },
@@ -194,6 +252,10 @@ export function SettingsPanel({
           scanning={scanning}
           onScan={() => void handleScanWifi()}
           onPickNetwork={pickNetwork}
+          savedNetworks={savedNetworks}
+          maxSavedNetworks={maxSavedNetworks}
+          onSelectNetwork={(ssid) => void handleSelectNetwork(ssid)}
+          onForgetNetwork={handleForgetNetwork}
         />
       )}
       {tab === 'power' && <PowerTab {...formProps} />}

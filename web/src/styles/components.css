@@ -854,6 +854,18 @@
   color: var(--text-muted);
 }
 
+.wifi-row .row-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.wifi-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
 /* Action sheet */
 .sheet-list {
   display: flex;

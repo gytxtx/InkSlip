@@ -122,6 +122,7 @@ static const ConfigFieldMeta kFieldMeta[] INKSLIP_PROGMEM = {
     {"sdMaxFrequency", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, sdMaxFrequency)), 0, 3u, kChoices_sdMaxFrequency, nullptr, 0u},
     {"wifiSsid", ConfigAccess::kPublic, ConfigType::kText, 1u, static_cast<uint16_t>(offsetof(Config, wifiSsid)), 0, 33u, nullptr, nullptr, 0u},
     {"wifiPassword", ConfigAccess::kWriteOnly, ConfigType::kText, 1u, static_cast<uint16_t>(offsetof(Config, wifiPassword)), 0, 65u, nullptr, nullptr, 0u},
+    {"wifiAutoConnectEnabled", ConfigAccess::kPublic, ConfigType::kBool, 1u, static_cast<uint16_t>(offsetof(Config, wifiAutoConnectEnabled)), 0, 1u, nullptr, nullptr, 0u},
     {"autoTimeSyncEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, autoTimeSyncEnabled)), 0, 1u, nullptr, nullptr, 0u},
     {"ntpServer", ConfigAccess::kPublic, ConfigType::kText, 0u, static_cast<uint16_t>(offsetof(Config, ntpServer)), 0, 48u, nullptr, nullptr, 0u},
     {"locale", ConfigAccess::kPublic, ConfigType::kChoice, 1u, static_cast<uint16_t>(offsetof(Config, locale)), 0, 2u, kChoices_locale, nullptr, 0u},
@@ -163,7 +164,7 @@ static const ConfigLegacyField kLegacyFieldMeta[] INKSLIP_PROGMEM = {
     {"batteryCalMv", 27u},
     {"sdMaxFreq", 29u},
     {"wifiPass", 31u},
-    {"autoSyncTime", 32u},
+    {"autoSyncTime", 33u},
 };
 static constexpr size_t kLegacyFieldCount = 23u;
 
@@ -263,6 +264,9 @@ void configInitDefaults(Config& cfg, bool preserveUserState) {
     }
     if (!preserveUserState) {
         std::memset(cfg.wifiPassword, 0, sizeof(cfg.wifiPassword));
+    }
+    if (!preserveUserState) {
+        cfg.wifiAutoConnectEnabled = true;
     }
     cfg.autoTimeSyncEnabled = false;
     std::memset(cfg.ntpServer, 0, sizeof(cfg.ntpServer));

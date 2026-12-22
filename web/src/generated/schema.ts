@@ -52,6 +52,7 @@ export interface PublicConfig {
   sdEnabled: boolean;
   sdMaxFrequency: SdMaxFrequency;
   wifiSsid: string;
+  wifiAutoConnectEnabled: boolean;
   autoTimeSyncEnabled: boolean;
   ntpServer: string;
   locale: LocaleId;
@@ -92,6 +93,7 @@ export interface ConfigPatch {
   sdMaxFrequency?: SdMaxFrequency;
   wifiSsid?: string;
   wifiPassword?: string;
+  wifiAutoConnectEnabled?: boolean;
   autoTimeSyncEnabled?: boolean;
   ntpServer?: string;
   locale?: LocaleId;
@@ -131,6 +133,7 @@ export const PUBLIC_CONFIG_DEFAULTS: PublicConfig = {
   sdEnabled: true,
   sdMaxFrequency: "4mhz",
   wifiSsid: "",
+  wifiAutoConnectEnabled: true,
   autoTimeSyncEnabled: false,
   ntpServer: "",
   locale: "zh-CN",
@@ -185,6 +188,7 @@ export const CONFIG_FIELD_SPECS: readonly ConfigFieldSpec[] = [
   { id: "sdMaxFrequency", type: "choice", access: "public", group: "hardware", defaultValue: "4mhz", choices: ["4mhz", "1mhz", "400khz"] },
   { id: "wifiSsid", type: "text", access: "public", group: "network", defaultValue: "", maxLength: 32, preserveOnReset: true },
   { id: "wifiPassword", type: "text", access: "write_only", group: "network", defaultValue: "", maxLength: 64, preserveOnReset: true },
+  { id: "wifiAutoConnectEnabled", type: "bool", access: "public", group: "network", defaultValue: true, preserveOnReset: true },
   { id: "autoTimeSyncEnabled", type: "bool", access: "public", group: "network", defaultValue: false },
   { id: "ntpServer", type: "text", access: "public", group: "network", defaultValue: "", maxLength: 47 },
   { id: "locale", type: "choice", access: "public", group: "system", defaultValue: "zh-CN", choices: ["zh-CN", "en"], preserveOnReset: true },
@@ -247,6 +251,9 @@ export const API_ENDPOINTS = {
   wallpaperPut: { id: "wallpaperPut", method: "PUT", path: "/api/standby/wallpaper", auth: "token", requiresCsrfHeader: true },
   wallpaperDelete: { id: "wallpaperDelete", method: "DELETE", path: "/api/standby/wallpaper", auth: "token", requiresCsrfHeader: true },
   wifiScan: { id: "wifiScan", method: "GET", path: "/api/wifi/scan", auth: "token", requiresCsrfHeader: false },
+  wifiNetworks: { id: "wifiNetworks", method: "GET", path: "/api/wifi/networks", auth: "token", requiresCsrfHeader: false },
+  wifiSetActive: { id: "wifiSetActive", method: "PUT", path: "/api/wifi/active", auth: "token", requiresCsrfHeader: true },
+  wifiForget: { id: "wifiForget", method: "DELETE", path: "/api/wifi/networks", auth: "token", requiresCsrfHeader: true },
   otaUpload: { id: "otaUpload", method: "POST", path: "/api/ota", auth: "token", requiresCsrfHeader: true },
 } as const satisfies Record<string, ApiEndpointSpec>;
 
@@ -380,6 +387,16 @@ export interface WifiNetwork {
 
 export interface WifiScanResponse {
   networks: WifiNetwork[];
+}
+
+export interface WifiSavedNetwork {
+  ssid: string;
+  active: boolean;
+}
+
+export interface WifiSavedNetworksResponse {
+  maxNetworks: number;
+  networks: WifiSavedNetwork[];
 }
 
 export interface SystemTimeRequest {
