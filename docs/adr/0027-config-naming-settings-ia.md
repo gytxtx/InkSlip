@@ -4,7 +4,7 @@ status: accepted
 
 # 配置命名规范、Schema v5 迁移与设置信息架构
 
-[ADR 索引](README.md) | [架构蓝图](../architecture-v2.md) | [设备使用指南](../user-guide.md)
+[ADR-0027](README.md) | [架构蓝图](../architecture-v2.md) | [设备使用](../user-guide.md)
 
 ## 背景
 

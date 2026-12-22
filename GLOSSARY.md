@@ -1,6 +1,6 @@
 # InkSlip 领域术语表
 
-[项目首页](README.md) | [架构蓝图](docs/architecture-v2.md) | [架构决策](docs/adr/README.md)
+[项目首页](README.md) | [架构蓝图](docs/architecture-v2.md) | [ADR 索引](docs/adr/README.md)
 
 代码、Schema、测试和文档沿用下列英文拼写。面向读者的说明可直接使用中文。表中的领域概念不一定对应同名 C++ 类。
 
@@ -42,7 +42,7 @@
 | ReadingRun（单次阅读计时） | 连续活跃阅读时长和翻页统计，避免与阅读上下文混称 ReadingSession |
 | BookState（书籍状态） | 持久化的续读字节偏移、编码偏好与书签列表 |
 | PageIndex（页偏移索引） | 特定书籍和排版条件下各书页的起始偏移缓存，可安全丢弃重建 |
-| VFS（虚拟文件系统） | 将内部 LittleFS 的 `/` 和 MicroSD 的 `/mnt/sd` 统一到一个命名空间 |
+| VFS（虚拟文件系统） | 将内部 LittleFS 的 `/` 和 MicroSD 各分区 `/mnt/mmcblk0pN` 统一到一个命名空间 |
 | RecordStore（双副本记录存储） | 对持久记录提供主备轮换与恢复，供 BookState、天气和 MemoSlip 使用。配置由 ConfigStore 独立管理 |
 | FileBrowser（文件浏览） | 在允许的用户目录下列出、创建、改名或删除文件系统条目的服务。FilesScreen 是设备上的界面 |
 
@@ -51,6 +51,7 @@
 | 规范用语 | 含义与边界 |
 | --- | --- |
 | TransferMode（传书模式） | 按需开启 Wi-Fi 和本地 HTTP 服务的运行状态。TransferScreen 是它的交互界面 |
+| Web Console（Web 控制台） | 随固件内嵌、由 `GET /` 提供的离线单文件管理页面，用于配对、文件传输和设备配置 |
 | AP（热点） / STA（站点） | AP 由设备提供热点，STA 由设备加入已有网络。热点密码只用于入网 |
 | Captive Portal（强制门户） | AP 模式下将 DNS 查询指向设备并把门户探测或未知导航重定向到 Web 控制台认证页的机制。仅 AP 会话启用 |
 | Pairing PIN（配对码） | 设备为传书会话生成的六位数字字符串，通过 `POST /api/auth` 换取令牌 |

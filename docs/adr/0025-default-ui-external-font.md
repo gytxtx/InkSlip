@@ -4,7 +4,7 @@ status: accepted
 
 # UI 字库默认使用系统外置字库
 
-[ADR-0002](0002-external-full-cjk-font.md) | [ADR-0018](0018-resource-delivery-and-offline-recovery.md) | [ADR-0024](0024-ui-and-reading-font-split.md) | [架构蓝图](../architecture-v2.md)
+[ADR-0025](README.md) | [架构蓝图](../architecture-v2.md) | [ADR-0002](0002-external-full-cjk-font.md) | [ADR-0018](0018-resource-delivery-and-offline-recovery.md) | [ADR-0024](0024-ui-and-reading-font-split.md)
 
 ## 背景
 

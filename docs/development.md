@@ -1,6 +1,6 @@
 # 开发与验证
 
-[项目首页](../README.md) | [架构](architecture-v2.md) | [决策索引](adr/README.md) | [实机验收](hardware-validation.md)
+[项目首页](../README.md) | [架构蓝图](architecture-v2.md) | [ADR 索引](adr/README.md) | [实机验证](hardware-validation.md)
 
 命令默认在仓库根目录执行。使用 PowerShell 7、Bash 或 zsh。构建环境见 [platformio.ini](../firmware/platformio.ini)，自动化范围见 [CI 工作流](../.github/workflows/ci.yml)。
 
@@ -9,7 +9,7 @@
 - Python 和 pip，CI 使用 Python 3.13。建议在虚拟环境中安装依赖。
 - 主机测试和模拟器需要支持 C++17 的编译器。Windows 可用 MinGW-w64，确保 `g++` 在 PATH 中。驱动测试可通过 `CXX` 指定编译器。
 - 首次构建会下载 PlatformIO 平台和工具链。嵌入式使用 Arduino Core，ESP8266 平台锁定为 `espressif8266@4.2.1`，ESP32 系列为 `espressif32@6.12.0`。
-- 检查 Web 绑定时还需 Node.js 和 npm。串口维护工具的额外依赖见[部署指南](deployment.md)。
+- 检查 Web 控制台时还需 Node.js 和 npm。串口维护工具的额外依赖见[部署与恢复](deployment.md)。
 
 ```sh
 python -m pip install platformio pillow
@@ -97,7 +97,7 @@ python tools/check_budget.py esp32s3 --check --top 10
 
 确认每个构建成功后再使用对应 `firmware/.pio/build/<env>/firmware.elf` 和 `firmware.bin`。预算工具按 BIN 字节数和 ELF 段检查，数值可能与 PlatformIO 的 Flash 摘要不同。比较修改前后请固定环境、工具链、编译参数和资源输入。另列静态 RAM、运行期堆、最大连续块、栈余量和目标芯片，详见[资源预算](architecture-v2.md#资源预算)。
 
-## Web 绑定
+## Web 控制台
 
 从仓库根目录运行，首次安装依赖使用 `--no-package-lock`，与当前仓库未跟踪锁文件的状态一致。
 
@@ -109,11 +109,11 @@ npm --prefix web run build:fw
 node tools/check_web.mjs
 ```
 
-[package.json](../web/package.json) 提供类型检查、单元测试和固件内嵌构建。`build:fw` 生成离线单文件并更新 `firmware/src/net/web_ui_html.h`；`check_web.mjs` 检查单文件、gzip 预算和固件头同步。CI 对 Web 运行上述检查。所有设备请求经 `enqueue()` 串行发送，图标使用 `lucide-preact`，产物 gzip 必须小于 60 KB。接口联调见 [API 指南](api.md)。
+[package.json](../web/package.json) 提供类型检查、单元测试和固件内嵌构建。`build:fw` 生成离线单文件并更新 `firmware/src/net/web_ui_html.h`；`check_web.mjs` 检查单文件、gzip 预算（< 60 KB）和固件头同步。CI 对 Web 运行上述检查。所有设备请求经 `enqueue()` 串行发送，图标使用 `lucide-preact`。接口联调见 [HTTP API](api.md)。
 
 ## 提交前
 
-1. 先查看 `git status --short`、`git diff` 和 `git diff --cached`，保留已有工作。按[项目约定](../AGENTS.md)选择验证范围，跨平台和 HAL 改动覆盖四个嵌入式目标。
-2. 变更持久格式、生命周期或子系统边界时，核对[术语表](../GLOSSARY.md)和[架构决策](adr/README.md)。记录难以撤销的取舍并同步蓝图。不要在历史实测记录上覆盖新数据。
+1. 先查看 `git status --short`、`git diff` 和 `git diff --cached`，保留已有工作。按[仓库约定](../AGENTS.md)选择验证范围，跨平台和 HAL 改动覆盖四个嵌入式目标。
+2. 变更持久格式、生命周期或子系统边界时，核对[术语表](../GLOSSARY.md)和 [ADR 索引](adr/README.md)，记录难以撤销的取舍并同步蓝图。不要在历史实测记录上覆盖新数据。
 3. 区分构建、测试、模拟与设备结果。未上板的项目写明 `PENDING HARDWARE VALIDATION` 和预期现象。不要提交 `.pio/`、备份、设备身份、配对信息或含凭据的截图。
 4. 运行 `git diff --check` 并检查新增文件和本地链接。提交标题使用小写英文类型和范围、中文动词开头的摘要，例如 `docs(firmware): 补充阅读进度恢复说明`。

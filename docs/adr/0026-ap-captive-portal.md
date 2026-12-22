@@ -4,7 +4,7 @@ status: accepted
 
 # AP 模式强制门户认证
 
-[ADR-0007](0007-single-source-schema-codegen.md) | [架构蓝图](../architecture-v2.md) | [API 指南](../api.md)
+[ADR-0026](README.md) | [架构蓝图](../architecture-v2.md) | [ADR-0007](0007-single-source-schema-codegen.md) | [HTTP API](../api.md)
 
 ## 背景
 

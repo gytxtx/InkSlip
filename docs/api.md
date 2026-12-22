@@ -1,10 +1,10 @@
 # TransferMode 与 HTTP API v2
 
-[项目首页](../README.md) | [设备操作](user-guide.md) | [开发与验证](development.md)
+[项目首页](../README.md) | [设备使用](user-guide.md) | [开发与验证](development.md) | [实机验证](hardware-validation.md)
 
-[API Schema](../schema/api.json) 定义方法、路径、请求头、数据模型和错误码。[配置 Schema](../schema/config.json) 定义字段、类型、权限、范围和默认值。本页说明怎样调用，以及[当前 HTTP 服务](../firmware/src/net/transfer_server.cpp)与契约之间的差异。
+[API Schema](../schema/api.json) 定义方法、路径、请求头、数据模型和错误码，[配置 Schema](../schema/config.json) 定义字段、类型、权限、范围和默认值。本页说明调用方式及[当前 HTTP 服务](../firmware/src/net/transfer_server.cpp)的实现边界。
 
-**适用范围**　固件已注册 30 条 API 路由，根路径 `GET /` 返回内嵌的离线 Web 管理台。以下示例用于实机联调，AP / STA 传输、断线恢复、栈余量和 OTA 仍需按 [HW-10 至 HW-12](hardware-validation.md) 验证。`native_sim` 不监听 HTTP 端口。
+**适用范围**：固件已注册 30 条 API 路由，`GET /` 返回内嵌的离线 Web 控制台。AP / STA 传输、断线恢复、栈余量与 OTA 仍为 `PENDING HARDWARE VALIDATION`（见 [HW-10 至 HW-12](hardware-validation.md)）。`native_sim` 不监听 HTTP 端口。
 
 ## 连接与配对
 
@@ -59,9 +59,7 @@ Invoke-RestMethod -Uri "$base/api/fs/file?path=$path" -Headers $headers -OutFile
 | `PUT /api/wifi/active` | `{"ssid":"HomeNet"}`，选择已保存网络为当前 STA 目标 |
 | `DELETE /api/wifi/networks?ssid=…` | 忘记已保存网络；若删除当前网络则同时清空 `wifiSsid` 与密码 |
 
-配置 Schema 为 v5，字段与枚举命名规范见 [ADR-0027](adr/0027-config-naming-settings-ia.md)：布尔开关统一以 `Enabled` 结尾，带单位数值以单位结尾，枚举值使用小写 ASCII。旧版 `config.cfg` 的旧键名和旧枚举值由 `ConfigStore` 在本地迁移时兼容解析并写回 v5；`PATCH /api/config` 只接受新字段名和规范枚举值。
-
-配置 PATCH 使用 JSON 布尔值、整数和字符串，枚举使用 Schema 的 `name`。`wifiPassword` 只写，`lastBookPath`、`lastBookOffset`、`lastApp` 属于内部字段。未知键、内部字段、旧字段名或非法值会使该次解析失败。`utcOffsetMinutes` 仅用于显示。内部日历以 2020 年为起点，系统接口在边界转换为 Unix 秒。
+配置 Schema 为 v5（命名规范与迁移见 [ADR-0027](adr/0027-config-naming-settings-ia.md)）：`PATCH /api/config` 只接受新字段名与小写 ASCII 枚举值（旧键名仅在本地 `ConfigStore` 迁移时兼容）。`wifiPassword` 只写，`lastBookPath`、`lastBookOffset`、`lastApp` 为内部字段；未知键、内部字段、旧键名或非法值均会导致解析失败。`utcOffsetMinutes` 仅用于显示，系统接口在边界将内部 2020 年纪元转换为 Unix 秒。
 
 | 配置 | 取值与行为 |
 | --- | --- |
@@ -99,7 +97,7 @@ Invoke-RestMethod -Uri "$base/api/fs/file?path=$path" -Headers $headers -OutFile
 | `PUT /api/fonts/active` | `{"path":"/fonts/custom.rfnt","target":"reading"}`，最多 220 B；`target` 为 `reading` 或 `ui`，缺省 `reading`。校验后请求保存选择 |
 | `POST /api/fonts/system` | 从设备已有文件安装系统字库，无需上传请求体。先找已挂载分区的 `/fonts/fusion12.rfnt`，不存在时再找 `/fonts/fusion12.rfnt` |
 
-**离线修复字库**　先[生成完整 RFNT](../tools/fonts/fusion-pixel/README.md)，再复制到卡的 `fonts/` 或经文件上传接口写入内部 `/fonts/`。检查卡上是否有优先级更高的旧文件。安装处理程序复制到 `/usr/fonts/.fusion12.tmp`，校验后改名发布。该接口当前没有接收直接上传的文件，也未传入预期的全文件校验值。安装后核对字库列表、活动路径并重开书验证。
+**离线修复字库**：先[生成完整 RFNT](../tools/fonts/fusion-pixel/README.md)，再复制到卡的 `fonts/` 或经上传接口写入内部 `/fonts/`（注意卡上同名文件优先级更高）。安装时复制到 `/usr/fonts/.fusion12.tmp`，校验后改名发布；接口不直接接收上传体，也不传入全文件校验值。安装后核对字库列表并重开书验证。
 
 ### 天气、待机与固件
 
@@ -110,7 +108,7 @@ Invoke-RestMethod -Uri "$base/api/fs/file?path=$path" -Headers $headers -OutFile
 | `PUT /api/standby/memo` | 整体写入，最多 420 B。三个字段分别最多 39、239、95 个 UTF-8 字节。示例 `{"title":"计划","body":"读第六章","qrPayload":""}` |
 | `PUT /api/standby/wallpaper` | multipart 文件，上传上限 32,768 B。待机只加载与帧缓冲等长的裸 1-bit 数据，296×128 为 4,736 B，400×300 为 15,000 B。不要带 PBM 头 |
 | `DELETE /api/standby/wallpaper` | 删除壁纸文件 |
-| `POST /api/ota` | 固件上传入口。ESP8266 平台返回不支持，请按[串口升级步骤](deployment.md)操作。ESP32 系列有更新适配代码，尚无实机升级验收记录 |
+| `POST /api/ota` | 固件上传入口。ESP8266 平台返回不支持，请按[部署与恢复](deployment.md)串口升级；ESP32 系列已有适配代码，尚无实机验收记录 |
 
 ## 失败后如何处理
 

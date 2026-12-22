@@ -4,7 +4,7 @@ status: accepted
 
 # Wi-Fi 网络历史与自动连接
 
-[ADR 索引](README.md) | [架构蓝图](../architecture-v2.md) | [HTTP API](../api.md)
+[ADR-0028](README.md) | [架构蓝图](../architecture-v2.md) | [HTTP API](../api.md)
 
 ## 背景
 

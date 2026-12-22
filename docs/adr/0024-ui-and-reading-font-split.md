@@ -4,7 +4,7 @@ status: accepted
 
 # 分离 UI 字库与阅读字库
 
-[ADR-0002](0002-external-full-cjk-font.md) | [ADR-0012](0012-mode-scoped-work-arena.md) | [ADR-0013](0013-resource-budget-and-telemetry.md) | [架构蓝图](../architecture-v2.md)
+[ADR-0024](README.md) | [架构蓝图](../architecture-v2.md) | [ADR-0002](0002-external-full-cjk-font.md) | [ADR-0012](0012-mode-scoped-work-arena.md) | [ADR-0013](0013-resource-budget-and-telemetry.md)
 
 > 本 ADR 中“界面默认保持 Emergency Font”与“界面字库不回退 `/usr/fonts/`”两项由 [ADR-0025](0025-default-ui-external-font.md) 修订：`activeUiFontPath` 为空时先尝试 `/usr/fonts/fusion12.rfnt`，失败或缺字时再回退 Emergency Font。双字库缓存、独立分页身份和常驻工作区决策不变。
 

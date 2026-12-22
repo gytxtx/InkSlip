@@ -1,6 +1,6 @@
 # InkSlip v2 架构蓝图
 
-[项目首页](../README.md) | [术语表](../GLOSSARY.md) | [ADR-0001 至 ADR-0027](adr/README.md) | [开发与验证](development.md) | [实机记录](hardware-validation.md)
+[项目首页](../README.md) | [术语表](../GLOSSARY.md) | [ADR 索引](adr/README.md) | [开发与验证](development.md) | [实机验证](hardware-validation.md)
 
 本文描述 v2 的模块边界、运行时约束和当前实现。设计依据保存在 ADR 中，构建目标以 [platformio.ini](../firmware/platformio.ini) 为准。已选定的设计可能分阶段落地，文末列出尚待交付或验证的部分。
 
@@ -25,7 +25,7 @@ ESP8266 是基线目标。共享逻辑使用纯 C++17，在 `firmware/lib/` 内�
 
 ## 一次交互如何执行
 
-1. `InputDriver` 采样按键并探测右键引脚，`KeyStateMachine` 消抖并按时长分类，[Keymap](../firmware/lib/input/keymap.cpp) 转成 `Action`。双键对应关系见[设备指南](user-guide.md#用两颗键操作)。
+1. `InputDriver` 采样按键并探测右键引脚，`KeyStateMachine` 消抖并按时长分类，[Keymap](../firmware/lib/input/keymap.cpp) 转成 `Action`。双键对应关系见[设备使用](user-guide.md#用两颗键操作)。
 2. `AppRuntime::dispatchEvent` 首先处理过期对话结果。模态 Overlay 优先消费动作，没有模态层时才处理 Home、快捷键和当前 Screen 输入。
 3. `processCommands()` 消费定长命令队列，集中处理导航、开书、配置、传书、休眠和收纳清屏。`tick()` 调用模块后台钩子，推进一次协作任务，再向栈顶分发 Tick，处理新命令和空闲策略。
 4. `Compositor::commit()` 检查面板完成状态，必要时按脏区重绘并提交。主循环根据电源计划调整频率和采样间隔。网络启停在嵌入式 `loop()` 顶层处理，避免在 Screen 回调栈内启动 Wi-Fi。
@@ -93,7 +93,7 @@ ESP8266 是基线目标。共享逻辑使用纯 C++17，在 `firmware/lib/` 内�
 
 FileBrowser 和通用文件接口只暴露最后两行的用户区。`/etc`、`/usr`、`/var` 对通用操作隐藏。见 [ADR-0009](adr/0009-linux-fhs-vfs-layout.md) 和 [ADR-0020](adr/0020-esp8266-flash-and-recovery.md)。
 
-**多分区挂载**　[ADR-0009 修订](adr/0009-linux-fhs-vfs-layout.md#microsd-多分区挂载)已实现为 [partition_table.cpp](../firmware/lib/vfs/partition_table.cpp) 和 [VfsSd](../firmware/src/drivers/vfs_sd.cpp)：解析 MBR 主分区、扩展/EBR 逻辑分区和默认 superfloppy，保留 Linux 分区号空缺；仅支持 FAT12/16/32，GPT 与 exFAT 明确拒绝。最多保留前 4 个受支持分区，按起始 LBA 排序展示，最多并行缓存 2 个 FAT 卷并在访问第三卷时按 LRU 切换（上传写流固定卷且禁止淘汰）。`/mnt/sd` 旧路径失效，不设别名；`/mnt` 本身不开放通用读写。文件管理器提供目录/简易模式和容量摘要，`/api/system` 返回分区状态与容量，`/api/fs` 按挂载表逐卷授权。相关配置为 `sdEnabled`、`sdMaxFrequency` 和 `fileManagerMode`；硬件验证项 HW-05 仍待实机完成。
+**多分区挂载**：[ADR-0009 修订](adr/0009-linux-fhs-vfs-layout.md#microsd-多分区挂载)已实现于 [partition_table.cpp](../firmware/lib/vfs/partition_table.cpp) 和 [VfsSd](../firmware/src/drivers/vfs_sd.cpp)。支持 MBR 主分区、扩展/EBR 逻辑分区与 superfloppy（仅 FAT12/16/32，拒绝 GPT/exFAT），保留 Linux 分区号空缺；最多挂载前 4 个受支持分区（按起始 LBA 展示），同时缓存 2 个 FAT 卷按 LRU 切换（上传写流固定卷）。旧路径 `/mnt/sd` 已移除，`/mnt` 不开放通用读写。相关配置为 `sdEnabled`、`sdMaxFrequency`、`fileManagerMode`，硬件验收待 HW-05。
 
 ### 从 TXT 到 Book Page
 
@@ -105,19 +105,19 @@ FileBrowser 和通用文件接口只暴露最后两行的用户区。`/etc`、`/
 
 ### 字体与资源
 
-Emergency Font 随固件提供可打印 ASCII 和界面所需字符。界面使用 `uiFontPath`，阅读正文使用 `readingFontPath`；两者为空时均先尝试 `/usr/fonts/fusion12.rfnt`，缺卡、缺字、文件损坏或读取失败时回退 Emergency Font。界面字库由 `AppRuntime` 内常驻的 8 槽轻量流缓存持有，阅读字库仍在 `ReaderWorkspace` 中，同时最多打开两个字库流；阅读分页只使用阅读字库路径散列。完整 CJK 字库单独交付。字库来源、生成参数和大小见[字体说明](../tools/fonts/fusion-pixel/README.md)。[ADR-0018](adr/0018-resource-delivery-and-offline-recovery.md) 定义的空间预检和完整性检查能力与具体接口启用的检查需分别核对，[ADR-0024](adr/0024-ui-and-reading-font-split.md) 记录双字库与内存边界。
+Emergency Font 随固件提供可打印 ASCII 和界面所需字符。界面使用 `uiFontPath`，阅读正文使用 `readingFontPath`；两者为空时均先尝试 `/usr/fonts/fusion12.rfnt`，缺卡、缺字、文件损坏或读取失败时回退 Emergency Font。界面字库由 `AppRuntime` 内常驻的 8 槽轻量流缓存持有，阅读字库仍在 `ReaderWorkspace` 中，同时最多打开两个字库流；阅读分页只使用阅读字库路径散列。完整 CJK 字库单独交付，生成参数和体积见[字库说明](../tools/fonts/fusion-pixel/README.md)。资源校验见 [ADR-0018](adr/0018-resource-delivery-and-offline-recovery.md)，双字库边界见 [ADR-0024](adr/0024-ui-and-reading-font-split.md) 与 [ADR-0025](adr/0025-default-ui-external-font.md)。
 
 ## 传书与配置
 
-[Schema](../schema/) 和 [locales](../locales/) 生成 C++ 与 TypeScript 绑定，[开发指南](development.md#生成文件和契约)说明更新步骤。配置 Schema v5 统一字段与枚举命名并定义固定分组，旧配置文件由 `ConfigStore` 映射迁移，见 [ADR-0027](adr/0027-config-naming-settings-ia.md)。`ConfigStore` 负责文件持久化，`api_codecs.h` 负责 HTTP 数据转换。API 时间使用 UTC Unix 秒，内部 RTC 与软件时钟按 UTC 计算，仅显示时应用固定偏移或精简区域规则。手调 UTC 走命令队列。TransferServer 只在 STA 连通且用户启用时发起 SNTP，单次传书会话最多一次，20 秒超时，退出前停止。HTTP 与 SNTP 共用时间范围检查和 UTC 写入钩子。
+[Schema](../schema/) 和 [locales](../locales/) 生成 C++ 与 TypeScript 绑定，更新步骤见[开发与验证](development.md#生成文件和契约)。配置 Schema v5 统一字段与枚举命名并支持旧配置兼容迁移，见 [ADR-0027](adr/0027-config-naming-settings-ia.md)。`ConfigStore` 负责持久化，`api_codecs.h` 负责 HTTP 编解码。API、RTC 与软件时钟均使用 UTC，仅显示层应用固定偏移或区域规则。SNTP 仅在 STA 连通且用户启用时尝试一次（20 秒超时），退出前停止。
 
 AppRuntime 按 [ADR-0023](adr/0023-clock-and-resume.md) 延迟保存上次功能，启动时先进入首页再按能力和资源恢复。自动翻页只持久化间隔，运行计时与停止状态留在内存。ClockScreen 按 UTC 分钟调度全刷，离开时恢复常规刷新策略。
 
-传书会话由 `src/net/` 管理。`WifiHistory` 保存最多 4 个网络并自动迁移旧的 `wifiSsid`/`wifiPassword`；`wifiAutoConnectEnabled` 开启时尝试当前选择，STA 超时后回退到 AP，关闭时直接启用热点。仅 AP 会话启用通配 DNS 和强制门户重定向：热点下非 `/api` 的导航与门户探测请求跳转到设备根地址，由现有 Web 控制台配对页完成 Pin 认证，API 请求保持 JSON 响应语义。六位 Pairing PIN 换取 AuthToken，退出时停止 HTTP 与 DNS 服务并清理会话。请求策略、文件路径限制、离线资源安装和当前 OTA 平台差异见 [API 指南](api.md)。管理台是自包含的 Preact 单文件应用，gzip 小于 60 KB，由 `GET /` 提供，不嵌入完整字库，不加载外部脚本或样式，设备请求经 `enqueue()` 串行发送。
+传书会话由 `src/net/` 管理。`WifiHistory`（[ADR-0028](adr/0028-wifi-history.md)）保存最多 4 个网络并迁移旧凭据；`wifiAutoConnectEnabled` 开启时先尝试 STA，超时回退 AP，关闭时直接启用 AP。仅 AP 会话启用通配 DNS 和强制门户重定向（[ADR-0026](adr/0026-ap-captive-portal.md)），`/api` 保持 JSON 语义。六位 Pairing PIN 换取 AuthToken，退出时停止 HTTP 与 DNS 服务。接口细则见 [HTTP API](api.md)。Web 控制台是内嵌于 `GET /` 的自包含 Preact 单文件应用（gzip < 60 KB），不加载外部资源，请求经 `enqueue()` 串行发送。
 
 ## 硬件与休眠
 
-ESP8266 的 HSPI、Soft-I2C 和 ADC 访问都通过 [BusManager 与 BusGuard](../firmware/src/drivers/bus_manager.h)。GPIO0 共享中键和面板 DC，GPIO5 共享旧版右键和 SD CS，GPIO12、13、14 在总线与传感器之间复用。错误退出也要回到 `kIdle`。板型差异和验证步骤见[硬件检查表](hardware-validation.md)。
+ESP8266 的 HSPI、Soft-I2C 和 ADC 访问都通过 [BusManager 与 BusGuard](../firmware/src/drivers/bus_manager.h)。GPIO0 共享中键和面板 DC，GPIO5 共享旧版右键和 SD CS，GPIO12、13、14 在总线与传感器之间复用。错误退出也要回到 `kIdle`。板型差异和验证步骤见[实机验证](hardware-validation.md)。
 
 电源状态包括 `kActive`、`kIdle`、`kTransfer`、`kPreparingSleep`、`kDeepSleep`。应用决定空闲策略，后台任务与自动翻页影响降频和休眠。[ADR-0019](adr/0019-power-state-machine-and-diagnostics.md)规定以下收尾顺序：
 
@@ -146,7 +146,7 @@ ESP8266 的 HSPI、Soft-I2C 和 ADC 访问都通过 [BusManager 与 BusGuard](..
 | --- | --- | --- |
 | M0、M1、M2.0 基础 | 目录、生成器、核心组件、生命周期、预算与故障注入已进入主机测试或 CI | 持续运行契约、驱动和原生测试 |
 | M2.1 至 M2.3 应用与硬件 | 具备七个 Screen、双视口脚本回归和 ESP8266 单板记录 | HW-01 至 HW-09 的未测项目及驱动修复后复测 |
-| M3 无线传书 | 已有 HTTP 服务、认证与编解码、生成绑定、外置字库恢复路径和离线单文件 Web 管理台。ESP8266 OTA 禁用 | 管理台端到端联调、离线资源恢复、传输峰值、断线和升级验证，见 HW-10 至 HW-12 |
-| M4 发布准备 | 四个嵌入式目标具备编译和预算检查 | 两代 ESP8266 板型回归、长期稳定性 HW-13、发版打包。ESP32 通用目标尚需具体板卡适配 |
+| M3 无线传书 | 已有 HTTP 服务、认证与编解码、生成绑定、外置字库恢复路径和离线单文件 Web 控制台；ESP8266 OTA 禁用 | Web 控制台端到端联调、离线资源恢复、传输峰值、断线和升级验证，见 HW-10 至 HW-12 |
+| M4 发布准备 | 四个嵌入式目标具备编译和预算检查 | 两代 ESP8266 板型回归、长期稳定性 HW-13、发版打包；ESP32 通用目标尚需具体板卡适配 |
 
-执行命令和输出位置见[开发与验证](development.md)。设备结果保留构建标识与测量条件，按[实机记录](hardware-validation.md)分项判定。
+执行命令和输出位置见[开发与验证](development.md)。设备结果保留构建标识与测量条件，按[实机验证](hardware-validation.md)分项判定。

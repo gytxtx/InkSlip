@@ -2,7 +2,7 @@
 
 [项目首页](../../README.md) | [架构蓝图](../architecture-v2.md) | [术语表](../../GLOSSARY.md)
 
-ADR 保存决策背景、备选方案和影响。`status: accepted` 表示方案已采纳，交付情况见[阶段与验收](../architecture-v2.md#阶段与验收)，板上结果见[硬件记录](../hardware-validation.md)。修订旧决策时保留原编号，在新旧记录中相互引用，并更新本表和蓝图。
+ADR 保存决策背景、备选方案和影响。`status: accepted` 表示方案已采纳，交付情况见[阶段与验收](../architecture-v2.md#阶段与验收)，板上结果见[实机验证](../hardware-validation.md)。修订旧决策时保留原编号，在新旧记录中相互引用，并更新本表和蓝图。
 
 | 编号 | 主题 | 决策 | 关键影响 |
 | --- | --- | --- | --- |

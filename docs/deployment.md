@@ -1,8 +1,8 @@
 # ESP8266 部署与恢复
 
-[项目首页](../README.md) | [开发与验证](development.md) | [设备使用](user-guide.md)
+[项目首页](../README.md) | [开发与验证](development.md) | [设备使用](user-guide.md) | [实机验证](hardware-validation.md)
 
-适用甘草方案 015-03-A7-OTA、ESP8266EX、26 MHz 晶振、4 MiB SPI Flash，当前 [device.py](../tools/device.py) 只接受实测 JEDEC 20 40 16。硬件结果见[实机记录](hardware-validation.md)。[ADR-0020](adr/0020-esp8266-flash-and-recovery.md) 说明布局决策。
+适用甘草方案 015-03-A7-OTA、ESP8266EX、26 MHz 晶振、4 MiB SPI Flash，当前 [device.py](../tools/device.py) 只接受实测 JEDEC `20 40 16`。板上结果见[实机验证](hardware-validation.md)，布局决策见 [ADR-0020](adr/0020-esp8266-flash-and-recovery.md)。
 
 ## 先选择操作
 
@@ -21,7 +21,7 @@
 以下均为物理字节偏移，End 包含最后一个字节。表中应用边界以历史 438,784 B 版本为例，其他版本根据 BIN 长度按 4 KiB 向上取整。通过 `xtensa-lx106-elf-nm` 核对链接结果，文件系统符号地址减去 `0x40200000` 即物理偏移。旧机备份的 eboot 长度字段为 999,376 B，旧 LittleFS 两个超级块均声明 253 × 8192 B。仓库起点已选标准 `eagle.flash.4m2m.ld`，全量重装沿用该布局。未迁入旧内部数据。
 
 | Region | Start | End | Size | Purpose |
-|---|---|---|---:|---|
+| --- | --- | --- | ---: | --- |
 | eboot | 0x000000 | 0x000FFF | 4 KiB | 随 firmware.bin 一起写入 |
 | 应用及尾部扇区填充 | 0x001000 | 0x06BFFF | 428 KiB | 实际边界取决于当次 BIN |
 | 空闲与 OTA 候选区 | 0x06C000 | 0x1FFFFF | 1,616 KiB | 应用增长会压缩此区，候选镜像从高地址向下安排 |
@@ -35,11 +35,11 @@
 
 Arduino Core 3.1.2 的 `Updater.cpp` 将镜像按 4096 B 向上取整。暂存起点为 `0x200000 - align4k(候选长度)`，不得低于 `align4k(当前长度)`。历史 438,784 B 版本实机 `ESP.getFreeSketchSpace()` 报告 1,654,784 B。两份 1,044,464 B 的 BIN 对齐后各占 255 扇区，合计 510 扇区，仍余 2 扇区。该值是项目采用的保守单镜像上限，实际还需 ELF 各段可链接、BIN 校验和 678,900 B 预算合格。链接脚本的 IROM 起点是 `0x40201010`，长度 `0xFEFF0`。不能把暂存区大小直接当作可执行程序上限。更新由 eboot 在重启时复制，未提供 A/B 回滚。参考 [Core OTA 文档](https://arduino-esp8266.readthedocs.io/en/3.1.2/ota_updates/readme.html) 与 [文件系统说明](https://arduino-esp8266.readthedocs.io/en/3.1.2/filesystem.html)。
 
-内部 `/etc/config.cfg` 及备份、`/var/state/books` 和 `/var/cache/idx` 分开管理。`/usr/fonts/fusion12.rfnt` 为唯一默认完整字库，`/books/welcome.txt` 为公开测试文本。`/books`、`/fonts` 供用户使用，大书和附加字体优先放在只读的 `/mnt/mmcblk0pN` MicroSD 分区。日志与诊断驻 RAM，串口可采集，未预留崩溃专用区。传书模式提供 [HTTP API](api.md) 与内嵌的离线 Web 管理台。
+内部 `/etc/config.cfg` 及备份、`/var/state/books` 和 `/var/cache/idx` 分开管理。`/usr/fonts/fusion12.rfnt` 为唯一默认完整字库，`/books/welcome.txt` 为公开测试文本。`/books`、`/fonts` 供用户使用，大书和附加字体优先放在只读的 `/mnt/mmcblk0pN` MicroSD 分区。日志与诊断驻 RAM，串口可采集，未预留崩溃专用区。传书模式提供 [HTTP API](api.md) 与内嵌的离线 Web 控制台。
 
 ## 构建与打包
 
-先按[开发指南](development.md)准备 Python、PlatformIO 和 Pillow。串口操作需 esptool 5.x 与 pyserial。以下命令在仓库根目录的 PowerShell 7 中运行，只生成和检查本机文件。
+先按[开发与验证](development.md)准备 Python、PlatformIO 和 Pillow。串口操作需 esptool 5.x 与 pyserial。以下命令在仓库根目录的 PowerShell 7 中运行，只生成和检查本机文件。
 
 ```powershell
 python -m pip install "esptool>=5,<6" pyserial

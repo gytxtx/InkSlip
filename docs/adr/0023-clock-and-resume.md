@@ -4,6 +4,8 @@ status: accepted
 
 # 桌面时钟与上次功能恢复
 
+[ADR-0023](README.md) | [架构蓝图](../architecture-v2.md)
+
 ## 决策
 
 - RTC 和软件时钟沿用 UTC，运行时从 2020 年计秒，SNTP 和 HTTP 边界使用 Unix 秒。设备手调明确输入 UTC，避免夏令时回拨时同一个本地时刻有两个解释。仅显示层应用固定偏移、上海或柏林规则。柏林按[欧盟夏令时指令](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32000L0084)计算三月和十月最后一个周日的 01:00 UTC。省去时区数据库，法规变更需更新固件。

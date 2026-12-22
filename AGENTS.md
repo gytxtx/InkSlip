@@ -55,9 +55,9 @@ Use [GLOSSARY.md](GLOSSARY.md) for domain terms, [the architecture blueprint](do
 
 ## Storage, reading, and fonts
 
-- Mount internal LittleFS at `/` and MicroSD at `/mnt/sd`. Keep MicroSD strictly read-only during reading. Never touch stock EEPROM sectors.
+- Mount internal LittleFS at `/` and MicroSD partitions at `/mnt/mmcblk0pN`. Keep MicroSD strictly read-only during reading. Never touch stock EEPROM sectors.
 - Keep configuration at `/etc/config.cfg`, system fonts in `/usr/fonts/`, durable records in `/var/state/`, and rebuildable caches in `/var/cache/`.
-- Limit FileBrowser and generic `/api/fs` operations to `/books/`, `/fonts/`, and `/mnt/sd/`. Normalize and validate all paths, including both ends of moves. Keep `/etc`, `/usr`, and `/var` private. Handle SD removal during open operations.
+- Limit FileBrowser and generic `/api/fs` operations to `/books/`, `/fonts/`, and mounted `/mnt/mmcblk0pN/` partitions. Normalize and validate all paths, including both ends of moves. Keep `/etc`, `/usr`, and `/var` private. Handle SD removal during open operations.
 - Preserve the last valid durable record on failed updates. Avoid rewriting unchanged data. Discard corrupt or stale PageIndex data independently of BookState.
 - Verify book identity before reusing progress or indexes. Account for moves, replacements, and path-hash collisions. Resume at valid encoding boundaries. Invalidate indexes when content, layout inputs, pagination rules, or index format change.
 - Embed only the approximately 14 KB Emergency Font for printable ASCII and UI strings. Load full CJK External Font files from `/usr/fonts/`, `/fonts/`, or `/mnt/sd/fonts/`.

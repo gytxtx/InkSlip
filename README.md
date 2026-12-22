@@ -14,12 +14,12 @@ InkSlip 是为甘草酸不酸 2.9 寸墨水屏阅读器开发的开源固件。�
 | --- | --- |
 | 用按键开书、续读、设置待机画面 | [设备使用指南](docs/user-guide.md) |
 | 首次安装、保留数据升级或回滚 | [ESP8266 部署与恢复](docs/deployment.md) |
-| 制作或更换外置字库 | [Fusion Pixel 与 RFNT](tools/fonts/fusion-pixel/README.md) |
-| 连接传书模式、配对、读写文件或配置 | [HTTP API v2](docs/api.md) |
+| 制作或更换外置字库 | [字库说明](tools/fonts/fusion-pixel/README.md) |
+| 连接传书模式、配对、读写文件或配置 | [HTTP API](docs/api.md) |
 | 搭建环境、跑测试、生成资源、检查预算 | [开发与验证](docs/development.md) |
-| 按日常收益与 ESP8266 开销安排开发、复测 | [23 项执行清单](docs/roadmap.md) |
-| 理解模块边界和设计依据 | [架构蓝图](docs/architecture-v2.md) / [决策索引](docs/adr/README.md) / [术语表](GLOSSARY.md) |
-| 确认哪些行为在板上测过 | [实机验证与历史记录](docs/hardware-validation.md) |
+| 查看开发与实机验收进度 | [执行清单](docs/roadmap.md) |
+| 理解模块边界和设计依据 | [架构蓝图](docs/architecture-v2.md) / [ADR 索引](docs/adr/README.md) / [术语表](GLOSSARY.md) |
+| 查看板上实测与待复测项 | [实机验证](docs/hardware-validation.md) |
 
 ## 在电脑上打开样书
 
@@ -51,11 +51,11 @@ python -m platformio run -e native_sim
 
 | 目标 | 当前范围 |
 | --- | --- |
-| `esp8266` | 296×128，已有 015-03-A7-OTA 单板阅读、翻页、拔卡和唤醒记录。两个右键版本、驱动修复后复测和功耗验收仍有缺项 |
-| `esp32c3`、`esp32`、`esp32s3` | 通用编译目标。C3 为 296×128，其余为 400×300。尚未为具体板卡分配屏幕、按键和传感器引脚 |
-| `native_test`、`native_sim` | 主机单元测试与脚本式模拟器。模拟器使用内存文件系统和样例数据，每次启动重置 |
-| 无线传书 | 已有 AP / STA、配对、AP 强制门户认证、HTTP 处理与离线 Web 管理台，管理台随固件内嵌并由 `GET /` 提供，端到端实机验证待完成。ESP8266 的 OTA 已禁用，升级请走串口 |
+| `esp8266` | 296×128，已有 015-03-A7-OTA 单板阅读、翻页、拔卡和唤醒记录；两代右键板型、驱动修复后复测与功耗验收待完成 |
+| `esp32c3`、`esp32`、`esp32s3` | 通用编译目标（C3 为 296×128，其余为 400×300），尚未适配具体板卡引脚 |
+| `native_test`、`native_sim` | 主机单元测试与脚本式模拟器；模拟器使用内存文件系统和样例数据，每次启动重置 |
+| 无线传书 | 已实现 AP / STA、Wi-Fi 历史、配对、AP 强制门户、HTTP 接口与内嵌离线 Web 控制台（`GET /`），端到端实机验证待完成；ESP8266 OTA 已禁用，升级请走串口 |
 
 ## 参与开发与许可
 
-提交前请阅读[仓库约定](AGENTS.md)并执行与改动相关的[检查](docs/development.md)。项目代码采用 [MIT 许可](LICENSE)。字库及其上游声明见[字体说明](tools/fonts/fusion-pixel/README.md)，图标声明见 [Lucide 许可](firmware/lib/gfx/LUCIDE-LICENSE.txt)。
+提交前请阅读[仓库约定](AGENTS.md)并执行与改动相关的[开发与验证](docs/development.md)检查。项目代码采用 [MIT 许可](LICENSE)。字库及其上游声明见[字库说明](tools/fonts/fusion-pixel/README.md)，图标声明见 [Lucide 许可](firmware/lib/gfx/LUCIDE-LICENSE.txt)。
