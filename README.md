@@ -17,6 +17,7 @@ InkSlip 是为甘草酸不酸 2.9 寸墨水屏阅读器开发的开源固件。�
 | 制作或更换外置字库 | [Fusion Pixel 与 RFNT](tools/fonts/fusion-pixel/README.md) |
 | 连接传书模式、配对、读写文件或配置 | [HTTP API v2](docs/api.md) |
 | 搭建环境、跑测试、生成资源、检查预算 | [开发与验证](docs/development.md) |
+| 按日常收益与 ESP8266 开销安排开发、复测 | [23 项执行清单](docs/roadmap.md) |
 | 理解模块边界和设计依据 | [架构蓝图](docs/architecture-v2.md) / [决策索引](docs/adr/README.md) / [术语表](GLOSSARY.md) |
 | 确认哪些行为在板上测过 | [实机验证与历史记录](docs/hardware-validation.md) |
 
