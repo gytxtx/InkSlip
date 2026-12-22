@@ -92,6 +92,8 @@ ESP8266 是基线目标。共享逻辑使用纯 C++17，在 `firmware/lib/` 内�
 
 FileBrowser 和通用文件接口只暴露最后两行的用户区。`/etc`、`/usr`、`/var` 对通用操作隐藏。见 [ADR-0009](adr/0009-linux-fhs-vfs-layout.md) 和 [ADR-0020](adr/0020-esp8266-flash-and-recovery.md)。
 
+**已决策、待实现**　[P2 多分区支持](roadmap.md#多分区与简易模式)将把上表中的单卷路径替换为 `/mnt/mmcblk0pN/`，不保留旧路径别名。FileBrowser 与通用文件接口按挂载表逐卷授权，`/mnt` 本身不开放通用读写。详见 [ADR-0009](adr/0009-linux-fhs-vfs-layout.md#microsd-多分区挂载)。
+
 ### 从 TXT 到 Book Page
 
 1. `BookRepository` 打开 `TxtDocument`，检测 UTF-8 或 UTF-16 LE / BE。`IDocument` 隔离具体格式，后续格式需另行实现。读取、解码和排版均有界。

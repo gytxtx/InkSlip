@@ -8,7 +8,16 @@ status: accepted
 
 ## 决策
 
-引入统一虚拟文件系统（`VFS`），将内部 LittleFS 挂载为根 `/`，将外部 MicroSD 挂载为 `/mnt/sd`（阅读期间保持只读语义），内部闪存遵循精简 Linux FHS 分工：`/etc/`（可变系统配置）、`/usr/fonts/`（预置系统外置字库）、`/var/state/`（持久业务状态）、`/var/cache/`（可安全删除重建的分页索引缓存）、`/books/` 与 `/fonts/`（用户内容，与 `/mnt/sd/` 对称）。
+VFS 将内部 LittleFS 挂载在根目录 `/`。内部闪存按照精简 Linux FHS 布局划分为配置 `/etc/`、系统字库 `/usr/fonts/`、持久记录 `/var/state/`、可重建缓存 `/var/cache/` 和用户目录 `/books/`、`/fonts/`。
+
+## MicroSD 多分区挂载
+
+本修订对应 [P2 第 13.1、13.2 项](../roadmap.md#多分区与简易模式)。当前固件仍使用单卷 `/mnt/sd`。多分区支持上线时按以下规则替换该路径。
+
+- **挂载点**　板载卡槽沿用 [Linux SD/MMC 命名](https://docs.kernel.org/admin-guide/devices.html)中的 `mmcblk0`。每个可用数据分区直接挂载到 `/mnt/mmcblk0pN`，N 为 Linux 解析分区表得到的正整数分区号。设备名已包含卡和分区信息，省去额外的 `sd` 目录。仅有 1 号分区时，书籍路径示例为 `/mnt/mmcblk0p1/books/demo.txt`。
+- **编号与显示**　保留分区号空缺，跳过扩展分区容器。挂载失败或卷标变化不影响其他分区的路径。文件管理器按起始 LBA 升序展示分区，简易模式可附加卷标。两种模式共用相同的 VFS 路径与权限。
+- **访问边界**　FileBrowser 和通用 `/api/fs` 操作在路径规范化后，仅允许访问 `/books`、`/fonts` 和挂载表中实际可用的分区根及其子路径。按完整路径段匹配，禁止放行整个 `/mnt`。禁止删除或改名挂载点。移动时核验两端并拒绝跨卷操作。阅读期间所有 MicroSD 分区只读，仅在 TransferMode 按权限开放写入。
+- **路径变更**　旧 `/mnt/sd` 路径失效，不提供别名、重定向或自动迁移。失效的续读路径回到首页，字库沿用已有回退机制，用户可重新选择文件。分区离线时禁止访问内部同名目录。换卡或重新分区后重新识别挂载点，并按 [ADR-0017](0017-book-identity-and-cache-invalidation.md) 核验书籍身份后再复用进度与索引。
 
 ## 备选方案
 
@@ -23,4 +32,4 @@ TransferMode 使用同目录临时文件，ESP8266 通过 SDFS 所挂载卷的 F
 
 - 业务层与 Web API 统一以单一 VFS 路径标识文件，不再到处传递 `fromSd` 二元组。
 - `/var/cache/` 可在存储空间紧张或排查故障时一键安全清空，不影响 `/etc/` 配置与 `/var/state/` 中的阅读进度和书签。
-- 设备端 `FileBrowser` 与通用 `/api/fs` 接口默认仅暴露用户区（`/books`、`/fonts`、`/mnt/sd`），系统目录 `/etc`、`/usr`、`/var` 对通用路径写删保持隔离保护，仅经由专用接口（`/api/config`、`/api/fonts`、`/api/books/state`、`/api/system/cache/clear`）安全操作。
+- 内部系统目录 `/etc`、`/usr` 和 `/var` 对通用文件操作保持隔离，仅经专用接口访问。
