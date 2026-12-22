@@ -64,23 +64,38 @@ public:
 void setUp() {}
 void tearDown() {}
 
-void test_refresh_scheduler_cleans_large_damage_and_supports_local_navigation() {
+void test_refresh_scheduler_keeps_partial_damage_and_periodic_clean() {
     compositor::RefreshScheduler scheduler;
     const core::Rect viewport{0, 0, 296, 128};
 
+    // Large damage stays in its own aligned partial rect instead of being promoted.
     core::Rect large{0, 0, 224, 128};
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kFullClean),
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kPartialRect),
                             static_cast<uint8_t>(scheduler.plan(large, viewport, false)));
+    TEST_ASSERT_EQUAL_INT16(224, large.w);
+    TEST_ASSERT_EQUAL_INT16(128, large.h);
+
+    core::Rect full = viewport;
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kPartialRect),
+                            static_cast<uint8_t>(scheduler.plan(full, viewport, false)));
+    TEST_ASSERT_EQUAL_INT16(0, full.y);
+    TEST_ASSERT_EQUAL_INT16(128, full.h);
+
+    // Explicit force clean still expands to viewport and resets periodic count.
+    core::Rect forced{0, 0, 64, 16};
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kFullClean),
+                            static_cast<uint8_t>(scheduler.plan(forced, viewport, true)));
+    TEST_ASSERT_EQUAL_INT16(296, forced.w);
     TEST_ASSERT_EQUAL_UINT16(0u, scheduler.partialCount());
 
-    scheduler.setLargeDamageFullCleanEnabled(false);
-    core::Rect clockFrame = viewport;
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kPartialFull),
-                            static_cast<uint8_t>(scheduler.plan(clockFrame, viewport, false)));
-
-    scheduler.setPeriodicFullCleanEnabled(false);
+    // Periodic full clean remains independent of damage size.
+    scheduler.resetPartialCount();
+    scheduler.setFullCleanInterval(2);
     core::Rect row{0, 32, 296, 16};
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kPartialRect),
+                            static_cast<uint8_t>(scheduler.plan(row, viewport, false)));
+    TEST_ASSERT_EQUAL_UINT16(1u, scheduler.partialCount());
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kFullClean),
                             static_cast<uint8_t>(scheduler.plan(row, viewport, false)));
     TEST_ASSERT_EQUAL_UINT16(0u, scheduler.partialCount());
 }
@@ -151,6 +166,62 @@ void test_compositor_4layer_damage_and_overlay_recovery() {
     TEST_ASSERT_TRUE(comp.hasDamage());
     comp.commit(canvas, font, panel);
     TEST_ASSERT_EQUAL_UINT32(5u, panel.flushCount);
+}
+
+void test_list_scroll_damage_stays_partial_rect() {
+    compositor::RefreshScheduler scheduler;
+    scheduler.setPeriodicFullCleanEnabled(false);
+    const core::Rect viewport{0, 0, 296, 128};
+
+    core::Rect localDamage{0, 18, 296, 110};
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kPartialRect),
+                            static_cast<uint8_t>(scheduler.plan(localDamage, viewport, false)));
+    TEST_ASSERT_EQUAL_INT16(16, localDamage.y);
+    TEST_ASSERT_EQUAL_INT16(112, localDamage.h);
+
+    // Reader TOC scroll unions header + list into full viewport; keep partial waveform.
+    core::Rect tocDamage = viewport;
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kPartialRect),
+                            static_cast<uint8_t>(scheduler.plan(tocDamage, viewport, false)));
+}
+
+void test_list_scroll_below_system_bar_keeps_partial_window() {
+    static gfx::StaticFramebuffer<296, 128> fb;
+    gfx::Canvas canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    SpyPanel panel;
+    PatternScreen screen;
+    compositor::Compositor comp;
+
+    comp.setViewport(canvas.bounds());
+    comp.setSystemBarEnabled(true);
+    compositor::SystemBarState bar{};
+    std::snprintf(bar.title, sizeof(bar.title), "InkSlip");
+    comp.updateSystemBar(bar);
+    comp.setScreen(&screen, true);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kFullClean),
+                            static_cast<uint8_t>(comp.commit(canvas, font, panel)));
+    TEST_ASSERT_EQUAL_UINT32(1u, comp.fullRefreshCount());
+
+    uikit::ListView list;
+    list.configure({0, 18, 296, 110}, 10, 21);
+    uikit::FocusDelta delta{};
+    for (int i = 0; i < 8 && !delta.scrolled; ++i) {
+        delta = list.moveFocus(1);
+    }
+    TEST_ASSERT_TRUE(delta.changed);
+    TEST_ASSERT_TRUE(delta.scrolled);
+
+    comp.invalidate(delta.damage);
+    const core::RefreshMode mode = comp.commit(canvas, font, panel);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kPartialRect),
+                            static_cast<uint8_t>(mode));
+    TEST_ASSERT_EQUAL_INT16(16, panel.lastDirty.y);
+    TEST_ASSERT_EQUAL_INT16(112, panel.lastDirty.h);
+    TEST_ASSERT_LESS_THAN_INT16(static_cast<int16_t>(canvas.bounds().h), panel.lastDirty.h);
+    TEST_ASSERT_EQUAL_UINT32(1u, comp.fullRefreshCount());
+    TEST_ASSERT_EQUAL_UINT32(1u, comp.partialRefreshCount());
 }
 
 void test_listview_focus_only_damages_two_rows() {
@@ -418,8 +489,10 @@ void test_async_panel_busy_completion_and_timeout_recovery() {
 
 int main() {
     UNITY_BEGIN();
-    RUN_TEST(test_refresh_scheduler_cleans_large_damage_and_supports_local_navigation);
+    RUN_TEST(test_refresh_scheduler_keeps_partial_damage_and_periodic_clean);
     RUN_TEST(test_compositor_4layer_damage_and_overlay_recovery);
+    RUN_TEST(test_list_scroll_damage_stays_partial_rect);
+    RUN_TEST(test_list_scroll_below_system_bar_keeps_partial_window);
     RUN_TEST(test_listview_focus_only_damages_two_rows);
     RUN_TEST(test_tilegrid_adapts_to_both_viewports);
     RUN_TEST(test_standard_dialogs_and_overlay_slot_budget);

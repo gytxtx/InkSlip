@@ -160,14 +160,18 @@ private:
 class NullPanel final : public core::IPanel {
 public:
     bool init() override { return true; }
-    bool flush(const uint8_t*, uint16_t, uint16_t, bool, core::RefreshMode, core::Rect) override {
+    bool flush(const uint8_t*, uint16_t, uint16_t, bool, core::RefreshMode mode, core::Rect dirty) override {
         ++flushes;
+        lastMode = mode;
+        lastDirty = dirty;
         return true;
     }
     void setInverted(bool) override {}
     void powerOff() override {}
     core::Status hibernate() override { return core::Status::Ok(); }
     uint32_t flushes = 0;
+    core::RefreshMode lastMode = core::RefreshMode::kNone;
+    core::Rect lastDirty{};
 };
 
 size_t buildTestRfnt(uint8_t* out, size_t cap) {
@@ -767,7 +771,7 @@ void test_clock_regions_manual_sync_and_refresh() {
     rt.render(canvas, font, panel);
     state.utcSeconds += 60;
     rt.tick(++t);
-    TEST_ASSERT_TRUE(rt.render(canvas, font, panel) == core::RefreshMode::kPartialFull);
+    TEST_ASSERT_TRUE(rt.render(canvas, font, panel) == core::RefreshMode::kPartialRect);
     state.utcSeconds += 60;
     rt.tick(++t);
     TEST_ASSERT_TRUE(rt.render(canvas, font, panel) == core::RefreshMode::kFullClean);
@@ -1078,6 +1082,52 @@ void test_files_screen_assigns_reading_and_ui_fonts_independently() {
     TEST_ASSERT_EQUAL_STRING("/fonts/a_ui.rfnt", loaded.activeUiFontPath);
 }
 
+void test_list_scroll_at_view_edges_stays_partial_refresh() {
+    SimBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    runtime::AppRuntime rt;
+    rt.init(&vfs, core::kCapNone);
+    apps::registerAllApps(rt);
+
+    static gfx::StaticFramebuffer<296, 128> fb;
+    gfx::Canvas canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    NullPanel panel;
+    uint32_t t = 1000u;
+    rt.start(canvas.bounds(), t);
+    rt.commands().push(core::Command::pushApp(core::AppId::kSettings));
+    rt.processCommands();
+    rt.render(canvas, font, panel);
+
+    auto act = [&](core::Action a) {
+        t += 50u;
+        rt.dispatchEvent(core::Event::makeAction(a, t));
+        return rt.render(canvas, font, panel);
+    };
+    using A = core::Action;
+    act(A::kConfirm);  // Enter Reading group (10 items, 5 visible rows on 296x128)
+
+    // Wrapping from top to bottom scrolls the long list and must stay a partial refresh.
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kPartialRect),
+                            static_cast<uint8_t>(act(A::kPrev)));
+    TEST_ASSERT_EQUAL_INT16(16, panel.lastDirty.y);
+    TEST_ASSERT_LESS_THAN_INT16(static_cast<int16_t>(canvas.bounds().h), panel.lastDirty.h);
+
+    // Wrapping back from bottom to top scrolls again without a full-screen refresh.
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kPartialRect),
+                            static_cast<uint8_t>(act(A::kNext)));
+
+    // Moving downward past the viewport edge also stays partial.
+    for (int i = 0; i < 5; ++i) {
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::RefreshMode::kPartialRect),
+                                static_cast<uint8_t>(act(A::kNext)));
+    }
+    TEST_ASSERT_EQUAL_INT16(16, panel.lastDirty.y);
+    TEST_ASSERT_LESS_THAN_INT16(static_cast<int16_t>(canvas.bounds().h), panel.lastDirty.h);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_all_7_apps_navigation_and_standby_on_dual_viewports);
@@ -1091,5 +1141,6 @@ int main() {
     RUN_TEST(test_ui_font_and_reading_font_are_independent_with_fallbacks);
     RUN_TEST(test_ui_font_default_uses_system_external_and_falls_back);
     RUN_TEST(test_files_screen_assigns_reading_and_ui_fonts_independently);
+    RUN_TEST(test_list_scroll_at_view_edges_stays_partial_refresh);
     return UNITY_END();
 }

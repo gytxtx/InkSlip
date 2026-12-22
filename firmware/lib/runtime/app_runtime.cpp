@@ -332,9 +332,6 @@ void AppRuntime::syncScreenChrome(bool fullClean) {
     // would only add flicker during ordinary navigation.
     const bool periodicClean = id != core::AppId::kLauncher && id != core::AppId::kSettings;
     compositor_.scheduler().setPeriodicFullCleanEnabled(periodicClean);
-    // ClockScreen has its own user-configured clean cadence and intentionally
-    // redraws the full viewport between those clean refreshes.
-    compositor_.scheduler().setLargeDamageFullCleanEnabled(id != core::AppId::kClock);
     compositor_.setSystemBarEnabled(top->wantsSystemBar());
     compositor_.setScreen(top, fullClean);
     syncSystemBar();
