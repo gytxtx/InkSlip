@@ -15,6 +15,101 @@ static const uint8_t kBayer4x4[4][4] INKSLIP_PROGMEM = {
     {15u,  7u, 13u,  5u},
 };
 
+// Fill/invert a physical row span [px0, px1) directly in the 1-bit MSB-first buffer.
+// Bit 1 = white, 0 = black. Caller guarantees px0 >= 0, px1 <= physWidth.
+inline void fillPhysicalSpan(uint8_t* row, int16_t px0, int16_t px1, bool black) {
+    if (px1 <= px0) return;
+    const int16_t b0 = static_cast<int16_t>(px0 >> 3);
+    const int16_t b1 = static_cast<int16_t>((px1 - 1) >> 3);
+    if (b0 == b1) {
+        const uint8_t mask = static_cast<uint8_t>((0xFFu >> (px0 & 7)) &
+                                                  (0xFFu << (7 - ((px1 - 1) & 7))));
+        if (black) {
+            row[b0] &= static_cast<uint8_t>(~mask);
+        } else {
+            row[b0] |= mask;
+        }
+        return;
+    }
+    const uint8_t firstMask = static_cast<uint8_t>(0xFFu >> (px0 & 7));
+    if (black) {
+        row[b0] &= static_cast<uint8_t>(~firstMask);
+        if (b1 > b0 + 1) std::memset(row + b0 + 1, 0x00, static_cast<size_t>(b1 - b0 - 1));
+    } else {
+        row[b0] |= firstMask;
+        if (b1 > b0 + 1) std::memset(row + b0 + 1, 0xFF, static_cast<size_t>(b1 - b0 - 1));
+    }
+    const uint8_t lastMask = static_cast<uint8_t>(0xFFu << (7 - ((px1 - 1) & 7)));
+    if (black) {
+        row[b1] &= static_cast<uint8_t>(~lastMask);
+    } else {
+        row[b1] |= lastMask;
+    }
+}
+
+inline void invertPhysicalSpan(uint8_t* row, int16_t px0, int16_t px1) {
+    if (px1 <= px0) return;
+    const int16_t b0 = static_cast<int16_t>(px0 >> 3);
+    const int16_t b1 = static_cast<int16_t>((px1 - 1) >> 3);
+    if (b0 == b1) {
+        const uint8_t mask = static_cast<uint8_t>((0xFFu >> (px0 & 7)) &
+                                                  (0xFFu << (7 - ((px1 - 1) & 7))));
+        row[b0] ^= mask;
+        return;
+    }
+    row[b0] ^= static_cast<uint8_t>(0xFFu >> (px0 & 7));
+    for (int16_t b = static_cast<int16_t>(b0 + 1); b < b1; ++b) row[b] ^= 0xFFu;
+    row[b1] ^= static_cast<uint8_t>(0xFFu << (7 - ((px1 - 1) & 7)));
+}
+
+// Paint a 1-bit MSB-first source row segment [srcStart, srcStart + rowWidth) at
+// logical destination pixels starting at dstLeft. Only source bits that are set are
+// painted (transparent background, matching drawBitmap1Bpp).
+inline void blitSourceRowLandscape(uint8_t* dstRow, int16_t dstLeft, int16_t dstRight,
+                                   const uint8_t* srcRow, uint16_t srcRowBytes,
+                                   int16_t srcStart, bool black) {
+    int16_t pos = dstLeft;
+    int16_t srcBit = srcStart;
+    while (pos < dstRight && (pos & 7) != 0) {
+        if ((srcRow[srcBit >> 3] & (0x80u >> (srcBit & 7))) != 0u) {
+            const uint8_t mask = static_cast<uint8_t>(0x80u >> (pos & 7));
+            if (black) {
+                dstRow[pos >> 3] &= static_cast<uint8_t>(~mask);
+            } else {
+                dstRow[pos >> 3] |= mask;
+            }
+        }
+        ++pos;
+        ++srcBit;
+    }
+    while (static_cast<int16_t>(pos + 8) <= dstRight) {
+        const int16_t srcByte = static_cast<int16_t>(srcBit >> 3);
+        const uint8_t lo = srcRow[srcByte];
+        const uint8_t hi = (srcByte + 1 < static_cast<int16_t>(srcRowBytes)) ? srcRow[srcByte + 1] : 0u;
+        const uint8_t bits = static_cast<uint8_t>(
+            (((static_cast<uint16_t>(lo) << 8) | hi) << (srcBit & 7)) >> 8);
+        if (black) {
+            dstRow[pos >> 3] &= static_cast<uint8_t>(~bits);
+        } else {
+            dstRow[pos >> 3] |= bits;
+        }
+        pos = static_cast<int16_t>(pos + 8);
+        srcBit = static_cast<int16_t>(srcBit + 8);
+    }
+    while (pos < dstRight) {
+        if ((srcRow[srcBit >> 3] & (0x80u >> (srcBit & 7))) != 0u) {
+            const uint8_t mask = static_cast<uint8_t>(0x80u >> (pos & 7));
+            if (black) {
+                dstRow[pos >> 3] &= static_cast<uint8_t>(~mask);
+            } else {
+                dstRow[pos >> 3] |= mask;
+            }
+        }
+        ++pos;
+        ++srcBit;
+    }
+}
+
 }  // namespace
 
 void Canvas::attach(uint8_t* buffer, uint16_t physWidth, uint16_t physHeight) {
@@ -84,24 +179,56 @@ bool Canvas::getPixel(int16_t x, int16_t y) const {
 }
 
 void Canvas::drawHLine(int16_t x, int16_t y, int16_t len, bool black) {
-    if (len <= 0 || y < clip_.y || y >= clip_.bottom()) return;
+    if (!buf_ || len <= 0 || y < clip_.y || y >= clip_.bottom()) return;
     const int16_t x0 = x > clip_.x ? x : clip_.x;
     const int16_t x1 = static_cast<int16_t>(x + len) < clip_.right()
                            ? static_cast<int16_t>(x + len)
                            : clip_.right();
+    if (x1 <= x0) return;
+    if (!portrait_) {
+        fillPhysicalSpan(buf_ + static_cast<size_t>(y) * rowBytes_, x0, x1, black);
+        return;
+    }
+    const uint16_t px = static_cast<uint16_t>(y);
+    if (px >= physW_) return;
+    const uint16_t byteCol = static_cast<uint16_t>(px >> 3);
+    const uint8_t mask = static_cast<uint8_t>(0x80u >> (px & 7u));
     for (int16_t cx = x0; cx < x1; ++cx) {
-        setPixel(cx, y, black);
+        const uint16_t py = static_cast<uint16_t>(physH_ - 1u - static_cast<uint16_t>(cx));
+        if (py >= physH_) continue;
+        uint8_t& cell = buf_[static_cast<size_t>(py) * rowBytes_ + byteCol];
+        if (black) {
+            cell &= static_cast<uint8_t>(~mask);
+        } else {
+            cell |= mask;
+        }
     }
 }
 
 void Canvas::drawVLine(int16_t x, int16_t y, int16_t len, bool black) {
-    if (len <= 0 || x < clip_.x || x >= clip_.right()) return;
+    if (!buf_ || len <= 0 || x < clip_.x || x >= clip_.right()) return;
     const int16_t y0 = y > clip_.y ? y : clip_.y;
     const int16_t y1 = static_cast<int16_t>(y + len) < clip_.bottom()
                            ? static_cast<int16_t>(y + len)
                            : clip_.bottom();
+    if (y1 <= y0) return;
+    if (portrait_) {
+        const uint16_t py = static_cast<uint16_t>(physH_ - 1u - static_cast<uint16_t>(x));
+        if (py >= physH_) return;
+        fillPhysicalSpan(buf_ + static_cast<size_t>(py) * rowBytes_, y0, y1, black);
+        return;
+    }
+    const uint16_t px = static_cast<uint16_t>(x);
+    if (px >= physW_) return;
+    const uint16_t byteCol = static_cast<uint16_t>(px >> 3);
+    const uint8_t mask = static_cast<uint8_t>(0x80u >> (px & 7u));
     for (int16_t cy = y0; cy < y1; ++cy) {
-        setPixel(x, cy, black);
+        uint8_t& cell = buf_[static_cast<size_t>(cy) * rowBytes_ + byteCol];
+        if (black) {
+            cell &= static_cast<uint8_t>(~mask);
+        } else {
+            cell |= mask;
+        }
     }
 }
 
@@ -141,22 +268,35 @@ void Canvas::drawRect(int16_t x, int16_t y, int16_t w, int16_t h, bool black) {
 }
 
 void Canvas::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, bool black) {
+    if (!buf_) return;
     const core::Rect r = core::Rect{x, y, w, h}.intersect(clip_);
     if (r.empty()) return;
-    for (int16_t cy = r.y; cy < r.bottom(); ++cy) {
-        for (int16_t cx = r.x; cx < r.right(); ++cx) {
-            setPixel(cx, cy, black);
+    if (!portrait_) {
+        for (int16_t cy = r.y; cy < r.bottom(); ++cy) {
+            fillPhysicalSpan(buf_ + static_cast<size_t>(cy) * rowBytes_, r.x, r.right(), black);
         }
+        return;
+    }
+    // Portrait logical x maps to a physical row; logical y is the physical x span.
+    for (int16_t cx = r.x; cx < r.right(); ++cx) {
+        const uint16_t py = static_cast<uint16_t>(physH_ - 1 - cx);
+        fillPhysicalSpan(buf_ + static_cast<size_t>(py) * rowBytes_, r.y, r.bottom(), black);
     }
 }
 
 void Canvas::invertRect(int16_t x, int16_t y, int16_t w, int16_t h) {
+    if (!buf_) return;
     const core::Rect r = core::Rect{x, y, w, h}.intersect(clip_);
     if (r.empty()) return;
-    for (int16_t cy = r.y; cy < r.bottom(); ++cy) {
-        for (int16_t cx = r.x; cx < r.right(); ++cx) {
-            setPixel(cx, cy, !getPixel(cx, cy));
+    if (!portrait_) {
+        for (int16_t cy = r.y; cy < r.bottom(); ++cy) {
+            invertPhysicalSpan(buf_ + static_cast<size_t>(cy) * rowBytes_, r.x, r.right());
         }
+        return;
+    }
+    for (int16_t cx = r.x; cx < r.right(); ++cx) {
+        const uint16_t py = static_cast<uint16_t>(physH_ - 1 - cx);
+        invertPhysicalSpan(buf_ + static_cast<size_t>(py) * rowBytes_, r.y, r.bottom());
     }
 }
 
@@ -220,18 +360,38 @@ void Canvas::fillHalftone(int16_t x, int16_t y, int16_t w, int16_t h, uint8_t de
 
 void Canvas::drawBitmap1Bpp(int16_t x, int16_t y, const uint8_t* bitmap,
                             uint16_t bw, uint16_t bh, bool black) {
-    if (!bitmap || bw == 0u || bh == 0u) return;
-    if (!core::Rect{x, y, static_cast<int16_t>(bw), static_cast<int16_t>(bh)}.intersects(clip_)) {
-        return;
-    }
+    if (!buf_ || !bitmap || bw == 0u || bh == 0u) return;
+    int32_t c0 = static_cast<int32_t>(clip_.x) - x;
+    if (c0 < 0) c0 = 0;
+    int32_t c1 = static_cast<int32_t>(clip_.right()) - x;
+    if (c1 > static_cast<int32_t>(bw)) c1 = static_cast<int32_t>(bw);
+    if (c0 >= c1) return;
     const uint16_t rb = static_cast<uint16_t>((bw + 7u) / 8u);
     for (uint16_t row = 0; row < bh; ++row) {
         const int16_t dy = static_cast<int16_t>(y + static_cast<int16_t>(row));
         if (dy < clip_.y || dy >= clip_.bottom()) continue;
         const uint8_t* src = bitmap + static_cast<size_t>(row) * rb;
-        for (uint16_t col = 0; col < bw; ++col) {
-            if (src[col >> 3] & (0x80u >> (col & 7u))) {
-                setPixel(static_cast<int16_t>(x + static_cast<int16_t>(col)), dy, black);
+        if (!portrait_) {
+            blitSourceRowLandscape(buf_ + static_cast<size_t>(dy) * rowBytes_,
+                                   static_cast<int16_t>(x + c0),
+                                   static_cast<int16_t>(x + c1),
+                                   src, rb, static_cast<int16_t>(c0), black);
+        } else {
+            const uint16_t px = static_cast<uint16_t>(dy);
+            if (px >= physW_) continue;
+            const uint16_t byteCol = static_cast<uint16_t>(px >> 3);
+            const uint8_t mask = static_cast<uint8_t>(0x80u >> (px & 7u));
+            for (int32_t c = c0; c < c1; ++c) {
+                if ((src[c >> 3] & (0x80u >> (c & 7))) == 0u) continue;
+                const uint16_t py = static_cast<uint16_t>(
+                    physH_ - 1 - static_cast<uint16_t>(x + c));
+                if (py >= physH_) continue;
+                uint8_t& cell = buf_[static_cast<size_t>(py) * rowBytes_ + byteCol];
+                if (black) {
+                    cell &= static_cast<uint8_t>(~mask);
+                } else {
+                    cell |= mask;
+                }
             }
         }
     }
@@ -239,19 +399,62 @@ void Canvas::drawBitmap1Bpp(int16_t x, int16_t y, const uint8_t* bitmap,
 
 void Canvas::drawBitmap1BppProgmem(int16_t x, int16_t y, const uint8_t* bitmap,
                                    uint16_t bw, uint16_t bh, bool black) {
-    if (!bitmap || bw == 0u || bh == 0u) return;
-    if (!core::Rect{x, y, static_cast<int16_t>(bw), static_cast<int16_t>(bh)}.intersects(clip_)) {
-        return;
-    }
+    if (!buf_ || !bitmap || bw == 0u || bh == 0u) return;
+    int32_t c0 = static_cast<int32_t>(clip_.x) - x;
+    if (c0 < 0) c0 = 0;
+    int32_t c1 = static_cast<int32_t>(clip_.right()) - x;
+    if (c1 > static_cast<int32_t>(bw)) c1 = static_cast<int32_t>(bw);
+    if (c0 >= c1) return;
     const uint16_t rb = static_cast<uint16_t>((bw + 7u) / 8u);
+    // Copy one source row at a time from Flash so each byte is read once per row
+    // instead of once per pixel (PROGMEM byte reads are slow on ESP8266).
+    uint8_t rowBuf[32];
+    const bool cacheRow = rb <= sizeof(rowBuf);
     for (uint16_t row = 0; row < bh; ++row) {
         const int16_t dy = static_cast<int16_t>(y + static_cast<int16_t>(row));
         if (dy < clip_.y || dy >= clip_.bottom()) continue;
         const uint8_t* src = bitmap + static_cast<size_t>(row) * rb;
-        for (uint16_t col = 0; col < bw; ++col) {
-            const uint8_t byte = INKSLIP_PGM_READ_U8(src + (col >> 3));
-            if (byte & (0x80u >> (col & 7u))) {
-                setPixel(static_cast<int16_t>(x + static_cast<int16_t>(col)), dy, black);
+        if (cacheRow) {
+            INKSLIP_PGM_MEMCPY(rowBuf, src, rb);
+            src = rowBuf;
+        }
+        if (!portrait_) {
+            if (cacheRow) {
+                blitSourceRowLandscape(buf_ + static_cast<size_t>(dy) * rowBytes_,
+                                       static_cast<int16_t>(x + c0),
+                                       static_cast<int16_t>(x + c1),
+                                       src, rb, static_cast<int16_t>(c0), black);
+            } else {
+                uint8_t* dstRow = buf_ + static_cast<size_t>(dy) * rowBytes_;
+                for (int32_t c = c0; c < c1; ++c) {
+                    const uint8_t bit = INKSLIP_PGM_READ_U8(src + (c >> 3));
+                    if ((bit & (0x80u >> (c & 7))) == 0u) continue;
+                    const int16_t pos = static_cast<int16_t>(x + c);
+                    const uint8_t mask = static_cast<uint8_t>(0x80u >> (pos & 7));
+                    if (black) {
+                        dstRow[pos >> 3] &= static_cast<uint8_t>(~mask);
+                    } else {
+                        dstRow[pos >> 3] |= mask;
+                    }
+                }
+            }
+        } else {
+            const uint16_t px = static_cast<uint16_t>(dy);
+            if (px >= physW_) continue;
+            const uint16_t byteCol = static_cast<uint16_t>(px >> 3);
+            const uint8_t mask = static_cast<uint8_t>(0x80u >> (px & 7u));
+            for (int32_t c = c0; c < c1; ++c) {
+                const uint8_t bit = cacheRow ? src[c >> 3] : INKSLIP_PGM_READ_U8(src + (c >> 3));
+                if ((bit & (0x80u >> (c & 7))) == 0u) continue;
+                const uint16_t py = static_cast<uint16_t>(
+                    physH_ - 1 - static_cast<uint16_t>(x + c));
+                if (py >= physH_) continue;
+                uint8_t& cell = buf_[static_cast<size_t>(py) * rowBytes_ + byteCol];
+                if (black) {
+                    cell &= static_cast<uint8_t>(~mask);
+                } else {
+                    cell |= mask;
+                }
             }
         }
     }
