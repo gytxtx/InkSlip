@@ -34,17 +34,10 @@
       "common": {
         "ok": "OK",
         "cancel": "Cancel",
-        "confirm": "Confirm",
         "on": "On",
         "off": "Off",
-        "show": "Show",
-        "hide": "Hide",
         "auto": "Auto",
         "run": "Run",
-        "view": "View",
-        "close": "Close",
-        "anyKeyClose": "Any key to close",
-        "notice": "Notice",
         "minutesFmt": "%u m",
         "secondsFmt": "%u s",
         "pagesFmt": "%u p",
@@ -56,8 +49,7 @@
         "clock": "Clock",
         "weather": "Weather",
         "transfer": "Transfer",
-        "settings": "Settings",
-        "hint": "Short: Move  Long: Open"
+        "settings": "Settings"
       },
       "reader": {
         "toc": "Chapters",
@@ -68,7 +60,6 @@
         "typeShort": "Layout",
         "scanning": "Scanning",
         "noChapter": "No chapter",
-        "bookmarkAdd": "Add Bookmark",
         "bookmarked": "Bookmarked",
         "bookmarkRemoved": "Bookmark removed",
         "bookmarkFull": "Bookmarks full",
@@ -115,13 +106,11 @@
       },
       "files": {
         "title": "Files",
-        "actionTitle": "File Actions",
         "open": "Open",
         "delete": "Delete",
         "restore": "Restore",
         "useFont": "Use as Reading Font",
         "useUiFont": "Use as UI Font",
-        "useDefaultFont": "Use Default Font",
         "deleteTitle": "Delete File",
         "deleteMsg": "Delete selected file?",
         "deleted": "File deleted",
@@ -129,9 +118,6 @@
         "uiFontActivated": "UI font activated",
         "emptyDir": "Empty directory",
         "dirTag": "Dir",
-        "parentDir": "Parent Folder",
-        "sdRoot": "SD Card",
-        "flashRoot": "Internal Storage",
         "hintBackUp": "Back: Up",
         "tagReading": "Reading",
         "tagActive": "Active"
@@ -140,19 +126,16 @@
         "title": "Clock",
         "indoor": "Indoor",
         "outdoor": "Outdoor",
-        "timeNotSynced": "Time not synced",
-        "swClockTag": "SW",
         "toWeatherHint": "OK for Weather"
       },
       "weather": {
         "title": "Weather",
         "noData": "No weather data",
-        "syncHint": "Sync weather in Transfer Mode",
-        "indoorFmt": "Indoor: %s %s",
+        "syncHint": "Sync weather in TransferMode",
         "humiFmt": "RH %u%%"
       },
       "transfer": {
-        "title": "Transfer Mode",
+        "title": "TransferMode",
         "lanLabel": "LAN",
         "apLabel": "AP",
         "pinLabel": "PIN",
@@ -166,7 +149,6 @@
       },
       "settings": {
         "title": "Settings",
-        "hint": "Short: Move  Long: Edit",
         "grpReading": "Reading & Type",
         "grpDisplay": "Display",
         "grpPower": "Power & Standby",
@@ -201,8 +183,6 @@
         "sleepNow": "Sleep now",
         "batteryCal": "Battery Cal",
         "timeZone": "Time Zone",
-        "zoneKeysHint": "Short: +1 hour / +15 min",
-        "zoneConfirmHint": "Back: Cancel  Long Confirm: Save",
         "manualClean": "Full Clean Now",
         "clearCache": "Clear Cache",
         "storageClear": "Storage Clear",
@@ -258,31 +238,23 @@
       },
       "standby": {
         "header": "InkSlip  Standby",
-        "batWakeFmt": "Bat %u%%  Left Key to Wake",
         "wakeHint": "Press Left (Reset) key to wake",
         "noRecentBook": "No recent book",
         "lowBatTitle": "Low Battery Sleep",
         "lowBatMsg": "Battery < 3.3V, charge via USB",
-        "memoDefaultTitle": "Memo Slip",
-        "memoEmpty": "No slip yet. Push from Web Console.",
-        "sleepConfirmTitle": "Enter Standby",
-        "sleepConfirmMsg": "Progress saved. Ready for standby.",
-        "stay": "Cancel"
+        "memoDefaultTitle": "Memo Slip"
       },
       "device": {
         "title": "Device Info",
         "tagFw": "FW",
         "tagFont": "Font",
         "tagBat": "Bat",
-        "tagHeap": "Heap",
-        "tagEpd": "EPD",
         "sdReady": "Ready",
         "sdNone": "None",
         "fontEmergency": "Emergency Font"
       },
       "error": {
         "saveFailed": "Save failed - check storage",
-        "openFailed": "Cannot open file",
         "deleteFailed": "Delete failed - close active book",
         "readError": "Read error - storage unavailable",
         "readErrorHint": "Press Back or Home to recover",
@@ -308,18 +280,18 @@
         "doubleNinth": "Double Ninth"
       },
       "months": [
-        "M01", "M02", "M03", "M04", "M05", "M06",
-        "M07", "M08", "M09", "M10", "M11", "M12"
+        "M01", "M02", "M03", "M04", "M05", "M06", "M07", "M08", "M09", "M10",
+        "M11", "M12"
       ],
       "days": [
-        "01", "02", "03", "04", "05", "06", "07", "08", "09", "10",
-        "11", "12", "13", "14", "15", "16", "17", "18", "19", "20",
-        "21", "22", "23", "24", "25", "26", "27", "28", "29", "30"
+        "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12",
+        "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24",
+        "25", "26", "27", "28", "29", "30"
       ]
     },
     "sampleBook": {
       "title": "Guide",
-      "body": "InkSlip Quick Guide\n\nChapter 1 - Open a book\nTap Middle for the previous item or Right for the next. Hold for about one second and release Middle to go back or Right to confirm. In Files, select a TXT file and confirm Open.\nTap Middle or Right to turn pages. Hold Right for the reader menu. Choose Chapters, Jump, Typography, Books or Add Bookmark. Check Encoding under Typography if the text looks garbled.\n\nChapter 2 - Books and fonts\nCopy UTF-8 text to /books/ and .rfnt fonts to /fonts/ on your MicroSD card. Start with the card inserted. In Files, open /mnt/sd to select a book or activate a font.\nTransferMode provides a local HTTP API. Join the hotspot or the same LAN and exchange the six-digit Pairing PIN for an AuthToken. The web page only displays a notice.\n\nChapter 3 - Sleep\nClose any dialog first. Hold Middle for two seconds to go home. Holding Right for two seconds puts the device to sleep by default. Choose a standby image under Power & Standby. For long-term storage, choose Storage Clear under Display to leave the screen white and put the device to sleep.\n",
+      "body": "InkSlip Quick Guide\n\nChapter 1 - Open a book\nTap Middle for the previous item or Right for the next. Hold for about one second and release Middle to go back or Right to confirm. In Files, select a TXT file and confirm Open.\nTap Middle or Right to turn pages. Hold Right for the reader menu. Choose Chapters, Jump, Typography, Books or Add Bookmark. Check Encoding under Typography if the text looks garbled.\n\nChapter 2 - Books and fonts\nCopy UTF-8 text to /books/ and .rfnt fonts to /fonts/ on your MicroSD card. Start with the card inserted. In Files, open /mnt/sd to select a book or activate a font.\nTransferMode provides a local HTTP API and Web Console. Join the hotspot or the same LAN and exchange the six-digit Pairing PIN for an AuthToken to manage files, fonts, and settings.\n\nChapter 3 - Sleep\nClose any dialog first. Hold Middle for two seconds to go home. Holding Right for two seconds puts the device to sleep by default. Choose a standby image under Power & Standby. For long-term storage, choose Storage Clear under Display to leave the screen white and put the device to sleep.\n",
       "fallbackLines": [
         "InkSlip E-Paper Reader Guide",
         "Tap Middle / Right to turn pages",
@@ -333,15 +305,13 @@
     "common": {
       "appTitle": "InkSlip",
       "appSubtitle": "E-Paper Reader Console",
-      "httpNotice": "HTTP | Trusted LAN or device hotspot only",
+      "switchToLight": "Light mode",
+      "switchToDark": "Dark mode",
       "refresh": "Refresh",
       "cancel": "Cancel",
       "confirm": "Confirm",
       "save": "Save",
-      "clear": "Clear",
-      "delete": "Delete",
       "close": "Close",
-      "on": "On",
       "off": "Off",
       "loading": "Loading...",
       "connError": "Cannot reach device. Check Wi-Fi connection.",
@@ -349,7 +319,6 @@
     },
     "auth": {
       "pinTitle": "Pair Device",
-      "pinBadge": "6-Digit",
       "pinDesc": "Enter the 6-digit Pairing PIN shown on the device TransferMode screen (keep leading zeros).",
       "pinNote": "Local LAN or device hotspot only. AuthToken is kept in page memory for this session.",
       "pinPlaceholder": "6-digit PIN",
@@ -364,13 +333,18 @@
       "lockSession": "Lock Session"
     },
     "nav": {
-      "overview": "Overview",
-      "library": "Library",
       "files": "Files",
+      "fonts": "Fonts",
+      "standby": "Standby",
+      "device": "Device",
       "settings": "Settings"
     },
     "overview": {
       "statusTitle": "Device Status",
+      "quickActions": "Quick Actions",
+      "groupRoutine": "Routine",
+      "groupMaintenance": "Maintenance & Power",
+      "descDevice": "Inspect device status and the live screen, and upgrade firmware on supported boards.",
       "modeLan": "LAN",
       "modeAp": "Hotspot",
       "modeConnecting": "Connecting",
@@ -379,7 +353,6 @@
       "syncTimeHint": "Write browser UTC time to the device clock",
       "timeSynced": "Time synced",
       "timeFail": "Time sync failed. Please retry.",
-      "softClockOnly": "Software clock synced. External RTC write unverified.",
       "online": "Connected",
       "transferMode": "TransferMode",
       "offline": "Disconnected",
@@ -393,15 +366,7 @@
       "sdCard": "SD Card",
       "sdMounted": "Mounted",
       "sdNone": "No Card",
-      "flashStorage": "Internal Storage",
-      "badgeSd": "SD",
-      "badgeFlash": "Flash",
       "freeHeap": "Free Heap",
-      "activeFont": "Active Font",
-      "indoorEnv": "Indoor Env",
-      "diagStat": "Refresh / Read",
-      "nowReading": "Now Reading",
-      "noActiveBook": "No local book open (built-in guide)",
       "uptimeHm": {
         "params": ["h:number", "m:number"],
         "template": "{h}h {m}m"
@@ -409,15 +374,10 @@
       "uptimeM": {
         "params": ["m:number"],
         "template": "{m}m"
-      },
-      "diagSummary": {
-        "params": ["full:number", "partial:number", "min:number"],
-        "template": "F{full} / P{partial} | {min}m"
       }
     },
     "screen": {
       "title": "Live Screen",
-      "sub": "1-Bit Framebuffer",
       "refresh": "Refresh Screen",
       "exportPng": "Export PNG",
       "unavailable": "Framebuffer unavailable",
@@ -426,7 +386,6 @@
       "empty": "Click Refresh Screen to capture the current device display"
     },
     "actions": {
-      "fullClean": "Full Clean Now",
       "exitTransfer": "Exit Transfer",
       "sleep": "Enter Standby",
       "storageClear": "Storage Clear",
@@ -435,11 +394,10 @@
       "cfmClearCacheTitle": "Clear PageIndex Cache",
       "cfmClearCacheMsg": "Clears cached pagination indexes in /var/cache/idx. Books and reading progress are kept. Continue?",
       "clearCacheOk": "Cache clear queued on device",
-      "sent": "Command sent to device",
       "disconnectNote": "Device executing command. Wi-Fi will disconnect shortly.",
       "fail": "Failed to send command. Check connection.",
-      "cfmExitTitle": "Exit Transfer Mode",
-      "cfmExitMsg": "The device will turn off Wi-Fi and leave Transfer Mode. This page will disconnect. Continue?",
+      "cfmExitTitle": "Exit TransferMode",
+      "cfmExitMsg": "The device will turn off Wi-Fi and leave TransferMode. This page will disconnect. Continue?",
       "cfmSleepTitle": "Enter Standby",
       "cfmSleepMsg": "Progress and settings will be saved before deep sleep. Press the Left (Reset) key to wake. Continue?",
       "cfmStorageClearTitle": "Storage Clear",
@@ -449,109 +407,40 @@
     },
     "weather": {
       "cardTitle": "Outdoor Weather Cache",
-      "noData": "No outdoor weather synced yet",
-      "editBtn": "Edit / 3-Day",
-      "quickSyncBtn": "Quick Sync",
-      "modalTitle": "Edit & Sync Outdoor Weather",
       "lblCity": "City",
       "phCity": "e.g. Shanghai",
       "lblCond": "Condition",
-      "phCond": "e.g. Clear",
       "lblTemp": "Temperature (C)",
       "lblMin": "Low (C)",
       "lblMax": "High (C)",
-      "lblRange": "Low / High (C)",
       "lblHumi": "Humidity (%)",
       "hint": "Pushes weather data immediately to the device weather view.",
-      "autoBtn": "Auto Fetch",
-      "fetching": "Fetching...",
-      "autoOk": "Fetched current weather and 3-day forecast",
-      "autoFail": "Fetch failed. Check network or city name.",
-      "forecastTitle": "3-Day Forecast (optional)",
-      "forecastHint": "Day / Cond / Low / High",
       "syncBtn": "Sync Weather to Device",
       "syncOk": "Weather synced to device",
-      "syncFail": "Weather sync failed. Please retry.",
-      "humiShort": {
-        "params": ["humi:string"],
-        "template": "RH {humi}%"
-      }
+      "syncFail": "Weather sync failed. Please retry."
     },
     "transfer": {
-      "title": "Quick Transfer",
-      "desc": "TXT books upload to /books/ (or /mnt/sd/books/ when SD is mounted); .rfnt External Fonts upload to /fonts/.",
-      "dropHint": "Click or drop .txt / .rfnt files here",
-      "dropSub": "Sequential atomic upload. Existing files are never overwritten.",
-      "autoUtf8Label": "Preview TXT and convert to UTF-8 before upload",
-      "encodingTitle": "Text Encoding",
-      "sourceEncoding": "Source Encoding",
-      "encodingAuto": "Auto Detect",
-      "encodingLikely": "likely",
-      "previewMeta": "Opening preview  /  UTF-8 output (no BOM, LF line endings)",
-      "uploadOriginal": "Upload Original Bytes",
-      "decodeFailed": "Read or conversion failed. Switch encoding or upload original bytes.",
-      "decodeInvalid": "Cannot decode text with this encoding. Choose another or upload original.",
-      "decodeBinary": "Possible binary file. Verify encoding or upload original.",
-      "decodeUnsupported": "UTF-32 is unsupported. Upload original or convert to UTF-8 locally first.",
-      "converting": "Converting...",
-      "confirmNext": "Confirm and Continue",
       "emptyFile": "Empty file",
-      "uploadBtn": "Upload to Device",
-      "pickFile": "Select a file first",
       "uploading": "Uploading...",
       "uploadOk": "Upload complete",
-      "uploadFail": "Upload failed. Check free space and connection.",
-      "conflict": "File already exists. Rename and retry.",
-      "transcodedNote": {
-        "params": ["enc:string"],
-        "template": "Converted from {enc} to UTF-8"
-      },
-      "uploadCount": {
-        "params": ["n:number"],
-        "one": "Upload ({n} file)",
-        "other": "Upload ({n} files)"
-      },
-      "uploadingIdx": {
-        "params": ["cur:number", "total:number", "pct:number"],
-        "template": "Uploading {cur}/{total} ({pct}%)..."
-      }
+      "uploadFail": "Upload failed. Check free space and connection."
     },
     "library": {
-      "title": "Library & Fonts",
-      "tabBooks": "Bookshelf",
-      "tabFonts": "External Fonts",
-      "subAll": "Books",
-      "subTrash": "Trash",
-      "searchBooks": "Search title or path",
-      "uploadTxt": "Upload TXT",
-      "emptyBooks": "No TXT books found. Upload one above.",
-      "emptyTrash": "Trash is empty (.txt.del files appear here).",
       "manageBookmarks": "Bookmarks",
       "bookmarksTitle": "Bookmarks & Progress",
-      "bookmarksEmpty": "No bookmarks saved for this book",
-      "bookmarksClearAll": "Clear All Bookmarks",
-      "bookmarkDeleted": "Bookmark removed",
-      "bookmarksCleared": "All bookmarks cleared",
-      "resetProgress": "Reset Progress to 0%",
-      "progressResetOk": "Reading progress reset",
-      "bookmarksCount": {
-        "params": ["n:number"],
-        "one": "{n} bookmark",
-        "other": "{n} bookmarks"
-      },
-      "progressFmt": {
-        "params": ["pct:number"],
-        "template": "{pct}% read"
-      },
+      "resetProgress": "Clear Progress & Bookmarks",
+      "progressResetOk": "Reading progress and bookmarks cleared",
       "resetProgressCfm": {
         "params": ["name:string"],
-        "template": "Reset reading progress of \"{name}\" to 0%? Bookmarks will be kept."
+        "template": "Clear saved reading progress and all bookmarks for \"{name}\"?"
       }
     },
     "files": {
       "title": "File Browser",
-      "storageSd": "SD Card (/mnt/sd)",
-      "storageFlash": "Internal Storage (/)",
+      "desc": "Browse books and fonts on internal storage and the SD card, upload files, sort, and organize folders.",
+      "sortAsc": "Ascending",
+      "sortDesc": "Descending",
+      "moreActions": "More actions",
       "rootBooks": "Books",
       "rootFonts": "Fonts",
       "rootSd": "SD Card",
@@ -561,27 +450,14 @@
       "mkdirHint": "Enter new folder name (no / or \\)",
       "uploadHere": "Upload Here",
       "newFolder": "New Folder",
-      "up": "Up",
       "search": "Filter current directory",
-      "filterAll": "All",
-      "filterBooks": "TXT",
-      "filterFonts": "Fonts",
-      "filterTrash": "Trash",
       "sortName": "Name",
       "sortSize": "Size",
-      "sortType": "Type",
       "emptyDir": "Empty folder. Drop files here to upload.",
       "noMatch": "No matching items",
-      "badgeActive": "In Use",
-      "badgeDeleted": "Deleted",
-      "badgeFont": "Font",
       "badgeDir": "Folder",
-      "actMore": "More Actions",
-      "actPreview": "Preview",
       "actDownload": "Download",
       "actRename": "Rename / Move",
-      "actRestore": "Restore",
-      "actDelete": "Move to Trash",
       "actPurge": "Delete Permanently",
       "mkdirTitle": "New Folder",
       "mkdirPlaceholder": "Folder name (no /)",
@@ -591,35 +467,16 @@
       "renameHint": "Enter a new name or a full path starting with / on the same storage.",
       "renameOk": "Path updated",
       "renameFail": "Rename failed. Check for conflicts, invalid path, or active file.",
-      "previewFail": "Preview failed",
       "downloadFail": "Download failed. Please retry.",
-      "cfmSoftDelTitle": "Move to Trash",
       "cfmPurgeTitle": "Delete Permanently",
       "cfmRmdirTitle": "Delete Empty Folder",
-      "softDeleted": "Moved to trash (.txt.del, recoverable)",
       "delFail": "Delete failed. Check if the file is in use.",
       "purged": "Permanently deleted",
-      "restored": "File restored",
-      "restoreFail": "Restore failed. A file with that name may already exist.",
-      "dirNotEmpty": "Folder is not empty",
-      "inUse": "File is active and cannot be modified",
       "dropOverlay": "Drop files to upload to this folder",
-      "spaceFmt": {
-        "params": ["used:string", "total:string", "pct:number"],
-        "template": "{used} / {total} used ({pct}%)"
-      },
       "itemCount": {
         "params": ["n:number"],
         "one": "{n} item",
         "other": "{n} items"
-      },
-      "previewTrunc": {
-        "params": ["total:string"],
-        "template": "Showing first 4 KB of {total}"
-      },
-      "cfmSoftDel": {
-        "params": ["name:string"],
-        "template": "Move \"{name}\" to trash (.txt.del)? Bookmarks and progress are preserved."
       },
       "cfmPurge": {
         "params": ["name:string"],
@@ -632,36 +489,28 @@
     },
     "fonts": {
       "title": "External Fonts (/fonts/*.rfnt)",
+      "pageDesc": "Manage external fonts in /fonts/ and switch the reading and UI fonts independently.",
       "desc": "Reading font defaults to /usr/fonts/ and UI font defaults to the embedded Emergency Font; either falls back to Emergency Font if missing or invalid. Upload .rfnt files to switch reading and UI fonts independently.",
-      "uploadTarget": "Upload To",
-      "nameTooLong": "Font filenames including extension must fit within 40 UTF-8 bytes.",
+      "nameTooLong": "Font filenames including extension must fit within 63 UTF-8 bytes.",
       "uploadBtn": "Upload .rfnt Font",
       "uploadOk": "Font uploaded to /fonts/",
-      "defaultName": "System Default Font",
       "badgeDefault": "Default",
       "badgeInvalid": "Invalid",
       "installSystem": "Restore System Font",
       "cfmInstallSystemTitle": "Restore System Default Font",
       "cfmInstallSystemMsg": "Validates and installs fusion12.rfnt from /mnt/sd/fonts/ or /fonts/ into /usr/fonts/. Continue?",
       "installSystemOk": "System default font installed and verified",
-      "defaultDesc": "Located in /usr/fonts/ (falls back to Emergency Font)",
-      "active": "Active",
-      "use": "Use",
       "activeReading": "Reading",
       "activeUi": "UI",
       "useReading": "Use for Reading",
       "useUi": "Use for UI",
       "empty": "No .rfnt External Fonts found in /fonts/",
       "switched": "Font selection saved",
-      "switchFail": "Failed to switch font. Verify the file is valid.",
-      "meta": {
-        "params": ["px:number", "glyphs:number"],
-        "template": "{px} px | {glyphs} glyphs"
-      }
+      "switchFail": "Failed to switch font. Verify the file is valid."
     },
     "standby": {
       "cardTitle": "Memo Slip & Standby Wallpaper",
-      "cardSub": "Bistable Standby",
+      "desc": "Edit the standby memo slip, 1-bit wallpaper, and cached outdoor weather.",
       "tabMemo": "Memo Slip",
       "tabWallpaper": "Wallpaper",
       "memoTitleLbl": "Title (optional)",
@@ -679,7 +528,6 @@
         "params": ["used:number", "max:number"],
         "template": "{used} / {max} B"
       },
-      "memoHasData": "Slip Saved",
       "wallPickBtn": "Pick Image (Offline 1-Bit Dither)",
       "wallDitherLbl": "Dither",
       "wallOptAtkinson": "Atkinson (Crisp Vintage)",
@@ -692,7 +540,6 @@
       "wallUploaded": "Standby wallpaper uploaded",
       "wallUploadFail": "Wallpaper upload failed. Check size and connection.",
       "wallCleared": "Custom standby wallpaper removed",
-      "wallHasData": "Wallpaper Saved",
       "wallEmptyHint": "Pick a local image to dither offline to 1-bit monochrome and upload.",
       "cfmWallClearTitle": "Clear Custom Wallpaper",
       "cfmWallClearMsg": "Deletes the saved standby wallpaper from the device. Continue?",
@@ -707,10 +554,23 @@
     },
     "settings": {
       "title": "Device Settings",
+      "desc": "Tune reading typography, display refresh, power and hardware, and network sync.",
+      "useBrowserTz": "Use browser timezone",
+      "showPassword": "Show password",
+      "hidePassword": "Hide password",
+      "unsavedLeaveTitle": "Unsaved Settings",
+      "unsavedLeaveMsg": "You have unsaved changes. Switching tabs will discard them. Leave anyway?",
+      "secTypography": "Typography & Language",
+      "secReadingBehavior": "Reading & Startup",
+      "secRefresh": "Refresh & Standby",
+      "secSystemBar": "System Bar Items",
+      "secPowerHardware": "Power & Hardware",
+      "secTimeRegion": "Timezone",
+      "secWifi": "Wi-Fi Connection",
+      "secTimeSync": "Time Sync",
       "tabReading": "Reading",
       "tabHardware": "Hardware",
       "tabNetwork": "Network",
-      "tabSystem": "System",
       "discardBtn": "Discard",
       "saveBtn": "Save Changes",
       "savingBtn": "Saving...",
@@ -726,7 +586,6 @@
         "one": "{count} unsaved change",
         "other": "{count} unsaved changes"
       },
-      "secReading": "Reading & Typography",
       "lblLang": "Language / 界面语言",
       "fontSizeOption": {
         "params": ["size:number"],
@@ -756,12 +615,8 @@
       "optLayoutCmf": "Comfort (Wide Spacing)",
       "optLayoutLrg": "Large",
       "lblSystemBar": "System Bar",
-      "optBarShow": "Show (Chapter / Progress / Time / Battery)",
-      "optBarHide": "Hide (Immersive)",
       "lblKinsoku": "CJK Kinsoku Punctuation",
       "lblWordWrap": "ASCII Word Wrap",
-      "optWrapKeep": "Keep words intact",
-      "optWrapSplit": "Allow arbitrary break",
       "secDisplay": "Display, Keys & Power",
       "lblFullClean": "Full Clean Interval (pages, default 10)",
       "lblInvertDisplay": "Dark Display (White on Black)",
@@ -774,7 +629,7 @@
       "lblLowPowerIdle": "Idle Power Save",
       "lblQuickHold": "Quick Hold Action",
       "optQuickSleep": "Enter Standby",
-      "optQuickTransfer": "Start Transfer Mode",
+      "optQuickTransfer": "Start TransferMode",
       "optQuickClean": "Full Clean Now",
       "lblStartupScreen": "Startup Screen",
       "optStartupLauncher": "Launcher",
@@ -809,7 +664,6 @@
       "lblRightKeyPin": "Right Key Pin",
       "optPinAuto": "Auto-Detect (Recommended)",
       "lblBatCal": "Battery Voltage Calibration (mV, -500..+500)",
-      "secNetwork": "Network & Time",
       "lblSsid": "LAN Wi-Fi SSID (blank = AP only)",
       "phSsid": "Wi-Fi SSID",
       "lblPass": "Wi-Fi Password",
@@ -819,12 +673,7 @@
       "scanWifiBtn": "Scan Wi-Fi",
       "scanningWifi": "Scanning...",
       "scanEmpty": "No Wi-Fi networks found",
-      "scanFail": "Scan failed. Please retry.",
-      "secWebUi": "Console Appearance",
-      "lblTheme": "Color Theme",
-      "themeSystem": "System",
-      "themeLight": "Paper White",
-      "themeDark": "Ink Black"
+      "scanFail": "Scan failed. Please retry."
     },
     "ota": {
       "title": "Wireless Firmware Update (OTA)",
@@ -834,10 +683,6 @@
       "startBtn": "Flash Firmware",
       "cfmTitle": "Confirm Firmware Flash",
       "ok": "Firmware verified. Device is rebooting; reconnect shortly.",
-      "uploading": {
-        "params": ["pct:number"],
-        "template": "Flashing firmware {pct}%..."
-      },
       "cfm": {
         "params": ["name:string", "size:string"],
         "template": "Flash \"{name}\" ({size})? The device will reboot immediately after verification."
@@ -847,22 +692,11 @@
         "template": "OTA failed: {err}"
       }
     },
-    "backup": {
-      "title": "Config Backup & Restore",
-      "desc": "Export reading, hardware, and network settings as JSON (Wi-Fi password is never exported).",
-      "exportBtn": "Export JSON",
-      "importBtn": "Import JSON",
-      "exportOk": "Config JSON exported",
-      "importOk": "Config imported and applied to device",
-      "importFail": "Invalid config JSON or save failed"
-    },
     "aria": {
       "sidebar": "Sidebar",
       "primaryNav": "Primary",
       "mobileNav": "Primary Mobile",
-      "removeFile": "Remove file",
-      "clearSearch": "Clear search",
-      "close": "Close"
+      "clearSearch": "Clear search"
     }
   }
 }

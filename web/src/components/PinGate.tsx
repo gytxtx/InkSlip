@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
 import { ApiError, authenticate, MOCK_ENABLED } from '../api';
-import { SUPPORTED_LOCALES, type ExtraMessages, type LocaleCode, type Messages } from '../i18n';
+import { SUPPORTED_LOCALES, type LocaleCode, type Messages } from '../i18n';
 import type { ThemeMode } from '../types';
 import { Globe, Lock, Moon, Sun } from './Icons';
 import { Button, IconButton } from './ui/Button';
 
 interface PinGateProps {
   t: Messages;
-  extra: ExtraMessages;
   locale: LocaleCode;
   theme: ThemeMode;
   onToggleLocale: () => void;
@@ -17,7 +16,6 @@ interface PinGateProps {
 
 export function PinGate({
   t,
-  extra,
   locale,
   theme,
   onToggleLocale,
@@ -30,7 +28,7 @@ export function PinGate({
   const [lockSec, setLockSec] = useState(0);
 
   const nextLocale = SUPPORTED_LOCALES.find((l) => l.code !== locale) ?? SUPPORTED_LOCALES[0];
-  const nextThemeLabel = theme === 'dark' ? extra.themeLight : extra.themeDark;
+  const nextThemeLabel = theme === 'dark' ? t.common.switchToLight : t.common.switchToDark;
 
   useEffect(() => {
     if (!MOCK_ENABLED) return;

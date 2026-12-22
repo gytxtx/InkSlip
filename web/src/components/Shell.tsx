@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { SUPPORTED_LOCALES, type ExtraMessages, type LocaleCode, type Messages } from '../i18n';
+import { SUPPORTED_LOCALES, type LocaleCode, type Messages } from '../i18n';
 import type { NavTab, ThemeMode } from '../types';
 import {
   Cpu,
@@ -21,19 +21,18 @@ export interface NavItem {
   icon: ComponentChildren;
 }
 
-export function buildNavItems(t: Messages, extra: ExtraMessages): NavItem[] {
+export function buildNavItems(t: Messages): NavItem[] {
   return [
     { id: 'files', label: t.nav.files, icon: <Folder size={17} /> },
-    { id: 'fonts', label: extra.navFonts, icon: <Type size={17} /> },
-    { id: 'standby', label: extra.navStandby, icon: <Image size={17} /> },
-    { id: 'device', label: extra.navDevice, icon: <Cpu size={17} /> },
+    { id: 'fonts', label: t.nav.fonts, icon: <Type size={17} /> },
+    { id: 'standby', label: t.nav.standby, icon: <Image size={17} /> },
+    { id: 'device', label: t.nav.device, icon: <Cpu size={17} /> },
     { id: 'settings', label: t.nav.settings, icon: <Settings2 size={17} /> },
   ];
 }
 
 interface SidebarProps {
   t: Messages;
-  extra: ExtraMessages;
   locale: LocaleCode;
   theme: ThemeMode;
   activeTab: NavTab;
@@ -48,13 +47,12 @@ function nextLocaleLabel(locale: LocaleCode): string {
   return (SUPPORTED_LOCALES.find((item) => item.code !== locale) ?? SUPPORTED_LOCALES[0]).nativeName;
 }
 
-function nextThemeLabel(theme: ThemeMode, extra: ExtraMessages): string {
-  return theme === 'dark' ? extra.themeLight : extra.themeDark;
+function nextThemeLabel(theme: ThemeMode, t: Messages): string {
+  return theme === 'dark' ? t.common.switchToLight : t.common.switchToDark;
 }
 
 export function Sidebar({
   t,
-  extra,
   locale,
   theme,
   activeTab,
@@ -64,7 +62,7 @@ export function Sidebar({
   onToggleLocale,
   onLock,
 }: SidebarProps) {
-  const items = buildNavItems(t, extra);
+  const items = buildNavItems(t);
   return (
     <aside class="sidebar" aria-label={t.aria.sidebar}>
       <div class="brand">
@@ -90,7 +88,7 @@ export function Sidebar({
       <div class="side-foot">
         <button type="button" class="nav-item" onClick={onToggleTheme}>
           {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-          <span>{nextThemeLabel(theme, extra)}</span>
+          <span>{nextThemeLabel(theme, t)}</span>
         </button>
         <button type="button" class="nav-item" onClick={onToggleLocale}>
           <Globe size={15} />
@@ -107,7 +105,6 @@ export function Sidebar({
 
 interface MobileHeaderProps {
   t: Messages;
-  extra: ExtraMessages;
   locale: LocaleCode;
   theme: ThemeMode;
   board?: string;
@@ -119,7 +116,6 @@ interface MobileHeaderProps {
 
 export function MobileHeader({
   t,
-  extra,
   locale,
   theme,
   board,
@@ -135,10 +131,10 @@ export function MobileHeader({
         <span class="brand-meta">{board || t.common.appSubtitle}</span>
       </div>
       <div class="mobile-actions">
-        <IconButton label={extra.quickActions} onClick={onOpenQuick}>
+        <IconButton label={t.overview.quickActions} onClick={onOpenQuick}>
           <SlidersHorizontal size={17} />
         </IconButton>
-        <IconButton label={nextThemeLabel(theme, extra)} onClick={onToggleTheme}>
+        <IconButton label={nextThemeLabel(theme, t)} onClick={onToggleTheme}>
           {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
         </IconButton>
         <IconButton label={nextLocaleLabel(locale)} onClick={onToggleLocale}>
@@ -154,16 +150,14 @@ export function MobileHeader({
 
 export function MobileTabs({
   t,
-  extra,
   activeTab,
   onSelect,
 }: {
   t: Messages;
-  extra: ExtraMessages;
   activeTab: NavTab;
   onSelect: (tab: NavTab) => void;
 }) {
-  const items = buildNavItems(t, extra);
+  const items = buildNavItems(t);
   return (
     <nav class="mobile-tabs" aria-label={t.aria.mobileNav}>
       {items.map((item) => (

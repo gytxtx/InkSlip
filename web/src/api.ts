@@ -1,6 +1,7 @@
 import {
   API_ENDPOINTS,
   API_HEADERS,
+  API_VERSION,
   PUBLIC_CONFIG_DEFAULTS,
   type ApiEndpointSpec,
   type AuthResponse,
@@ -47,7 +48,6 @@ const mockFiles: Record<string, FsEntry[]> = {
     { name: 'The Little Prince.txt', size: 184320, isDir: false },
     { name: 'Designing Data-Intensive Applications.txt', size: 2457600, isDir: false },
     { name: 'notes', size: 0, isDir: true },
-    { name: 'reading-list.txt.del', size: 8192, isDir: false },
   ],
   '/books/notes': [
     { name: '2026-12-22.txt', size: 4096, isDir: false },
@@ -76,7 +76,7 @@ let mockMemo: MemoSlip = {
 
 function mockSystem(): SystemInfo {
   return {
-    apiVersion: 2, board: 'ESP32-S3 DevKit', caps: 1, wifiMode: 'ap', transferActive: true,
+    apiVersion: API_VERSION, board: 'ESP32-S3 DevKit', caps: 1 | (1 << 4), wifiMode: 'ap', transferActive: true,
     sdMounted: true, timeValid: true, utcSeconds: Math.floor(Date.now() / 1000),
     batteryValid: true, batteryPct: 78, freeHeap: 184320, maxFreeBlock: 131072, uptimeMs: 1000 * 60 * 47,
   };
@@ -90,7 +90,7 @@ function mockFonts(): FontsListResponse {
     activePath: mockActiveFontPath,
     activeUiPath: mockActiveUiFontPath,
     entries: [
-      { path: '/usr/fonts/EmergencyFont.rfnt', size: 14336, system: true, valid: true },
+      { path: '/usr/fonts/fusion12.rfnt', size: 14336, system: true, valid: true },
       { path: '/fonts/NotoSansCJK-Regular.rfnt', size: 7340032, system: false, valid: true },
       { path: '/fonts/SourceHanSerif-Regular.rfnt', size: 6815744, system: false, valid: true },
     ],

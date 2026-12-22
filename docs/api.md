@@ -4,7 +4,7 @@
 
 [API Schema](../schema/api.json) 定义方法、路径、请求头、数据模型和错误码。[配置 Schema](../schema/config.json) 定义字段、类型、权限、范围和默认值。本页说明怎样调用，以及[当前 HTTP 服务](../firmware/src/net/transfer_server.cpp)与契约之间的差异。
 
-**适用范围**　固件已注册 27 条 API 路由。根路径 `GET /` 只显示 Web 管理台未安装的提示。以下示例用于实机联调，AP / STA 传输、断线恢复、栈余量和 OTA 仍需按 [HW-10 至 HW-12](hardware-validation.md) 验证。`native_sim` 不监听 HTTP 端口。
+**适用范围**　固件已注册 27 条 API 路由，根路径 `GET /` 返回内嵌的离线 Web 管理台。以下示例用于实机联调，AP / STA 传输、断线恢复、栈余量和 OTA 仍需按 [HW-10 至 HW-12](hardware-validation.md) 验证。`native_sim` 不监听 HTTP 端口。
 
 ## 连接与配对
 
@@ -53,7 +53,7 @@ Invoke-RestMethod -Uri "$base/api/fs/file?path=$path" -Headers $headers -OutFile
 | `POST /api/system/cache/clear` | 请求清理 `/var/cache/idx` 下的分页索引，保留 BookState |
 | `GET /api/config` | 只返回 `public` 字段 |
 | `PATCH /api/config` | 最多 512 B。`batteryDisplay` 可选 `icon_percent`（默认）、`icon`、`percent` 或 `voltage`。例如 `{"layout":"compact","fontPixelSize":16,"utcOffsetMinutes":480}` |
-| `POST /api/config/reset` | 当前实现重置设置，保留 Wi-Fi 名称、密码、最近书籍路径和偏移 |
+| `POST /api/config/reset` | 重置设置，保留语言、Wi-Fi 名称、密码、最近书籍路径和偏移 |
 | `GET /api/wifi/scan` | 扫描结果 `networks` 最多 12 项 |
 
 配置 PATCH 使用 JSON 布尔值、整数和字符串，枚举使用 Schema 的 `name`。`wifiPass` 只写，`lastBookPath`、`lastBookOffset`、`lastApp` 属于内部字段。未知键、内部字段或非法值会使该次解析失败。`utcOffsetMinutes` 仅用于显示。内部日历以 2020 年为起点，系统接口在边界转换为 Unix 秒。
@@ -78,7 +78,7 @@ Invoke-RestMethod -Uri "$base/api/fs/file?path=$path" -Headers $headers -OutFile
 | `POST /api/fs/upload` | `?path=…` 和一个 multipart 文件。覆盖 MicroSD 文件时需能同时容纳新旧两份 |
 | `POST /api/fs/mkdir` | 当前从 `?path=…` 取新目录路径 |
 | `POST /api/fs/move` | `{"from":"/books/a.txt","to":"/books/b.txt"}`，最多 360 B |
-| `DELETE /api/fs` | `?path=…` 直接删除。Schema 提及的 `soft=1` 当前返回 400，勿依赖回收站 |
+| `DELETE /api/fs` | `?path=…` 直接删除文件或空目录。不支持 `soft=1`，传入时返回 400 |
 | `GET /api/books/state` | `?path=…` 指向书籍文件，返回字节偏移、编码偏好和书签 |
 | `DELETE /api/books/state` | `?path=…`，移除进度和关联索引。应在原书仍可打开时执行，内容相同的副本也可能受影响 |
 | `GET /api/fonts` | 查看阅读与界面活动路径（`activePath`、`activeUiPath`）和字库，依次扫描 `/usr/fonts`、`/fonts`、`/mnt/sd/fonts`，合计最多 16 项 |

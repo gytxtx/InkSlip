@@ -1,13 +1,12 @@
 import type { SystemActionName } from '../api';
 import type { SystemInfo } from '../generated/schema';
-import type { ExtraMessages, Messages } from '../i18n';
+import type { Messages } from '../i18n';
 import { formatBytes, formatUtcTime } from '../utils/format';
 import { Clock3, Eraser, LogOut, Moon, Power, RefreshCw, Trash2 } from './Icons';
 import { Badge } from './ui/Feedback';
 
 export interface DeviceAsideProps {
   t: Messages;
-  extra: ExtraMessages;
   system: SystemInfo | null;
   utcOffsetMinutes: number;
   online: boolean;
@@ -34,7 +33,6 @@ export function wifiModeLabel(system: SystemInfo | null, t: Messages): string {
 
 export function DeviceAsideContent({
   t,
-  extra,
   system,
   utcOffsetMinutes,
   online,
@@ -96,7 +94,7 @@ export function DeviceAsideContent({
       </section>
 
       <section class="aside-card">
-        <div class="aside-title">{extra.groupRoutine}</div>
+        <div class="aside-title">{t.overview.groupRoutine}</div>
         <div class="action-list">
           <button type="button" class="action-item" disabled={busy} onClick={onRefresh}>
             <RefreshCw size={15} />
@@ -134,7 +132,7 @@ export function DeviceAsideContent({
 
         <div class="aside-divider" />
 
-        <div class="aside-title">{extra.groupMaintenance}</div>
+        <div class="aside-title">{t.overview.groupMaintenance}</div>
         <div class="action-list">
           <button type="button" class="action-item" disabled={busy} onClick={onClearCache}>
             <Trash2 size={15} />

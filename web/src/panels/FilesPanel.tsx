@@ -34,26 +34,25 @@ import { CardFoot } from '../components/ui/Card';
 import { EmptyState, ProgressBar, StatGrid } from '../components/ui/Feedback';
 import { Dialog } from '../components/ui/Overlay';
 import { Segmented, type TabItem } from '../components/ui/Tabs';
-import type { BookStateResponse, FsEntry } from '../generated/schema';
-import type { ExtraMessages, Messages } from '../i18n';
+import { VFS_POLICY, type BookStateResponse, type FsEntry } from '../generated/schema';
+import type { Messages } from '../i18n';
 import type { ConfirmState, ToastTone } from '../types';
 import { fileBaseName, formatBytes, joinVfsPath } from '../utils/format';
 
 interface FilesPanelProps {
   t: Messages;
-  extra: ExtraMessages;
   sdMounted: boolean;
   onToast: (text: string, tone?: ToastTone) => void;
   onConfirm: (dialog: ConfirmState) => void;
 }
 
-const ROOTS = ['/books', '/fonts', '/mnt/sd'] as const;
+const ROOTS = VFS_POLICY.userRoots;
 type RootPath = (typeof ROOTS)[number];
 type SortKey = 'name' | 'size';
 type SortDir = 'asc' | 'desc';
 
-export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPanelProps) {
-  const [dir, setDir] = useState('/books');
+export function FilesPanel({ t, sdMounted, onToast, onConfirm }: FilesPanelProps) {
+  const [dir, setDir] = useState<string>(ROOTS[0]);
   const [entries, setEntries] = useState<FsEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState('');
@@ -71,7 +70,7 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
 
   const [bookState, setBookState] = useState<BookStateResponse | null>(null);
   const [actionEntry, setActionEntry] = useState<FsEntry | null>(null);
-  const [pathInput, setPathInput] = useState('/books');
+  const [pathInput, setPathInput] = useState<string>(ROOTS[0]);
   const [pathEditing, setPathEditing] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -225,9 +224,11 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
     ev.preventDefault();
     if (!renameTarget) return;
     const name = renameName.trim();
-    if (!name || name.includes('/') || name.includes('\\')) return;
+    if (!name || name.includes('\\')) return;
+    const from = joinVfsPath(dir, renameTarget.name);
+    const to = name.startsWith('/') ? name : joinVfsPath(dir, name);
     try {
-      await moveFs(joinVfsPath(dir, renameTarget.name), joinVfsPath(dir, name));
+      await moveFs(from, to);
       setRenameTarget(null);
       setRenameName('');
       onToast(t.files.renameOk, 'ok');
@@ -306,7 +307,7 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
     setRenameName(entry.name);
   }
 
-  const activeRoot = ROOTS.find((root) => dir === root || dir.startsWith(`${root}/`)) ?? '/books';
+  const activeRoot = ROOTS.find((root) => dir === root || dir.startsWith(`${root}/`)) ?? ROOTS[0];
   const segments = pathSegments(dir);
 
   const rootItems: TabItem<RootPath>[] = ROOTS.map((root) => {
@@ -438,7 +439,7 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
           type="button"
           class="row-sort"
           data-active={sortBy === 'name'}
-          aria-label={`${t.files.sortName} - ${sortDir === 'asc' ? extra.sortAsc : extra.sortDesc}`}
+          aria-label={`${t.files.sortName} - ${sortDir === 'asc' ? t.files.sortAsc : t.files.sortDesc}`}
           onClick={() => toggleSort('name')}
         >
           <span>{t.files.sortName}</span>
@@ -448,7 +449,7 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
           type="button"
           class="row-sort row-sort--end row-sort--size"
           data-active={sortBy === 'size'}
-          aria-label={`${t.files.sortSize} - ${sortDir === 'asc' ? extra.sortAsc : extra.sortDesc}`}
+          aria-label={`${t.files.sortSize} - ${sortDir === 'asc' ? t.files.sortAsc : t.files.sortDesc}`}
           onClick={() => toggleSort('size')}
         >
           <span>{t.files.sortSize}</span>
@@ -515,7 +516,7 @@ export function FilesPanel({ t, extra, sdMounted, onToast, onConfirm }: FilesPan
                 </div>
                 <div class="row-actions row-actions--mobile">
                   <IconButton
-                    label={`${extra.moreActions} - ${entry.name}`}
+                    label={`${t.files.moreActions} - ${entry.name}`}
                     onClick={() => setActionEntry(entry)}
                   >
                     <MoreHorizontal size={17} />

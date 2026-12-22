@@ -5,7 +5,6 @@ import type { NetworkTabProps } from './types';
 
 export function NetworkTab({
   t,
-  extra,
   draft,
   setField,
   wifiPass,
@@ -21,7 +20,7 @@ export function NetworkTab({
     <>
       <p class="note">{t.settings.networkHint}</p>
       <div class="form-grid">
-        <FieldGroup title={extra.secWifi} />
+        <FieldGroup title={t.settings.secWifi} />
 
         <TextField
           label={t.settings.lblSsid}
@@ -46,7 +45,7 @@ export function NetworkTab({
               onInput={(event) => onWifiPassChange(event.currentTarget.value)}
             />
             <IconButton
-              label={showPass ? extra.hidePassword : extra.showPassword}
+              label={showPass ? t.settings.hidePassword : t.settings.showPassword}
               onClick={onToggleShowPass}
             >
               {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
@@ -91,7 +90,7 @@ export function NetworkTab({
           )}
         </div>
 
-        <FieldGroup title={extra.secTimeSync} />
+        <FieldGroup title={t.settings.secTimeSync} />
 
         <TextField
           label={t.settings.lblNtp}

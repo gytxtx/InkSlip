@@ -12,7 +12,7 @@ import { Button } from '../components/ui/Button';
 import { Banner } from '../components/ui/Feedback';
 import { ConfirmDialog, Dialog, Toast } from '../components/ui/Overlay';
 import type { PublicConfig } from '../generated/schema';
-import type { ExtraMessages, LocaleCode, Messages } from '../i18n';
+import type { LocaleCode, Messages } from '../i18n';
 import { DevicePanel } from '../panels/DevicePanel';
 import { FilesPanel } from '../panels/FilesPanel';
 import { FontsPanel } from '../panels/FontsPanel';
@@ -24,7 +24,6 @@ import { useNotifications } from './useNotifications';
 
 interface ConsoleProps {
   t: Messages;
-  extra: ExtraMessages;
   locale: LocaleCode;
   theme: ThemeMode;
   onToggleLocale: () => void;
@@ -58,7 +57,6 @@ const ACTION_META: Record<
 
 export function Console({
   t,
-  extra,
   locale,
   theme,
   onToggleLocale,
@@ -97,8 +95,8 @@ export function Console({
       if (next === tab) return;
       if (tab === 'settings' && settingsDirty) {
         ask({
-          title: extra.unsavedLeaveTitle,
-          message: extra.unsavedLeaveMsg,
+          title: t.settings.unsavedLeaveTitle,
+          message: t.settings.unsavedLeaveMsg,
           danger: true,
           onConfirm: () => {
             setSettingsDirty(false);
@@ -109,7 +107,7 @@ export function Console({
       }
       setTab(next);
     },
-    [ask, extra.unsavedLeaveMsg, extra.unsavedLeaveTitle, settingsDirty, tab],
+    [ask, t.settings.unsavedLeaveMsg, t.settings.unsavedLeaveTitle, settingsDirty, tab],
   );
 
   const handleSyncTime = useCallback(async () => {
@@ -172,16 +170,15 @@ export function Console({
   );
 
   const pageMeta: Record<NavTab, { title: string; description: string }> = {
-    files: { title: t.files.title, description: extra.descFiles },
-    fonts: { title: t.library.tabFonts, description: extra.descFonts },
-    standby: { title: t.standby.cardTitle, description: extra.descStandby },
-    device: { title: t.overview.statusTitle, description: extra.descDevice },
-    settings: { title: t.settings.title, description: extra.descSettings },
+    files: { title: t.files.title, description: t.files.desc },
+    fonts: { title: t.nav.fonts, description: t.fonts.pageDesc },
+    standby: { title: t.standby.cardTitle, description: t.standby.desc },
+    device: { title: t.overview.statusTitle, description: t.overview.descDevice },
+    settings: { title: t.settings.title, description: t.settings.desc },
   };
 
   const asideProps: DeviceAsideProps = {
     t,
-    extra,
     system,
     utcOffsetMinutes: utcOffset,
     online,
@@ -196,7 +193,6 @@ export function Console({
     <div class="app" aria-busy={busy}>
       <MobileHeader
         t={t}
-        extra={extra}
         locale={locale}
         theme={theme}
         board={system?.board}
@@ -209,7 +205,6 @@ export function Console({
       <div class="app-frame">
         <Sidebar
           t={t}
-          extra={extra}
           locale={locale}
           theme={theme}
           activeTab={tab}
@@ -245,7 +240,6 @@ export function Console({
             {tab === 'files' && (
               <FilesPanel
                 t={t}
-                extra={extra}
                 sdMounted={Boolean(system?.sdMounted)}
                 onToast={notify}
                 onConfirm={ask}
@@ -272,7 +266,6 @@ export function Console({
             {tab === 'settings' && (
               <SettingsPanel
                 t={t}
-                extra={extra}
                 onConfigLoaded={handleConfigLoaded}
                 onDirtyChange={setSettingsDirty}
                 onToast={notify}
@@ -285,11 +278,11 @@ export function Console({
         <DeviceAside {...asideProps} />
       </div>
 
-      <MobileTabs t={t} extra={extra} activeTab={tab} onSelect={handleSelectTab} />
+      <MobileTabs t={t} activeTab={tab} onSelect={handleSelectTab} />
 
       {quickOpen && (
         <Dialog
-          title={extra.quickActions}
+          title={t.overview.quickActions}
           closeLabel={t.common.close}
           onClose={() => setQuickOpen(false)}
         >

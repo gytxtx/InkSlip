@@ -34,17 +34,10 @@
       "common": {
         "ok": "确定",
         "cancel": "取消",
-        "confirm": "确认",
         "on": "开启",
         "off": "关闭",
-        "show": "显示",
-        "hide": "隐藏",
         "auto": "自动",
         "run": "执行",
-        "view": "查看",
-        "close": "关闭",
-        "anyKeyClose": "按任意键关闭",
-        "notice": "提示",
         "minutesFmt": "%u 分",
         "secondsFmt": "%u 秒",
         "pagesFmt": "%u 页",
@@ -56,8 +49,7 @@
         "clock": "时钟",
         "weather": "天气",
         "transfer": "传书",
-        "settings": "设置",
-        "hint": "短按: 移动  长按: 打开"
+        "settings": "设置"
       },
       "reader": {
         "toc": "目录",
@@ -68,7 +60,6 @@
         "typeShort": "排版",
         "scanning": "扫描中",
         "noChapter": "暂无章节",
-        "bookmarkAdd": "添加书签",
         "bookmarked": "已加书签",
         "bookmarkRemoved": "已移除书签",
         "bookmarkFull": "书签已满",
@@ -115,13 +106,11 @@
       },
       "files": {
         "title": "文件",
-        "actionTitle": "文件操作",
         "open": "打开",
         "delete": "删除",
         "restore": "恢复",
         "useFont": "设为阅读字库",
         "useUiFont": "设为界面字库",
-        "useDefaultFont": "恢复默认字库",
         "deleteTitle": "删除文件",
         "deleteMsg": "确认删除所选文件？",
         "deleted": "文件已删除",
@@ -129,9 +118,6 @@
         "uiFontActivated": "界面字库已启用",
         "emptyDir": "当前目录为空",
         "dirTag": "目录",
-        "parentDir": "上级目录",
-        "sdRoot": "SD 卡",
-        "flashRoot": "内置存储",
         "hintBackUp": "返回: 上级",
         "tagReading": "在读",
         "tagActive": "启用"
@@ -140,15 +126,12 @@
         "title": "时钟",
         "indoor": "室内",
         "outdoor": "室外",
-        "timeNotSynced": "时间未同步",
-        "swClockTag": "软时",
         "toWeatherHint": "确认切换天气"
       },
       "weather": {
         "title": "天气",
         "noData": "暂无天气数据",
         "syncHint": "请在传书模式同步天气",
-        "indoorFmt": "室内: %s %s",
         "humiFmt": "湿度 %u%%"
       },
       "transfer": {
@@ -166,7 +149,6 @@
       },
       "settings": {
         "title": "设置",
-        "hint": "短按: 移动  长按: 编辑",
         "grpReading": "阅读与排版",
         "grpDisplay": "显示",
         "grpPower": "电源与待机",
@@ -201,8 +183,6 @@
         "sleepNow": "立即休眠",
         "batteryCal": "电量微调",
         "timeZone": "时区",
-        "zoneKeysHint": "短按调整  +1 小时 / +15 分",
-        "zoneConfirmHint": "返回取消  长按确认保存",
         "manualClean": "立即全刷",
         "clearCache": "清理缓存",
         "storageClear": "收纳清屏",
@@ -258,31 +238,23 @@
       },
       "standby": {
         "header": "InkSlip  待机",
-        "batWakeFmt": "电量 %u%%  按左键唤醒",
         "wakeHint": "按左键（重置键）唤醒",
         "noRecentBook": "暂无阅读记录",
         "lowBatTitle": "低电量休眠",
         "lowBatMsg": "电量低于 3.3V，请充电",
-        "memoDefaultTitle": "电子纸条",
-        "memoEmpty": "暂无纸条，可在管理台推送",
-        "sleepConfirmTitle": "进入待机",
-        "sleepConfirmMsg": "进度已保存，准备进入待机",
-        "stay": "取消"
+        "memoDefaultTitle": "电子纸条"
       },
       "device": {
         "title": "设备信息",
         "tagFw": "固件",
         "tagFont": "字库",
         "tagBat": "电量",
-        "tagHeap": "内存",
-        "tagEpd": "刷新",
         "sdReady": "就绪",
         "sdNone": "无卡",
         "fontEmergency": "应急字库"
       },
       "error": {
         "saveFailed": "保存失败，请检查存储",
-        "openFailed": "无法打开文件",
         "deleteFailed": "删除失败，请先关闭当前书籍",
         "readError": "读取失败 - 存储不可用",
         "readErrorHint": "按返回或主页键恢复",
@@ -308,18 +280,17 @@
         "doubleNinth": "重阳节"
       },
       "months": [
-        "正月", "二月", "三月", "四月", "五月", "六月",
-        "七月", "八月", "九月", "十月", "冬月", "腊月"
+        "正月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "冬月", "腊月"
       ],
       "days": [
-        "初一", "初二", "初三", "初四", "初五", "初六", "初七", "初八", "初九", "初十",
-        "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十",
-        "廿一", "廿二", "廿三", "廿四", "廿五", "廿六", "廿七", "廿八", "廿九", "三十"
+        "初一", "初二", "初三", "初四", "初五", "初六", "初七", "初八", "初九", "初十", "十一", "十二",
+        "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十", "廿一", "廿二", "廿三", "廿四",
+        "廿五", "廿六", "廿七", "廿八", "廿九", "三十"
       ]
     },
     "sampleBook": {
       "title": "使用指南",
-      "body": "InkSlip 使用指南\n\n第 1 章 开书与翻页\n短按中键选上一项，短按右键选下一项。按约一秒后松开，中键返回，右键确认。在文件中选中 TXT，再确认打开。\n阅读时短按中键或右键翻页。长按右键打开菜单，可查看目录、跳转、调整排版、进入书库或添加书签。若正文乱码，在排版中检查文本编码。\n\n第 2 章 书籍与字库\n可把 UTF-8 文本放到卡的 /books/，把 .rfnt 字库放到 /fonts/。插卡启动后，在文件中进入 /mnt/sd，选择书籍或启用字库。\n传书模式提供本地 HTTP API。连接设备热点或同一局域网，用六位配对码换取会话令牌。当前网页仅显示提示。\n\n第 3 章 返回与休眠\n先关闭弹窗。按住中键两秒回首页，按住右键两秒默认休眠。待机画面可在设置的电源与待机中选择。长期存放前，在显示设置中选择收纳清屏，屏幕刷白后设备会休眠。\n",
+      "body": "InkSlip 使用指南\n\n第 1 章 开书与翻页\n短按中键选上一项，短按右键选下一项。按约一秒后松开，中键返回，右键确认。在文件中选中 TXT，再确认打开。\n阅读时短按中键或右键翻页。长按右键打开菜单，可查看目录、跳转、调整排版、进入书库或添加书签。若正文乱码，在排版中检查文本编码。\n\n第 2 章 书籍与字库\n可把 UTF-8 文本放到卡的 /books/，把 .rfnt 字库放到 /fonts/。插卡启动后，在文件中进入 /mnt/sd，选择书籍或启用字库。\n传书模式提供本地 HTTP API 与 Web 管理台。连接设备热点或同一局域网，用六位配对码换取会话令牌，即可在网页中管理文件、字库和设置。\n\n第 3 章 返回与休眠\n先关闭弹窗。按住中键两秒回首页，按住右键两秒默认休眠。待机画面可在设置的电源与待机中选择。长期存放前，在显示设置中选择收纳清屏，屏幕刷白后设备会休眠。\n",
       "fallbackLines": [
         "InkSlip 墨水屏阅读器使用指南",
         "短按中键 / 右键  上一页 / 下一页",
@@ -333,15 +304,13 @@
     "common": {
       "appTitle": "InkSlip",
       "appSubtitle": "墨水屏阅读器管理台",
-      "httpNotice": "HTTP | 仅限可信局域网或设备热点使用",
+      "switchToLight": "浅色模式",
+      "switchToDark": "深色模式",
       "refresh": "刷新",
       "cancel": "取消",
       "confirm": "确定",
       "save": "保存",
-      "clear": "清空",
-      "delete": "删除",
       "close": "关闭",
-      "on": "开启",
       "off": "关闭",
       "loading": "加载中...",
       "connError": "无法连接设备，请检查 Wi-Fi 状态",
@@ -349,7 +318,6 @@
     },
     "auth": {
       "pinTitle": "配对连接",
-      "pinBadge": "6 位数字",
       "pinDesc": "请输入设备传书界面显示的 6 位配对码（保留前导 0）。",
       "pinNote": "仅限局域网或设备热点使用，会话令牌仅保存在当前页面内存中。",
       "pinPlaceholder": "6 位配对码",
@@ -364,13 +332,18 @@
       "lockSession": "锁定会话"
     },
     "nav": {
-      "overview": "概览",
-      "library": "书库",
       "files": "文件",
+      "fonts": "字库",
+      "standby": "待机",
+      "device": "设备",
       "settings": "设置"
     },
     "overview": {
       "statusTitle": "设备状态",
+      "quickActions": "快捷操作",
+      "groupRoutine": "常用操作",
+      "groupMaintenance": "维护与电源",
+      "descDevice": "查看设备运行状态与实时屏幕，并在支持的平台上进行固件升级。",
       "modeLan": "局域网",
       "modeAp": "设备热点",
       "modeConnecting": "正在连接",
@@ -379,7 +352,6 @@
       "syncTimeHint": "将浏览器当前 UTC 时间写入设备时钟",
       "timeSynced": "时间已同步",
       "timeFail": "时间同步失败，请重试",
-      "softClockOnly": "仅软件时钟已同步，外部 RTC 写入未确认。",
       "online": "已连接",
       "transferMode": "传书模式",
       "offline": "连接断开",
@@ -393,15 +365,7 @@
       "sdCard": "SD 卡",
       "sdMounted": "已挂载",
       "sdNone": "未插卡",
-      "flashStorage": "内置存储",
-      "badgeSd": "SD",
-      "badgeFlash": "内置",
       "freeHeap": "可用内存",
-      "activeFont": "当前字库",
-      "indoorEnv": "室内温湿度",
-      "diagStat": "刷新 / 阅读",
-      "nowReading": "正在阅读",
-      "noActiveBook": "尚未打开本地书籍（当前为内置指南）",
       "uptimeHm": {
         "params": ["h:number", "m:number"],
         "template": "{h} 时 {m} 分"
@@ -409,15 +373,10 @@
       "uptimeM": {
         "params": ["m:number"],
         "template": "{m} 分"
-      },
-      "diagSummary": {
-        "params": ["full:number", "partial:number", "min:number"],
-        "template": "全刷 {full} / 局刷 {partial} | {min} 分"
       }
     },
     "screen": {
       "title": "实时屏幕",
-      "sub": "1-BIT 帧缓冲",
       "refresh": "刷新画面",
       "exportPng": "导出 PNG",
       "unavailable": "暂未获取到帧缓冲画面",
@@ -426,7 +385,6 @@
       "empty": "点击「刷新画面」获取设备当前屏幕快照"
     },
     "actions": {
-      "fullClean": "立即全刷",
       "exitTransfer": "退出传书",
       "sleep": "进入待机",
       "storageClear": "收纳清屏",
@@ -435,7 +393,6 @@
       "cfmClearCacheTitle": "清理分页索引缓存",
       "cfmClearCacheMsg": "将清理 /var/cache/idx 下的分页索引缓存，不会删除书籍与阅读进度。确定继续？",
       "clearCacheOk": "已提交分页缓存清理任务",
-      "sent": "指令已发送至设备",
       "disconnectNote": "设备正在执行指令，Wi-Fi 连接即将断开。",
       "fail": "指令发送失败，请检查设备连接",
       "cfmExitTitle": "退出传书模式",
@@ -449,109 +406,40 @@
     },
     "weather": {
       "cardTitle": "室外天气缓存",
-      "noData": "尚未同步室外天气",
-      "editBtn": "编辑 / 3 日预报",
-      "quickSyncBtn": "一键拉取同步",
-      "modalTitle": "编辑并同步室外天气",
       "lblCity": "城市",
       "phCity": "例如：上海",
       "lblCond": "天气状况",
-      "phCond": "例如：晴",
       "lblTemp": "当前温度 (C)",
       "lblMin": "最低温 (C)",
       "lblMax": "最高温 (C)",
-      "lblRange": "最低 / 最高 (C)",
       "lblHumi": "相对湿度 (%)",
       "hint": "提交后立即同步到设备天气页与待机信息。",
-      "autoBtn": "自动获取",
-      "fetching": "正在获取...",
-      "autoOk": "已获取实况与 3 日预报",
-      "autoFail": "获取失败，请检查网络连接或城市名",
-      "forecastTitle": "未来 3 日预报（可选）",
-      "forecastHint": "日期 / 天气 / 低温 / 高温",
       "syncBtn": "同步天气到设备",
       "syncOk": "天气已同步到设备",
-      "syncFail": "天气同步失败，请重试",
-      "humiShort": {
-        "params": ["humi:string"],
-        "template": "湿度 {humi}%"
-      }
+      "syncFail": "天气同步失败，请重试"
     },
     "transfer": {
-      "title": "快捷传书",
-      "desc": "TXT 书籍上传至 /books/（已挂载 SD 卡时优先存至 /mnt/sd/books/），.rfnt 外置字库上传至 /fonts/。",
-      "dropHint": "点击选择或拖拽 .txt / .rfnt 文件",
-      "dropSub": "顺序原子写入，已有同名文件不会被覆盖。",
-      "autoUtf8Label": "上传前预览 TXT 并转为 UTF-8",
-      "encodingTitle": "文本编码确认",
-      "sourceEncoding": "源文件编码",
-      "encodingAuto": "自动检测",
-      "encodingLikely": "推测",
-      "previewMeta": "开头预览  /  输出 UTF-8（无 BOM，LF 换行）",
-      "uploadOriginal": "原样上传，不转码",
-      "decodeFailed": "读取或转码失败，请切换编码或选择原样上传。",
-      "decodeInvalid": "无法按当前编码解析文本，请切换其他编码或原样上传。",
-      "decodeBinary": "疑似二进制文件，请确认编码或原样上传。",
-      "decodeUnsupported": "暂不支持 UTF-32，请原样上传或在本地先转为 UTF-8。",
-      "converting": "正在转换...",
-      "confirmNext": "确认并继续",
       "emptyFile": "文件内容为空",
-      "uploadBtn": "上传到设备",
-      "pickFile": "请先选择要上传的文件",
       "uploading": "正在上传...",
       "uploadOk": "上传完成",
-      "uploadFail": "上传失败，请检查存储空间与连接",
-      "conflict": "同名文件已存在，请改名后重试",
-      "transcodedNote": {
-        "params": ["enc:string"],
-        "template": "已从 {enc} 转为 UTF-8"
-      },
-      "uploadCount": {
-        "params": ["n:number"],
-        "one": "上传（{n} 个文件）",
-        "other": "上传（{n} 个文件）"
-      },
-      "uploadingIdx": {
-        "params": ["cur:number", "total:number", "pct:number"],
-        "template": "正在上传 {cur}/{total} ({pct}%)..."
-      }
+      "uploadFail": "上传失败，请检查存储空间与连接"
     },
     "library": {
-      "title": "书库与字库",
-      "tabBooks": "书架",
-      "tabFonts": "外置字库",
-      "subAll": "全部书籍",
-      "subTrash": "回收站",
-      "searchBooks": "搜索书名或路径",
-      "uploadTxt": "上传 TXT",
-      "emptyBooks": "暂无 TXT 书籍，请点击上方按钮上传。",
-      "emptyTrash": "回收站为空（移入回收站的 .txt.del 文件会显示在此）。",
       "manageBookmarks": "书签",
       "bookmarksTitle": "书签与阅读进度",
-      "bookmarksEmpty": "本书暂无书签",
-      "bookmarksClearAll": "清空全部书签",
-      "bookmarkDeleted": "书签已删除",
-      "bookmarksCleared": "已清空本书全部书签",
-      "resetProgress": "重置进度为 0%",
-      "progressResetOk": "阅读进度已重置",
-      "bookmarksCount": {
-        "params": ["n:number"],
-        "one": "{n} 个书签",
-        "other": "{n} 个书签"
-      },
-      "progressFmt": {
-        "params": ["pct:number"],
-        "template": "已读 {pct}%"
-      },
+      "resetProgress": "清除进度与书签",
+      "progressResetOk": "阅读进度与书签已清除",
       "resetProgressCfm": {
         "params": ["name:string"],
-        "template": "将「{name}」的阅读进度重置为 0%？（书签会被保留）"
+        "template": "清除「{name}」的阅读进度与全部书签？"
       }
     },
     "files": {
       "title": "文件浏览",
-      "storageSd": "SD 卡 (/mnt/sd)",
-      "storageFlash": "内置存储 (/)",
+      "desc": "浏览内置存储与 SD 卡中的书籍和字库，支持上传、排序与目录整理。",
+      "sortAsc": "升序",
+      "sortDesc": "降序",
+      "moreActions": "更多操作",
       "rootBooks": "书籍",
       "rootFonts": "字库",
       "rootSd": "SD 卡",
@@ -561,27 +449,14 @@
       "mkdirHint": "输入新目录名称（不能包含 / 或 \\）",
       "uploadHere": "上传到此目录",
       "newFolder": "新建目录",
-      "up": "上级目录",
       "search": "筛选当前目录",
-      "filterAll": "全部",
-      "filterBooks": "TXT",
-      "filterFonts": "字库",
-      "filterTrash": "回收站",
       "sortName": "按名称",
       "sortSize": "按大小",
-      "sortType": "按类型",
       "emptyDir": "当前目录为空，可直接拖拽文件到此处上传。",
       "noMatch": "无匹配项",
-      "badgeActive": "使用中",
-      "badgeDeleted": "可恢复",
-      "badgeFont": "字库",
       "badgeDir": "目录",
-      "actMore": "更多操作",
-      "actPreview": "预览",
       "actDownload": "下载",
       "actRename": "重命名 / 移动",
-      "actRestore": "恢复",
-      "actDelete": "移至回收站",
       "actPurge": "彻底删除",
       "mkdirTitle": "新建目录",
       "mkdirPlaceholder": "输入目录名（不含 /）",
@@ -591,35 +466,16 @@
       "renameHint": "输入新名称，或输入同一存储内以 / 开头的目标路径。",
       "renameOk": "路径已更新",
       "renameFail": "操作失败，目标冲突、路径无效或文件使用中",
-      "previewFail": "无法预览该文件",
       "downloadFail": "下载失败，请重试",
-      "cfmSoftDelTitle": "移至回收站",
       "cfmPurgeTitle": "彻底删除",
       "cfmRmdirTitle": "删除空目录",
-      "softDeleted": "已移至回收站（.txt.del），可随时恢复",
       "delFail": "删除失败，请检查文件是否正在使用",
       "purged": "已彻底删除",
-      "restored": "文件已恢复",
-      "restoreFail": "恢复失败，目标路径可能存在同名文件",
-      "dirNotEmpty": "目录非空，请先清空其中文件",
-      "inUse": "文件正在使用中，无法修改或删除",
       "dropOverlay": "松开鼠标以上传到当前目录",
-      "spaceFmt": {
-        "params": ["used:string", "total:string", "pct:number"],
-        "template": "已用 {used} / {total} ({pct}%)"
-      },
       "itemCount": {
         "params": ["n:number"],
         "one": "{n} 项",
         "other": "{n} 项"
-      },
-      "previewTrunc": {
-        "params": ["total:string"],
-        "template": "仅预览前 4 KB（总计 {total}）"
-      },
-      "cfmSoftDel": {
-        "params": ["name:string"],
-        "template": "将「{name}」移至回收站（.txt.del）？（书签与进度会保留）"
       },
       "cfmPurge": {
         "params": ["name:string"],
@@ -632,36 +488,28 @@
     },
     "fonts": {
       "title": "外置字库 (/fonts/*.rfnt)",
+      "pageDesc": "管理 /fonts/ 下的外置字库，分别切换阅读字库与界面字库或恢复默认字库。",
       "desc": "阅读字库默认加载 /usr/fonts/，界面字库默认使用固件内嵌应急字库；缺失或损坏时均回退至应急字库。上传 .rfnt 后可分别切换阅读字库与界面字库。",
-      "uploadTarget": "上传目标",
-      "nameTooLong": "字库文件名（含扩展名）不能超过 40 个 UTF-8 字节。",
+      "nameTooLong": "字库文件名（含扩展名）不能超过 63 个 UTF-8 字节。",
       "uploadBtn": "上传 .rfnt 字库",
       "uploadOk": "字库已上传至 /fonts/",
-      "defaultName": "系统默认字库",
       "badgeDefault": "默认",
       "badgeInvalid": "校验失败",
       "installSystem": "恢复系统字库",
       "cfmInstallSystemTitle": "恢复系统默认字库",
       "cfmInstallSystemMsg": "将从 /mnt/sd/fonts/fusion12.rfnt 或 /fonts/fusion12.rfnt 校验并安装到 /usr/fonts/。确定继续？",
       "installSystemOk": "系统默认字库已安装并校验通过",
-      "defaultDesc": "位于 /usr/fonts/，缺失时回退至应急字库",
-      "active": "使用中",
-      "use": "启用",
       "activeReading": "阅读中",
       "activeUi": "界面中",
       "useReading": "设为阅读",
       "useUi": "设为界面",
       "empty": "未在 /fonts/ 下找到 .rfnt 外置字库",
       "switched": "字库选择已保存",
-      "switchFail": "字库切换失败，请检查文件是否完整",
-      "meta": {
-        "params": ["px:number", "glyphs:number"],
-        "template": "{px} px | {glyphs} 字形"
-      }
+      "switchFail": "字库切换失败，请检查文件是否完整"
     },
     "standby": {
       "cardTitle": "电子纸条与待机壁纸",
-      "cardSub": "双稳态待机",
+      "desc": "编辑待机时显示的电子纸条、1-bit 壁纸与室外天气缓存。",
       "tabMemo": "电子纸条",
       "tabWallpaper": "待机壁纸",
       "memoTitleLbl": "标题（可选）",
@@ -679,7 +527,6 @@
         "params": ["used:number", "max:number"],
         "template": "{used} / {max} 字节"
       },
-      "memoHasData": "已存纸条",
       "wallPickBtn": "选择本地图片（离线 1-bit 抖动转换）",
       "wallDitherLbl": "抖动算法",
       "wallOptAtkinson": "Atkinson（锐利高对比）",
@@ -692,7 +539,6 @@
       "wallUploaded": "待机壁纸已上传",
       "wallUploadFail": "壁纸上传失败，请检查尺寸与连接",
       "wallCleared": "已移除自定义待机壁纸",
-      "wallHasData": "已存壁纸",
       "wallEmptyHint": "选择本地图片，在浏览器内离线抖动为 1-bit 黑白位图后上传。",
       "cfmWallClearTitle": "清除自定义壁纸",
       "cfmWallClearMsg": "将删除设备中已保存的待机壁纸文件。确定继续？",
@@ -707,10 +553,23 @@
     },
     "settings": {
       "title": "设备设置",
+      "desc": "调整阅读排版、显示刷新、电源硬件与网络同步设置。",
+      "useBrowserTz": "使用浏览器时区",
+      "showPassword": "显示密码",
+      "hidePassword": "隐藏密码",
+      "unsavedLeaveTitle": "有未保存的设置",
+      "unsavedLeaveMsg": "当前页面还有未保存的修改，切换页面将丢弃这些更改。确认离开吗？",
+      "secTypography": "排版与语言",
+      "secReadingBehavior": "翻页与启动",
+      "secRefresh": "刷新与待机",
+      "secSystemBar": "状态栏显示项",
+      "secPowerHardware": "电源与硬件",
+      "secTimeRegion": "时区设置",
+      "secWifi": "Wi-Fi 连接",
+      "secTimeSync": "时间同步",
       "tabReading": "阅读与排版",
       "tabHardware": "硬件与电源",
       "tabNetwork": "网络与时间",
-      "tabSystem": "系统与维护",
       "discardBtn": "撤销更改",
       "saveBtn": "保存设置",
       "savingBtn": "正在保存...",
@@ -726,7 +585,6 @@
         "one": "有 {count} 项未保存更改",
         "other": "有 {count} 项未保存更改"
       },
-      "secReading": "阅读与排版",
       "lblLang": "界面语言 / Language",
       "fontSizeOption": {
         "params": ["size:number"],
@@ -756,12 +614,8 @@
       "optLayoutCmf": "舒适（宽行距）",
       "optLayoutLrg": "大字",
       "lblSystemBar": "系统状态栏",
-      "optBarShow": "显示（章节 / 进度 / 时间 / 电量）",
-      "optBarHide": "隐藏（沉浸阅读）",
       "lblKinsoku": "中文标点避头尾",
       "lblWordWrap": "英文单词换行",
-      "optWrapKeep": "保持单词完整",
-      "optWrapSplit": "允许任意折行",
       "secDisplay": "显示、按键与电源",
       "lblFullClean": "全刷间隔（页，默认 10）",
       "lblInvertDisplay": "深色显示（黑底白字）",
@@ -809,7 +663,6 @@
       "lblRightKeyPin": "右键检测引脚",
       "optPinAuto": "自动检测（推荐）",
       "lblBatCal": "电池电压校准（mV，-500 ~ +500）",
-      "secNetwork": "网络与校时",
       "lblSsid": "局域网 Wi-Fi 名称（留空则仅用热点）",
       "phSsid": "输入 Wi-Fi 名称 (SSID)",
       "lblPass": "Wi-Fi 密码",
@@ -819,12 +672,7 @@
       "scanWifiBtn": "扫描附近 Wi-Fi",
       "scanningWifi": "正在扫描...",
       "scanEmpty": "未扫描到可用 Wi-Fi",
-      "scanFail": "扫描失败，请重试",
-      "secWebUi": "管理台外观",
-      "lblTheme": "颜色主题",
-      "themeSystem": "跟随系统",
-      "themeLight": "纸白",
-      "themeDark": "墨黑"
+      "scanFail": "扫描失败，请重试"
     },
     "ota": {
       "title": "无线固件升级 (OTA)",
@@ -834,10 +682,6 @@
       "startBtn": "开始升级",
       "cfmTitle": "确认刷入固件",
       "ok": "固件校验通过，设备正在重启，请稍后重新连接。",
-      "uploading": {
-        "params": ["pct:number"],
-        "template": "正在写入固件 {pct}%..."
-      },
       "cfm": {
         "params": ["name:string", "size:string"],
         "template": "确认刷入固件「{name}」（{size}）？校验完成后设备将立即重启。"
@@ -847,22 +691,11 @@
         "template": "固件升级失败：{err}"
       }
     },
-    "backup": {
-      "title": "配置备份与恢复",
-      "desc": "将阅读排版、硬件与网络配置导出为 JSON 备份（出于安全考虑，不包含 Wi-Fi 密码）。",
-      "exportBtn": "导出 JSON",
-      "importBtn": "导入 JSON",
-      "exportOk": "配置备份已导出",
-      "importOk": "配置已导入并应用到设备",
-      "importFail": "配置文件格式无效或写入失败"
-    },
     "aria": {
       "sidebar": "侧边导航",
       "primaryNav": "主导航",
       "mobileNav": "底部主导航",
-      "removeFile": "移除文件",
-      "clearSearch": "清空搜索",
-      "close": "关闭"
+      "clearSearch": "清空搜索"
     }
   }
 }

@@ -64,7 +64,7 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
   async function handleUpload(files: File[]) {
     const file = files[0];
     if (!file) return;
-    if (utf8ByteLength(file.name) > 64) {
+    if (utf8ByteLength(file.name) > 63) {
       onToast(t.fonts.nameTooLong, 'err');
       return;
     }

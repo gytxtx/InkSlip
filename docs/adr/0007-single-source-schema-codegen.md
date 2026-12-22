@@ -6,7 +6,7 @@ status: accepted
 
 [ADR-0007](README.md) | [架构蓝图](../architecture-v2.md)
 
-> 本记录描述目标分工。当前路由集中在 TransferServer，网页仅有占位页。已注册的接口及限制见 [HTTP API v2](../api.md)。
+> 本记录描述目标分工。当前路由集中在 TransferServer，Web 管理台为内嵌的离线单文件 SPA。已注册的接口及限制见 [HTTP API v2](../api.md)。
 
 ## 决策
 

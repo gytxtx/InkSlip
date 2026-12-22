@@ -2,13 +2,7 @@ import { useCallback, useEffect, useState } from 'preact/hooks';
 import { clearAuthToken, onUnauthorized } from './api';
 import { Console } from './app/Console';
 import { PinGate } from './components/PinGate';
-import {
-  detectInitialLocale,
-  getExtraMessages,
-  getMessages,
-  saveLocale,
-  type LocaleCode,
-} from './i18n';
+import { detectInitialLocale, getMessages, saveLocale, type LocaleCode } from './i18n';
 import type { ThemeMode } from './types';
 import { applyTheme, detectInitialTheme, saveTheme } from './utils/theme';
 
@@ -18,7 +12,6 @@ export function App() {
   const [authed, setAuthed] = useState(false);
 
   const t = getMessages(locale);
-  const extra = getExtraMessages(locale);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -60,7 +53,6 @@ export function App() {
     return (
       <PinGate
         t={t}
-        extra={extra}
         locale={locale}
         theme={theme}
         onToggleLocale={toggleLocale}
@@ -73,7 +65,6 @@ export function App() {
   return (
     <Console
       t={t}
-      extra={extra}
       locale={locale}
       theme={theme}
       onToggleLocale={toggleLocale}

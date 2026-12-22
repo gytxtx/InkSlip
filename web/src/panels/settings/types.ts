@@ -1,5 +1,5 @@
 import type { PublicConfig, WifiNetwork } from '../../generated/schema';
-import type { ExtraMessages, Messages } from '../../i18n';
+import type { Messages } from '../../i18n';
 
 export type SettingsTabKey = 'reading' | 'display' | 'hardware' | 'network';
 
@@ -7,7 +7,6 @@ export type SetField = <K extends keyof PublicConfig>(key: K, value: PublicConfi
 
 export interface SettingsFormProps {
   t: Messages;
-  extra: ExtraMessages;
   draft: PublicConfig;
   setField: SetField;
 }

@@ -24,7 +24,7 @@ function buildFontOptions(defaultLabel: string, entries: FontEntry[], current: s
   return options;
 }
 
-export function ReadingTab({ t, extra, draft, setField }: SettingsFormProps) {
+export function ReadingTab({ t, draft, setField }: SettingsFormProps) {
   const [fonts, setFonts] = useState<FontEntry[]>([]);
 
   useEffect(() => {
@@ -43,7 +43,7 @@ export function ReadingTab({ t, extra, draft, setField }: SettingsFormProps) {
 
   return (
     <div class="form-grid">
-      <FieldGroup title={extra.secTypography} />
+      <FieldGroup title={t.settings.secTypography} />
 
       <SelectField
         label={t.settings.lblFontSize}
@@ -106,7 +106,7 @@ export function ReadingTab({ t, extra, draft, setField }: SettingsFormProps) {
         onChange={(checked) => setField('wrapAsciiWords', checked)}
       />
 
-      <FieldGroup title={extra.secReadingBehavior} />
+      <FieldGroup title={t.settings.secReadingBehavior} />
 
       <SelectField
         label={t.settings.lblAutoTurn}

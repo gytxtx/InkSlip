@@ -5,7 +5,7 @@ import type { PublicConfig } from '../../generated/schema';
 import { formatUtcOffset } from '../../utils/format';
 import type { SettingsFormProps } from './types';
 
-export function HardwareTab({ t, extra, draft, setField }: SettingsFormProps) {
+export function HardwareTab({ t, draft, setField }: SettingsFormProps) {
   function applyBrowserTimezone() {
     const offset = -new Date().getTimezoneOffset();
     const clamped = Math.max(-720, Math.min(840, Math.round(offset / 15) * 15));
@@ -14,7 +14,7 @@ export function HardwareTab({ t, extra, draft, setField }: SettingsFormProps) {
 
   return (
     <div class="form-grid">
-      <FieldGroup title={extra.secPowerHardware} />
+      <FieldGroup title={t.settings.secPowerHardware} />
 
       <TextField
         label={t.settings.lblAutoSleep}
@@ -69,7 +69,7 @@ export function HardwareTab({ t, extra, draft, setField }: SettingsFormProps) {
         onChange={(checked) => setField('lowPowerIdle', checked)}
       />
 
-      <FieldGroup title={extra.secTimeRegion} />
+      <FieldGroup title={t.settings.secTimeRegion} />
 
       <div class="field">
         <label class="field-label" for="settings-tz-offset">
@@ -87,9 +87,9 @@ export function HardwareTab({ t, extra, draft, setField }: SettingsFormProps) {
             value={draft.utcOffsetMinutes}
             onInput={(event) => setField('utcOffsetMinutes', Number(event.currentTarget.value))}
           />
-          <Button title={extra.useBrowserTz} onClick={applyBrowserTimezone}>
+          <Button title={t.settings.useBrowserTz} onClick={applyBrowserTimezone}>
             <Clock3 size={14} />
-            {extra.useBrowserTz}
+            {t.settings.useBrowserTz}
           </Button>
         </div>
       </div>

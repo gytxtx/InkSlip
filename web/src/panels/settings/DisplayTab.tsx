@@ -2,10 +2,10 @@ import { FieldGroup, SelectField, TextField, ToggleField } from '../../component
 import type { PublicConfig } from '../../generated/schema';
 import type { SettingsFormProps } from './types';
 
-export function DisplayTab({ t, extra, draft, setField }: SettingsFormProps) {
+export function DisplayTab({ t, draft, setField }: SettingsFormProps) {
   return (
     <div class="form-grid">
-      <FieldGroup title={extra.secRefresh} />
+      <FieldGroup title={t.settings.secRefresh} />
 
       <TextField
         label={t.settings.lblFullClean}
@@ -63,7 +63,7 @@ export function DisplayTab({ t, extra, draft, setField }: SettingsFormProps) {
         onChange={(checked) => setField('clockMinimal', checked)}
       />
 
-      <FieldGroup title={extra.secSystemBar} />
+      <FieldGroup title={t.settings.secSystemBar} />
 
       <ToggleField
         full

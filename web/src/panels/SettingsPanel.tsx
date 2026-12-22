@@ -11,7 +11,7 @@ import {
   type PublicConfig,
   type WifiNetwork,
 } from '../generated/schema';
-import type { ExtraMessages, Messages } from '../i18n';
+import type { Messages } from '../i18n';
 import type { ConfirmState, ToastTone } from '../types';
 import { DisplayTab } from './settings/DisplayTab';
 import { HardwareTab } from './settings/HardwareTab';
@@ -21,7 +21,6 @@ import type { SettingsTabKey } from './settings/types';
 
 interface SettingsPanelProps {
   t: Messages;
-  extra: ExtraMessages;
   onConfigLoaded: (cfg: PublicConfig) => void;
   onDirtyChange: (dirty: boolean) => void;
   onToast: (text: string, tone?: ToastTone) => void;
@@ -30,7 +29,6 @@ interface SettingsPanelProps {
 
 export function SettingsPanel({
   t,
-  extra,
   onConfigLoaded,
   onDirtyChange,
   onToast,
@@ -135,7 +133,7 @@ export function SettingsPanel({
     { id: 'network', label: t.settings.tabNetwork },
   ];
 
-  const formProps = { t, extra, draft, setField };
+  const formProps = { t, draft, setField };
 
   return (
     <Card>

@@ -35,7 +35,7 @@
 
 Arduino Core 3.1.2 的 `Updater.cpp` 将镜像按 4096 B 向上取整。暂存起点为 `0x200000 - align4k(候选长度)`，不得低于 `align4k(当前长度)`。历史 438,784 B 版本实机 `ESP.getFreeSketchSpace()` 报告 1,654,784 B。两份 1,044,464 B 的 BIN 对齐后各占 255 扇区，合计 510 扇区，仍余 2 扇区。该值是项目采用的保守单镜像上限，实际还需 ELF 各段可链接、BIN 校验和 678,900 B 预算合格。链接脚本的 IROM 起点是 `0x40201010`，长度 `0xFEFF0`。不能把暂存区大小直接当作可执行程序上限。更新由 eboot 在重启时复制，未提供 A/B 回滚。参考 [Core OTA 文档](https://arduino-esp8266.readthedocs.io/en/3.1.2/ota_updates/readme.html) 与 [文件系统说明](https://arduino-esp8266.readthedocs.io/en/3.1.2/filesystem.html)。
 
-内部 `/etc/config.cfg` 及备份、`/var/state/books` 和 `/var/cache/idx` 分开管理。`/usr/fonts/fusion12.rfnt` 为唯一默认完整字库，`/books/welcome.txt` 为公开测试文本。`/books`、`/fonts` 供用户使用，大书和附加字体优先放只读 `/mnt/sd`。日志与诊断驻 RAM，串口可采集，未预留崩溃专用区。传书模式已有 [HTTP API](api.md)，网页入口仍为占位页。
+内部 `/etc/config.cfg` 及备份、`/var/state/books` 和 `/var/cache/idx` 分开管理。`/usr/fonts/fusion12.rfnt` 为唯一默认完整字库，`/books/welcome.txt` 为公开测试文本。`/books`、`/fonts` 供用户使用，大书和附加字体优先放只读 `/mnt/sd`。日志与诊断驻 RAM，串口可采集，未预留崩溃专用区。传书模式提供 [HTTP API](api.md) 与内嵌的离线 Web 管理台。
 
 ## 构建与打包
 
