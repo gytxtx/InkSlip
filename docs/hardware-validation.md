@@ -1,16 +1,29 @@
 # InkSlip v2 实机硬件验证方案与单板记录
 
-> 本文件记录无法通过 `native_test` 或 `native_sim` 替代的真实硬件验证步骤与观测指标。  
-> **规则**：模拟器与主机单元测试通过**不得**等同于实机通过；所有硬件项在真机完成实测并记录实测值前，统一标记为 `PENDING HARDWARE VALIDATION`。
+[项目首页](../README.md) | [部署与恢复](deployment.md) | [主机验证](development.md) | [HTTP 联调](api.md)
+
+第 2 节是验收清单，第 3 节保留各次测量的原始条件和结果。后续驱动变更需要单独复测。`PASS` 只覆盖所列板型、固件和实际操作。未测项目标为 `PENDING HARDWARE VALIDATION`，有阻碍时标为 `BLOCKED` 并写明原因。
 
 ---
 
 ## 1. 目标验证硬件
 
-- **主验证目标**：2.9 寸 ESP8266（ESP-12E, 4 MB Flash / 80 KB DRAM, GDEM029A01 / IL3820 面板），覆盖 **V2.3x（GPIO5 共享右键/SD_CS）** 与 **V2.41+（GPIO3 独立右键）** 两代板型。
+- **主验证目标**：2.9 寸 ESP8266（ESP-12E, 4 MiB Flash / 80 KiB DRAM, GDEM029A01 / IL3820 面板），覆盖 **V2.3x（GPIO5 共享右键/SD_CS）** 与 **V2.41+（GPIO3 独立右键）** 两代板型。
 - **串口监控**：`74880 baud`（TX-only 模式，保留 GPIO3 供 V2.41+ 右键）。
 
----
+### 引脚与测试条件
+
+以 [ESP8266 板型定义](../firmware/src/boards/board_esp8266_gdem029a01.h) 和 [BusManager](../firmware/src/drivers/bus_manager.cpp) 为准。下表用于核对读数和争用现象，不能外推为 ESP32 接线。
+
+| 信号 | GPIO / 地址 | 观察重点 |
+| --- | --- | --- |
+| 面板 CS、DC、RST、BUSY | 15、0、2、4 | GPIO0 同时接中键。激活后归还总线，BUSY 结束再同步第二 RAM |
+| MicroSD CS / 右键 | 5 / 5 或 3 | GPIO5 版检查按键与读卡互斥。GPIO3 版串口只发不收 |
+| HSPI CLK、MOSI、MISO | 14、13、12 | 与软件 I²C 和传感器电源复用，异常退出也要恢复空闲状态 |
+| 软件 I²C SDA、SCL、传感器供电控制 | 13、14、12 | RTC 地址 `0x32`，SHT30 地址 `0x44` 或 `0x45` |
+| 电池 | A0 | 区分 USB 和电池单独供电，记录仪表值与软件值，不用 USB 读数代替电池校准 |
+
+测试前按[维护流程](deployment.md)核对设备并备份，拔卡、满盘和中断测试使用可丢弃的样本。记录板型、固件版本与 BIN 摘要、是否启用探针、供电方式、卡和样本大小。分享记录时移除 MAC、序列号、Wi-Fi 凭据和配对信息。
 
 ## 2. 分阶段实机检查清单
 
@@ -21,7 +34,7 @@
 | 编号 | 验证项 | 操作步骤 | 预期结果与观测指标 | 状态 |
 |---|---|---|---|---|
 | HW-01 | 自研 `PanelIl3820` 冷启全刷与灰边抑制 | 烧录 `esp8266` 固件并上电冷启，目视首页与边框 | 首页网格清晰无残影，四边无灰边（`0x3C=0x33` 生效），全刷耗时 <= 2.5 s | `PENDING HARDWARE VALIDATION` |
-| HW-02 | 横竖屏映射与 8 px 对齐局刷 | 首页短按切换焦点；进入设置切换横/竖屏方向 | 焦点切换仅局部闪烁、无错位/鬼影；双 RAM 同步正常；180°/270° 方向无镜像倒置 | `PENDING HARDWARE VALIDATION` |
+| HW-02 | 横竖屏映射与 8 px 对齐局刷 | 首页短按切换焦点。在设置中切换方向后进入阅读界面检查 | 焦点切换仅局部闪烁、无错位/鬼影；双 RAM 同步正常；180°/270° 方向无镜像倒置 | `PENDING HARDWARE VALIDATION` |
 | HW-03 | `BusGuard` 共享引脚防短地与右键探测 | 在 V2.3x 与 V2.41+ 板型上于刷屏、读卡与空闲期按住中键/右键 | 自动探测正确识别 GPIO3 / GPIO5；读卡期间按住 V2.3x 右键无芯片复位或拉低异常；退出后所有引脚恢复 `kIdle` | `PENDING HARDWARE VALIDATION` |
 | HW-04 | 启动与空闲态内存水位基线 | 启动后与空闲 60 s 后分别读取 `DiagnosticsSnapshot`（`freeHeapBytes`、`largestFreeBlockBytes`、`stackHeadroomBytes`） | 记录实测空闲堆、最大连续块与 4 KB 栈余量，作为后续运行期安全阈值依据 | `PASS` 单板 |
 
@@ -30,7 +43,7 @@
 | 编号 | 验证项 | 操作步骤 | 预期结果与观测指标 | 状态 |
 |---|---|---|---|---|
 | HW-05 | MicroSD 阶梯降频与热拔恢复 | 插入含长文本（> 1 MB UTF-8 & UTF-16LE）的 MicroSD，开书翻页后在阅读中途拔出 SD 卡 | 4M/1M/400k + `CMD16` 正常挂载；拔卡后翻页显示可恢复错误提示且 `Back`/`Home` 仍可操作，不触发 WDT 复位 | `PASS` 单板（4 MHz UTF-8 与热拔；UTF-16LE 待补测） |
-| HW-06 | 空机 `Emergency Font` 引导与外置字库切换 | 擦除 `/usr/fonts/` 后启动；随后放入 `fusion12.rfnt` | 空机状态下菜单、提示与设置完全可读；放入外置字库后正文 CJK 正常排版且无明显卡顿 | `PENDING HARDWARE VALIDATION` |
+| HW-06 | 空机 `Emergency Font` 引导与外置字库切换 | 在备份过的测试机上用缺少系统字库的测试镜像启动，再安装 `fusion12.rfnt` | 空机状态下菜单、提示与设置完全可读；放入外置字库后正文 CJK 正常排版且无明显卡顿 | `PENDING HARDWARE VALIDATION` |
 | HW-07 | RTC / SHT30 / 电池 ADC 采样 | 观察时钟页时间、温湿度与系统栏电量，持续运行 10 分钟 | BL8025T/RX8025T `0xD7` UTC 读写一致；SHT30 CRC 校验通过；电池滤波读数稳定 | `PENDING HARDWARE VALIDATION` |
 | HW-08 | 深睡收尾与无 RAM 依赖唤醒 | 阅读中途翻至第 N 页，手动触发休眠后按键唤醒 | 休眠前展示配置 `StandbyScreen` 且面板进入 `hibernate()`；定时深睡（`GPIO16 -> EXT_RSTB`）唤醒后 `ResetReason == kDeepSleepWake`，甘草 015-03-A7-OTA 实机左键接 `CH_PD` 报 `kPowerOn` 并从 LittleFS 无 RAM 依赖恢复；记录深睡静态电流（目标 uA 级） | `PASS` 唤醒路径（静态电流待测） |
 | HW-09 | 阅读期堆/栈水位观测 | 连续翻页 50 次 + 后台协作章节扫描 + 打开菜单浮层 | 记录 `minFreeHeapBytes`、`largestFreeBlockBytes` 与 `stackHeadroomBytes`，确认无堆泄漏与栈告警 | `PENDING HARDWARE VALIDATION` |
@@ -39,9 +52,9 @@
 
 | 编号 | 验证项 | 操作步骤 | 预期结果与观测指标 | 状态 |
 |---|---|---|---|---|
-| HW-10 | `TransferMode` 堆峰值与 Wi-Fi/HTTP 并发 | 从阅读页进入 `TransferMode`（AP 与 STA），经 Web 管理台上传书籍与 `.rfnt` | 进入前 `BookState` 正确落盘并释放 `ReaderWorkspace`；记录传书期最低 `freeHeapBytes` 与 `largestFreeBlockBytes` | `PENDING HARDWARE VALIDATION` |
-| HW-11 | 离线字库恢复与中断回退 | 模拟上传损坏 `.rfnt` 或中途断链，随后上传完整 `fusion12.rfnt` | 损坏上传被 `ResourcePackageValidator` 拒绝且不影响已有字库/应急字库；正常上传原子激活 | `PENDING HARDWARE VALIDATION` |
-| HW-12 | HTTP OTA 升级 | 经 `POST /api/ota` 上传新固件并自动重启 | 写入校验成功重启，配置与 `/var/state/` 阅读状态完好保留 | `PENDING HARDWARE VALIDATION` |
+| HW-10 | `TransferMode` 堆峰值与 Wi-Fi/HTTP 并发 | 将快捷动作设为传书，从阅读页进入 `TransferMode`，用 [HTTP 客户端](api.md)在 AP 与 STA 下分别配对、上传、下载并比对文件 | 进入前 `BookState` 正确落盘并释放 `ReaderWorkspace`；记录传书期最低 `freeHeapBytes` 与 `largestFreeBlockBytes` | `PENDING HARDWARE VALIDATION` |
+| HW-11 | 离线字库恢复与中断回退 | 在用户目录准备损坏或截断的 `fusion12.rfnt`，请求安装。再换成完整版本重试，另测上传断链 | 错误文件头或截断应被拒绝，原字库与应急路径可用。完整文件安装后重开书验证。另记录未传全文件校验值时的检查范围 | `PENDING HARDWARE VALIDATION` |
+| HW-12 | HTTP OTA 升级 | 当前 ESP8266 仅核对不支持响应。未来启用后再用可恢复测试机验证升级 | 当前应拒绝升级并保持原程序。启用后应校验成功、重启并保留配置和阅读状态 | `BLOCKED` ESP8266 OTA 已禁用 |
 
 ### M4 — 长时间稳定性与跨平台回归
 
@@ -51,7 +64,7 @@
 
 ---
 
-## 3. 单板实测与回归基线
+## 3. 历史单板实测与回归基线
 
 2026-12-21，甘草 015-03-A7-OTA，ESP8266EX，26 MHz，4 MiB DIO 80 MHz，USB 供电，右键探测为 GPIO3，用户确认卡槽为空。仅此板。序列号、MAC、整片备份和串口原文保留在本机忽略目录。布局、维护命令和恢复说明见[部署指南](deployment.md)。
 
@@ -99,7 +112,7 @@
 
 用户确认完全断电再上电后可继续阅读。USB 断开时监视器终止，重新枚举后从 31.6 s 开始收到阅读阶段日志，未捕获这次冷启动的 ROM 行。此轮 2 次全刷、11 次局刷，面板失败、超时和命令溢出均为零。循环主体峰值 1877 ms，任务峰值 6142 µs，空闲等待 80 MHz。
 
-### 本轮硬件矩阵与限制
+### 首轮硬件矩阵与限制
 
 | 项目 | 状态 | 观察 |
 |---|---|---|
@@ -110,21 +123,21 @@
 | HW-06 LittleFS | PASS 已安装资源 | 字库和样书可读，配置、进度跨重启。无字库回退仅主机测试 |
 | HW-07 RTC、SHT30、ADC | PASS 读取 | rtc=1、indoor=1。USB 供电期间 ADC 换算约 4305–4385 mV，超过电量映射上限 4150 mV，不能据此判断电池真实电压或电量。待仪表校准和长时观测 |
 | HW-08 待机、重新开书 | PASS 可见行为，FAIL 指定复位原因 | 探针进入待机，用户按键后看到首页、书页。ROM cause 1，SDK power_on，未得到 deep_sleep_wake。探针主动重开上次保存的 1238 字节位置，未证明常规深睡自动恢复。休眠电流、外设电源轨未测 |
-| HW-10 至 12 | BLOCKED | 仅探针短暂使能 STA，未关联路由器。HTTP、上传、联网 OTA 未实现，仅校验 OTA 空间 |
-| HW-13 | NOT TESTED | 未运行 24 h、真实断电写入中断或满负载网络测试 |
+| HW-10 至 12 | BLOCKED | 仅探针短暂使能 STA，未关联路由器。该次测试固件的 HTTP、上传、联网 OTA 未实现，仅校验 OTA 空间 |
+| HW-13 | NOT RUN | 未运行 24 h、真实断电写入中断或满负载网络测试 |
 
 普通版 437296 B 在空闲等待时测到 80 MHz，动作时 160 MHz。Core 3.1.2 的 preloop_update_frequency 每轮恢复编译频率，低频设置需在外设操作完成后每次等待前执行。观察到 3 次全刷、8 次局刷、0 个面板失败或超时。循环主体最大 1873 ms，含同步 BUSY 等待，不含末尾休眠。任务调度最大 6087 µs。同步刷屏仍会推迟输入。WorkArena 已构造对象峰值 8368 B，CommandQueue 峰值 1/8，溢出 0。输入事件直接分发，没有另一个事件队列。
 
 在相同样书、无 SD、无线关闭的台架复测时，以 27 KiB 空闲堆、26 KiB 最大块、768 B 栈余量作为初步排查线，任一低于该值或随循环持续下降即调查。依据为上表普通版读数向下留有采样波动，非最坏情况保证。探针 STA 的栈已低于该线，M3 前需继续压栈，另测关联、HTTP 与 OTA。先前静态门禁不变。
 
-### 补充验证：microSD、深睡复位根因、栈余量与非阻塞 BUSY（同板续测）
+### 同板续测 MicroSD、深睡复位、栈余量与非阻塞 BUSY
 
 在同一块甘草 015-03-A7-OTA 单板上插入 microSD 卡并升级至非阻塞 `PanelIl3820` + 栈优化 Release 固件（BIN **438,784 B**，SHA-256 `525c316363295b14039507c4bd9adca3ce295d0770d2937c6e0c8f56cc4b77dc`，静态 RAM **51,236 B**，IRAM **28,703 B**，`.data` **1,708 B**，OTA 候选空间 **1,654,784 B**）：
 
-1. **microSD 实机读写与热拔恢复（HW-05）**
+1. **MicroSD 实机只读与热拔恢复（HW-05）**
    - 挂载：`sd=1 sdHz=4000000`，冷启 133 ms、热启 7–15 ms，直接命中 4 MHz 最高档位。
    - 只读读取：检测到 23 本 TXT（最大 18,778,402 B）；对 18.78 MB 文件头/中/尾各 256 B 只读测速为 22.7 ms / 46.4 ms / 73.3 ms。
-   - 实机阅读与热拔：用户在 `Files -> /mnt/sd` 打开 UTF-8 书籍正常排版与连续翻页（非 UTF-8 编码书籍按设计触发编码提示；阅读单次 `sdReadMaxUs=40,855 µs`，协作章节扫描峰值 `taskMaxUs=70,783 µs`）。阅读中途直接拔卡后翻页，`VfsSd` 经非破坏性 `CMD13` 判定卡离线并立即卸载，屏幕显示 `Read error - storage unavailable`，按右键长按正常退回，全程 0 超时、0 WDT 复位。
+   - 实机阅读与热拔：用户在 `Files -> /mnt/sd` 打开 UTF-8 书籍正常排版与连续翻页（非 UTF-8 编码书籍按设计触发编码提示；阅读单次 `sdReadMaxUs=40,855 µs`，协作章节扫描峰值 `taskMaxUs=70,783 µs`）。阅读中途直接拔卡后翻页，`VfsSd` 经非破坏性 `CMD13` 判定卡离线并立即卸载，屏幕显示 `Read error - storage unavailable`，当时的记录为右键长按退回，当前双键映射以[设备指南](user-guide.md)为准，全程 0 超时、0 WDT 复位。
 2. **深睡唤醒 `power_on` 硬件根因确认（HW-08）**
    - 诊断探针实测三种复位并校验 `ESP.rtcUserMemoryRead/Write` 魔数留存：
      - `ESP.restart()`：`sdk=4 (software_reset)`，RTC User Memory 保留。
@@ -143,13 +156,13 @@
    - `PanelIl3820::flush()` 在发出 `0x20` 激活命令后立即释放 `BusGuard(kSpiEpd)`，使 `GPIO0`（中键）立刻恢复 `INPUT_PULLUP`；`Compositor::commit()` 轮询 `pollComplete()` 完成第二 RAM 同步与超时脏区回滚。
    - 实机复测：启动进主循环由 `2,052 ms` 降至 **`284 ms`**；启动与空闲期 `loopMaxMs` 由 `1,877 ms` 降至 **`36 ms`**（52× 下降）；浏览 `/mnt/sd` 期间 `loopMaxMs=80–164 ms`；SD 开书（含三段指纹校验、配置保存与首屏排版）`loopMaxMs=971 ms`（此前探针为 `3,642 ms`）。本轮连续执行 **6 次全刷、32 次局刷，0 次超时、0 次失败、0 次队列溢出**。
 
-### 主机和模拟验证
+### 续测版本的主机和模拟验证
 
 - PASS 原生增至 **43/43 项**（新增 `test_async_panel_busy_completion_and_timeout_recovery`，覆盖异步 `isBusy`/`pollComplete` 帧缓冲所有权保护、无新脏区时完成轮询与异步 BUSY 超时脏区恢复）。
 - PASS 双分辨率（`296×128` 与 `400×300`）各 7 个界面及局部脏区、Schema 一致性、工具测试 2 项、四个芯片目标（`esp8266` / `esp32` / `esp32c3` / `esp32s3`）Release 构建与预算检查。ESP32 系列仅编译。
-- NOT TESTED Web 缺少 test 和 build:fw 脚本及可验收的单文件包。无 24 小时长期堆追踪、无仪表深睡电流与电池 ADC 校准。
+- NOT RUN Web 缺少 test 和 build:fw 脚本及可验收的单文件包。无 24 小时长期堆追踪、无仪表深睡电流与电池 ADC 校准。
 
-## 外设驱动修复后的复测
+## 4. 外设驱动修复后的复测
 
 在仓库根目录运行 `python tools/test_drivers.py`，用主机 C++17 编译器、模拟 GPIO、SPI、Wire 和文件系统执行 ESP8266 驱动。板上测试前先备份测试卡，使用可丢弃的样本。下表各项均为 `PENDING HARDWARE VALIDATION`。
 
@@ -162,3 +175,15 @@
 | HW-08 | 按住共享键或使 BUSY 超时，触发普通休眠与 StorageClear，解除故障后重试 | 失败时能继续操作且阅读位置不变。重试成功时抓到 BUSY 低后发出的 `0x10 0x01`，分别记录有卡、无卡静态电流。低电量紧急路径在有限等待后仍进入深睡 |
 
 MicroSD 覆盖上传需要容纳新旧文件。FAT 上的两次改名无法保证断电原子性。若异常中断，先核对原路径与同名 `.old` 备份，保留完好副本，再处理残留的 `.part`；驱动不会覆盖已存在的辅助文件。
+
+## 5. 新增记录模板
+
+每轮使用单独记录，注明主机构建和设备运行是否来自同一个 BIN。若板上未采到值，填写“未测”，不要填 0。
+
+| 字段 | 应记录的内容 |
+| --- | --- |
+| 条件 | 日期、HW 编号、板型、供电、固件提交与 BIN SHA-256、资源版本、样本、复现步骤 |
+| 构建 | 目标、编译参数、BIN 大小、静态 RAM、IRAM、`.data`、`.bss`，单位 B |
+| 运行 | 启动 / 空闲 / 阅读 / 文件 / 传书 / OTA 的最低空闲堆、最大连续块、最小栈余量，单位 B |
+| 外设 | BUSY 时长、局刷与全刷次数、SD 频率、任务峰值、复位原因、休眠电流和测量条件 |
+| 判定 | 预期与实测、状态、故障后的清理和下一次操作、尚未覆盖的板型与场景 |
