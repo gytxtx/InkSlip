@@ -397,6 +397,15 @@ inline uint8_t batteryPercentFromVolts(float v) {
     return static_cast<uint8_t>(((v - 3.30f) * 100.0f) / (4.15f - 3.30f));
 }
 
+bool applyBatterySample(runtime::AppState& st, const services::Config& cfg, float rawVolts) {
+    if (!(rawVolts > 0.5f)) return false;
+    const float volts = rawVolts + static_cast<float>(cfg.batteryCalMv) / 1000.0f;
+    st.batteryVolts = volts;
+    st.batteryPct = batteryPercentFromVolts(volts);
+    st.batteryValid = true;
+    return true;
+}
+
 uint32_t gLastBatMs = 0;
 uint32_t gLastSensorMs = 0;
 bool gTransferStartPending = false;
@@ -533,6 +542,33 @@ void setup() {
 
     const bool panelOk = gPanel.init();
     INKSLIP_LOGF("rtc=%u panelInit=%u\n", gClock.onRtc(), panelOk);
+
+    // Populate all status sources before the first draw so e-ink renders the
+    // complete SystemBar/ReaderStatusBar once instead of revealing items across
+    // later refreshes as clock ticks and battery samples arrive.
+    {
+        auto& st = gRuntime.mutableState();
+        gClock.advance(nowMs);
+        st.sdMounted = gVfs.isMounted(vfs::kSdMountPoint);
+        st.timeValid = gClock.valid();
+        st.rtcBacked = gClock.onRtc();
+        if (st.timeValid) st.utcSeconds = gClock.now().seconds();
+        float bootBattery = 0.0f;
+        if (gSensors.readBatteryVolts(bootBattery) &&
+            applyBatterySample(st, gRuntime.config(), bootBattery)) {
+            // Seed the averaging filter with the displayed sample so the next
+            // published value needs two scheduled samples instead of three.
+            float discarded = 0.0f;
+            (void)gBatFilter.add(bootBattery, discarded);
+        }
+        float bootTemp = 0.0f, bootHumi = 0.0f;
+        if (gSensors.readIndoor(bootTemp, bootHumi)) {
+            st.indoorTempC = bootTemp;
+            st.indoorHumiPct = bootHumi;
+            st.indoorValid = true;
+        }
+    }
+
     gfx::Canvas canvas = gFb.makeCanvas();
     canvas.clear(true);
     gRuntime.start(canvas.bounds(), nowMs);
@@ -583,12 +619,9 @@ void loop() {
     if (!panelBusy && nowMs - gLastBatMs >= plan.batteryIntervalMs) {
         gLastBatMs = nowMs;
         float rawV = 0.0f, avgV = 0.0f;
-        if (gSensors.readBatteryVolts(rawV) && gBatFilter.add(rawV, avgV)) {
-            avgV += static_cast<float>(gRuntime.config().batteryCalMv) / 1000.0f;
-            st.batteryVolts = avgV;
-            st.batteryPct = batteryPercentFromVolts(avgV);
-            st.batteryValid = true;
-            if (avgV < board::kBatteryLowSleepVolt) {
+        if (gSensors.readBatteryVolts(rawV) && gBatFilter.add(rawV, avgV) &&
+            applyBatterySample(st, gRuntime.config(), avgV)) {
+            if (st.batteryVolts < board::kBatteryLowSleepVolt) {
                 gRuntime.commands().push(core::Command::sleep(core::SleepReason::kLowBattery));
                 gRuntime.processCommands();
             }
