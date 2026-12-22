@@ -139,6 +139,51 @@ void test_stream_rfnt_and_font_renderer_fallback() {
     TEST_ASSERT_GREATER_THAN_UINT32(hitsBefore, extFont.cacheHits());
 }
 
+void test_stream_rfnt_punct_probe_near_table_tail() {
+    // Sorted table whose punctuation entries sit just past the last gallop probe.
+    // Regression guard for the monotonic lower-bound probe used during open().
+    constexpr uint32_t kGlyphCount = 24u;
+    constexpr uint32_t kBaseOff = sizeof(gfx::RfntHeader) + kGlyphCount * sizeof(gfx::RfntGlyphEntry);
+    static uint8_t buf[kBaseOff]{};
+    std::memset(buf, 0, sizeof(buf));
+
+    gfx::RfntHeader hdr{};
+    std::memcpy(hdr.magic, "RFNT", 4);
+    hdr.version = 1;
+    hdr.pixelSize = 16;
+    hdr.lineHeight = 18;
+    hdr.ascent = 14;
+    hdr.glyphCount = kGlyphCount;
+    std::memcpy(buf, &hdr, sizeof(hdr));
+
+    gfx::RfntGlyphEntry entries[kGlyphCount]{};
+    for (uint32_t i = 0; i < 16; ++i) {
+        entries[i] = {0x20u + i, kBaseOff, 0, 0, 5, 0};
+    }
+    entries[16] = {0x30u, kBaseOff, 0, 0, 6, 0};
+    entries[17] = {0x31u, kBaseOff, 0, 0, 7, 0};
+    entries[18] = {0x7Fu, kBaseOff, 0, 0, 8, 0};
+    entries[19] = {0x80u, kBaseOff, 0, 0, 8, 0};
+    entries[20] = {0x81u, kBaseOff, 0, 0, 8, 0};
+    entries[21] = {0x82u, kBaseOff, 0, 0, 8, 0};
+    entries[22] = {0x2014u, kBaseOff, 0, 0, 9, 0};
+    entries[23] = {0x2018u, kBaseOff, 0, 0, 10, 0};
+    std::memcpy(buf + sizeof(hdr), entries, sizeof(entries));
+
+    MemoryReadStream stream(buf, sizeof(buf));
+    gfx::StreamRfntFont font;
+    TEST_ASSERT_TRUE(font.open(&stream));
+
+    uint8_t adv = 0;
+    TEST_ASSERT_TRUE(font.measureAdvance(0x30u, adv));
+    TEST_ASSERT_EQUAL_UINT8(6u, adv);
+    TEST_ASSERT_TRUE(font.measureAdvance(0x2014u, adv));
+    TEST_ASSERT_EQUAL_UINT8(9u, adv);
+    TEST_ASSERT_TRUE(font.measureAdvance(0x2018u, adv));
+    TEST_ASSERT_EQUAL_UINT8(10u, adv);
+    TEST_ASSERT_FALSE(font.measureAdvance(0xFF1Fu, adv));
+}
+
 void test_lucide_icons_and_qr_and_utf8() {
     static gfx::StaticFramebuffer<296, 128> fb;
     gfx::Canvas canvas = fb.makeCanvas();
@@ -175,6 +220,7 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_canvas_dual_viewports_and_clipping);
     RUN_TEST(test_stream_rfnt_and_font_renderer_fallback);
+    RUN_TEST(test_stream_rfnt_punct_probe_near_table_tail);
     RUN_TEST(test_lucide_icons_and_qr_and_utf8);
     return UNITY_END();
 }

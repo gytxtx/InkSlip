@@ -178,16 +178,63 @@ bool BasicStreamRfntFont<CacheSlots, MaxGlyphBytes>::lowerBound(uint32_t codepoi
         loOut = header_.glyphCount;
         return false;
     }
+    auto readEntry = [&](uint32_t index, RfntGlyphEntry& out) -> bool {
+        const uint32_t off = static_cast<uint32_t>(sizeof(RfntHeader)) +
+                             index * static_cast<uint32_t>(sizeof(RfntGlyphEntry));
+        return stream_->readAt(off, reinterpret_cast<uint8_t*>(&out), sizeof(out)) == sizeof(out);
+    };
+
     uint32_t lo = loStart;
     uint32_t hi = header_.glyphCount;
     bool haveHiEntry = false;
     RfntGlyphEntry hiEntry{};
+    if (loStart > 0u) {
+        // Monotonic callers (font open punctuation probe) advance the lower bound across
+        // nearby sorted targets. Gallop forward first so tightly clustered codepoints take
+        // a few reads instead of a full binary search over the remaining glyph table.
+        RfntGlyphEntry first{};
+        if (!readEntry(loStart, first)) {
+            loOut = header_.glyphCount;
+            return false;
+        }
+        if (first.codepoint >= codepoint) {
+            loOut = loStart;
+            entryOut = first;
+            return true;
+        }
+        uint32_t known = loStart;
+        uint32_t step = 1u;
+        while (true) {
+            if (step >= header_.glyphCount - known) {
+                lo = known + 1u;
+                hi = header_.glyphCount;
+                break;
+            }
+            const uint32_t probe = known + step;
+            RfntGlyphEntry e{};
+            if (!readEntry(probe, e)) {
+                loOut = header_.glyphCount;
+                return false;
+            }
+            if (e.codepoint >= codepoint) {
+                lo = known + 1u;
+                hi = probe;
+                hiEntry = e;
+                haveHiEntry = true;
+                break;
+            }
+            known = probe;
+            step <<= 1u;
+        }
+        if (lo >= header_.glyphCount) {
+            loOut = header_.glyphCount;
+            return false;
+        }
+    }
     while (lo < hi) {
         const uint32_t mid = lo + ((hi - lo) >> 1);
-        const uint32_t off = static_cast<uint32_t>(sizeof(RfntHeader)) +
-                             mid * static_cast<uint32_t>(sizeof(RfntGlyphEntry));
         RfntGlyphEntry e{};
-        if (stream_->readAt(off, reinterpret_cast<uint8_t*>(&e), sizeof(e)) != sizeof(e)) {
+        if (!readEntry(mid, e)) {
             loOut = header_.glyphCount;
             return false;
         }
@@ -207,10 +254,7 @@ bool BasicStreamRfntFont<CacheSlots, MaxGlyphBytes>::lowerBound(uint32_t codepoi
         entryOut = hiEntry;
         return true;
     }
-    const uint32_t off = static_cast<uint32_t>(sizeof(RfntHeader)) +
-                         lo * static_cast<uint32_t>(sizeof(RfntGlyphEntry));
-    return stream_->readAt(off, reinterpret_cast<uint8_t*>(&entryOut), sizeof(entryOut)) ==
-           sizeof(entryOut);
+    return readEntry(lo, entryOut);
 }
 
 template <uint16_t CacheSlots, size_t MaxGlyphBytes>
