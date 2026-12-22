@@ -343,13 +343,13 @@ void test_i18n_ui_switching_and_reader_experience_features() {
     TEST_ASSERT_EQUAL_STRING("设置", rt.topScreen()->barTitle());
     rt.dispatchEvent(core::Event::makeAction(core::Action::kPrev, 1050u));     // wrap 0 -> 4 (System)
     rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1080u));  // enter System group
-    TEST_ASSERT_EQUAL_STRING("系统", rt.topScreen()->barTitle());
+    TEST_ASSERT_EQUAL_STRING("系统与硬件", rt.topScreen()->barTitle());
     // Item 0 in System group is Language -> Confirm opens OptionPicker -> Next selects English -> Confirm saves
     rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1100u));
     rt.dispatchEvent(core::Event::makeAction(core::Action::kNext, 1200u));
     rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1300u));
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LocaleId::kEn), rt.config().locale);
-    TEST_ASSERT_EQUAL_STRING("System", rt.topScreen()->barTitle());
+    TEST_ASSERT_EQUAL_STRING("System & Hardware", rt.topScreen()->barTitle());
     rt.dispatchEvent(core::Event::makeAction(core::Action::kBack, 1350u));     // back to Settings root
     TEST_ASSERT_EQUAL_STRING("Settings", rt.topScreen()->barTitle());
 
@@ -385,7 +385,7 @@ void test_i18n_ui_switching_and_reader_experience_features() {
     TEST_ASSERT_EQUAL_UINT16(15u, rt.autoTurn().intervalSeconds());
     services::Config restored{};
     TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, restored));
-    TEST_ASSERT_EQUAL_UINT8(15u, restored.autoTurnSeconds);
+    TEST_ASSERT_EQUAL_UINT8(15u, restored.autoTurnIntervalSeconds);
 
     // First tick enters auto-turn running state; tick +15s turns page automatically!
     rt.tick(64000u);
@@ -493,137 +493,199 @@ void test_settings_screen_exposes_all_configurable_options() {
         rt.render(canvas, font, panel);
     };
 
-    // Group 0: Reading & Type
+    // Group 0: Reading & Typography
     act(core::Action::kConfirm);  // Enter Reading group (item 0 = FontSize)
     act(core::Action::kNext);     // item 1 = Reading ExternalFont
     act(core::Action::kConfirm);  // Open OptionPicker (0=Default, 1=custom12.rfnt, 2=ui12.rfnt)
     act(core::Action::kNext);     // Select custom12.rfnt
     act(core::Action::kConfirm);  // Apply
-    TEST_ASSERT_EQUAL_STRING("/fonts/custom12.rfnt", rt.config().activeFontPath);
+    TEST_ASSERT_EQUAL_STRING("/fonts/custom12.rfnt", rt.config().readingFontPath);
     act(core::Action::kNext);     // item 2 = UI Font
-    act(core::Action::kConfirm);  // Open OptionPicker (0=Emergency, 1=custom12, 2=ui12)
+    act(core::Action::kConfirm);  // Open OptionPicker (0=Default, 1=custom12, 2=ui12)
     act(core::Action::kNext);
     act(core::Action::kNext);     // Select ui12.rfnt
     act(core::Action::kConfirm);  // Apply
-    TEST_ASSERT_EQUAL_STRING("/fonts/ui12.rfnt", rt.config().activeUiFontPath);
-    // Skip Layout(3), Orientation(4), SystemBar(5) -> Kinsoku(6)
-    act(core::Action::kNext);
-    act(core::Action::kNext);
-    act(core::Action::kNext);
-    act(core::Action::kNext);
-    act(core::Action::kConfirm);  // Toggle enableKinsoku true -> false
-    TEST_ASSERT_FALSE(rt.config().enableKinsoku);
+    TEST_ASSERT_EQUAL_STRING("/fonts/ui12.rfnt", rt.config().uiFontPath);
+    act(core::Action::kNext);     // item 3 = Layout
+    act(core::Action::kConfirm);  // Open OptionPicker
+    act(core::Action::kNext);     // Compact
+    act(core::Action::kConfirm);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LayoutPreset::kCompact),
+                            rt.config().readingLayout);
+    act(core::Action::kNext);     // item 4 = Orientation
+    act(core::Action::kConfirm);  // Open OptionPicker
+    act(core::Action::kNext);     // Portrait
+    act(core::Action::kConfirm);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::Orientation::kPortrait),
+                            rt.config().readingOrientation);
+    act(core::Action::kNext);     // item 5 = ReaderStatusBar
+    act(core::Action::kConfirm);  // Toggle true -> false
+    TEST_ASSERT_FALSE(rt.config().readerStatusBarEnabled);
+    act(core::Action::kNext);     // item 6 = Kinsoku
+    act(core::Action::kConfirm);  // Toggle kinsokuEnabled true -> false
+    TEST_ASSERT_FALSE(rt.config().kinsokuEnabled);
     act(core::Action::kNext);     // item 7 = WordWrap
-    act(core::Action::kConfirm);  // Toggle wrapAsciiWords true -> false
-    TEST_ASSERT_FALSE(rt.config().wrapAsciiWords);
+    act(core::Action::kConfirm);  // Toggle asciiWordWrapEnabled true -> false
+    TEST_ASSERT_FALSE(rt.config().asciiWordWrapEnabled);
+    act(core::Action::kNext);     // item 8 = AutoTurn
+    act(core::Action::kConfirm);  // Open OptionPicker (0=Off, 15s, ...)
+    act(core::Action::kNext);     // 15s
+    act(core::Action::kConfirm);
+    TEST_ASSERT_EQUAL_UINT8(15u, rt.config().autoTurnIntervalSeconds);
     act(core::Action::kBack);     // Back to root (selected = 0)
 
-    // Group 1: Display
+    // Group 1: Display & Status Bar
     act(core::Action::kNext);     // Select Display group (1)
     act(core::Action::kConfirm);  // Enter Display group (item 0 = FullCleanEvery)
     act(core::Action::kConfirm);  // Open StepperDialog (default 10, step 5)
     act(core::Action::kNext);     // 10 -> 15
     act(core::Action::kConfirm);  // Save
-    TEST_ASSERT_EQUAL_UINT16(15u, rt.config().fullCleanEveryPages);
-    act(core::Action::kNext);
-    act(core::Action::kNext);
-    act(core::Action::kConfirm);  // Battery display
+    TEST_ASSERT_EQUAL_UINT16(15u, rt.config().fullCleanIntervalPages);
+    act(core::Action::kNext);     // item 1 = InvertDisplay
+    act(core::Action::kConfirm);  // Toggle true
+    TEST_ASSERT_TRUE(rt.config().invertDisplayEnabled);
+    act(core::Action::kNext);     // item 2 = BatteryDisplay
+    act(core::Action::kConfirm);
     act(core::Action::kPrev);     // Icon + % -> Voltage
     act(core::Action::kConfirm);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::BatteryDisplay::kVoltage),
                             rt.config().batteryDisplay);
     act(core::Action::kBack);     // Back to root (selected = 1)
 
-    // Group 2: Power & Standby
-    act(core::Action::kNext);     // Select Power group (2)
-    act(core::Action::kConfirm);  // Enter Power group (item 0 = StandbyMode)
-    act(core::Action::kNext);     // item 1 = AutoSleep
-    act(core::Action::kNext);     // item 2 = LowPowerIdle
-    act(core::Action::kConfirm);  // Toggle lowPowerIdle true -> false
-    TEST_ASSERT_FALSE(rt.config().lowPowerIdle);
-    act(core::Action::kBack);     // Back to root (selected = 2)
-
-    // Group 3: Time & Hardware
-    act(core::Action::kNext);     // Select Time & Hardware group (3)
-    act(core::Action::kConfirm);  // Enter Time & Hardware (item 0 = TimeZone)
+    // Group 2: Time & Clock
+    act(core::Action::kNext);     // Select Time group (2)
+    act(core::Action::kConfirm);  // Enter Time group (item 0 = Region)
+    act(core::Action::kConfirm);  // Open OptionPicker (Fixed, Shanghai, Berlin)
+    act(core::Action::kNext);     // Shanghai
+    act(core::Action::kConfirm);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::TimeRegion::kShanghai),
+                            rt.config().timeRegion);
+    act(core::Action::kNext);     // item 1 = TimeZone
     act(core::Action::kConfirm);  // Open StepperDialog (default 0, step 30, kUtcOffset)
     act(core::Action::kNext);     // 0 -> +30
     act(core::Action::kNext);     // +30 -> +60
     act(core::Action::kConfirm);  // Save UTC+01:00
     TEST_ASSERT_EQUAL_INT16(60, rt.config().utcOffsetMinutes);
-
-    act(core::Action::kNext);     // item 1 = QuickHold
-    act(core::Action::kConfirm);  // Open OptionPicker (0=Sleep, 1=Transfer, 2=FullClean)
-    act(core::Action::kNext);     // Transfer
-    act(core::Action::kConfirm);  // Save
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::QuickHoldAction::kTransfer),
-                            rt.config().quickHoldAction);
-
-    act(core::Action::kNext);     // item 2 = RightKeyPin
-    act(core::Action::kConfirm);  // Open OptionPicker (0=Auto, 1=GPIO3, 2=GPIO5)
-    act(core::Action::kNext);     // GPIO3
-    act(core::Action::kConfirm);  // Save
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::RightKeyPin::kGpio3),
-                            rt.config().rightKeyPin);
-
-    act(core::Action::kNext);     // item 3 = RtcChip
-    act(core::Action::kConfirm);  // Toggle BL8025T -> RX8025T
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::RtcChip::kRx8025t),
-                            rt.config().rtcChip);
-
-    act(core::Action::kNext);     // item 4 = SdEnabled
-    act(core::Action::kConfirm);  // Toggle true -> false
-    TEST_ASSERT_FALSE(rt.config().sdEnabled);
-    act(core::Action::kNext);     // item 5 = SdMaxFreq
-    act(core::Action::kConfirm);  // Open OptionPicker (4/1/0.4 MHz)
-    act(core::Action::kNext);     // 1 MHz
+    act(core::Action::kNext);     // item 2 = ClockFormat
+    act(core::Action::kConfirm);  // Open OptionPicker (24h, 12h)
+    act(core::Action::kNext);     // 12h
     act(core::Action::kConfirm);
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::SdMaxFreq::k1MHz),
-                            rt.config().sdMaxFreq);
-    act(core::Action::kNext);     // item 6 = BatteryCal
-    act(core::Action::kConfirm);  // Open StepperDialog (default 0, step 10, kSigned)
-    act(core::Action::kPrev);     // 0 -> -10
-    act(core::Action::kConfirm);  // Save
-    TEST_ASSERT_EQUAL_INT16(-10, rt.config().batteryCalMv);
+    TEST_ASSERT_TRUE(rt.config().clock12HourEnabled);
+    act(core::Action::kNext);     // item 3 = ClockMinimal
+    act(core::Action::kConfirm);  // Toggle true
+    TEST_ASSERT_TRUE(rt.config().clockMinimalEnabled);
+    act(core::Action::kNext);     // item 4 = ClockClean
+    act(core::Action::kConfirm);  // Stepper 10 -> 11
+    act(core::Action::kNext);
+    act(core::Action::kConfirm);
+    TEST_ASSERT_EQUAL_UINT8(11u, rt.config().clockFullCleanMinutes);
+    act(core::Action::kNext);     // item 5 = AutoSync
+    act(core::Action::kConfirm);  // Toggle true
+    TEST_ASSERT_TRUE(rt.config().autoTimeSyncEnabled);
+    act(core::Action::kBack);     // Back to root (selected = 2)
+
+    // Group 3: Power & Standby
+    act(core::Action::kNext);     // Select Power group (3)
+    act(core::Action::kConfirm);  // Enter Power group (item 0 = StandbyMode)
+    act(core::Action::kConfirm);  // Open OptionPicker
+    act(core::Action::kNext);     // Freeze current page
+    act(core::Action::kConfirm);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::StandbyMode::kFreezePage),
+                            rt.config().standbyMode);
+    act(core::Action::kNext);     // item 1 = AutoSleep
+    act(core::Action::kConfirm);  // Stepper 10 -> 15
+    act(core::Action::kNext);
+    act(core::Action::kConfirm);
+    TEST_ASSERT_EQUAL_UINT16(15u, rt.config().autoSleepMinutes);
+    act(core::Action::kNext);     // item 2 = LowPowerIdle
+    act(core::Action::kConfirm);  // Toggle lowPowerIdleEnabled true -> false
+    TEST_ASSERT_FALSE(rt.config().lowPowerIdleEnabled);
     act(core::Action::kBack);     // Back to root (selected = 3)
 
-    // Group 4: System
+    // Group 4: System & Hardware
     act(core::Action::kNext);     // Select System group (4)
     act(core::Action::kConfirm);  // Enter System group (item 0 = Language)
-    act(core::Action::kNext);     // item 1 = FileManagerMode
+    act(core::Action::kNext);     // item 1 = StartupScreen
+    act(core::Action::kConfirm);  // Open OptionPicker
+    act(core::Action::kNext);     // Reader
+    act(core::Action::kConfirm);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::StartupScreen::kReader),
+                            rt.config().startupScreen);
+    act(core::Action::kNext);     // item 2 = FileManagerMode
     act(core::Action::kConfirm);  // Open OptionPicker
     act(core::Action::kNext);     // Simple
     act(core::Action::kConfirm);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kSimple),
                             rt.config().fileManagerMode);
-    act(core::Action::kNext);     // item 2 = StartupScreen
-    act(core::Action::kConfirm);  // Toggle Launcher -> Reader
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::StartupScreen::kReader),
-                            rt.config().startupScreen);
+    act(core::Action::kNext);     // item 3 = QuickHold
+    act(core::Action::kConfirm);  // Open OptionPicker (0=Sleep, 1=Transfer, 2=FullClean)
+    act(core::Action::kNext);     // Transfer
+    act(core::Action::kConfirm);  // Save
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::QuickHoldAction::kTransfer),
+                            rt.config().quickHoldAction);
+    act(core::Action::kNext);     // item 4 = RightKeyPin
+    act(core::Action::kConfirm);  // Open OptionPicker (0=Auto, 1=GPIO3, 2=GPIO5)
+    act(core::Action::kNext);     // GPIO3
+    act(core::Action::kConfirm);  // Save
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::RightKeyPin::kGpio3),
+                            rt.config().rightKeyPin);
+    act(core::Action::kNext);     // item 5 = RtcChip
+    act(core::Action::kConfirm);  // Open OptionPicker
+    act(core::Action::kNext);     // RX8025T
+    act(core::Action::kConfirm);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::RtcChip::kRx8025t),
+                            rt.config().rtcChip);
+    act(core::Action::kNext);     // item 6 = SdEnabled
+    act(core::Action::kConfirm);  // Toggle true -> false
+    TEST_ASSERT_FALSE(rt.config().sdEnabled);
+    act(core::Action::kNext);     // item 7 = SdMaxFrequency
+    act(core::Action::kConfirm);  // Open OptionPicker (4/1/0.4 MHz)
+    act(core::Action::kNext);     // 1 MHz
+    act(core::Action::kConfirm);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::SdMaxFrequency::k1MHz),
+                            rt.config().sdMaxFrequency);
+    act(core::Action::kNext);     // item 8 = BatteryCal
+    act(core::Action::kConfirm);  // Open StepperDialog (default 0, step 10, kSigned)
+    act(core::Action::kPrev);     // 0 -> -10
+    act(core::Action::kConfirm);  // Save
+    TEST_ASSERT_EQUAL_INT16(-10, rt.config().batteryCalibrationMv);
+    act(core::Action::kBack);     // Back to root (selected = 4)
 
-    TEST_ASSERT_GREATER_OR_EQUAL_INT(10, configChangedCalls);
+    TEST_ASSERT_GREATER_OR_EQUAL_INT(15, configChangedCalls);
 
     // Verify all changes persisted to /etc/config.cfg
     services::Config loaded{};
     services::configInitDefaults(loaded);
     TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, loaded));
-    TEST_ASSERT_EQUAL_STRING("/fonts/custom12.rfnt", loaded.activeFontPath);
-    TEST_ASSERT_EQUAL_STRING("/fonts/ui12.rfnt", loaded.activeUiFontPath);
-    TEST_ASSERT_FALSE(loaded.enableKinsoku);
-    TEST_ASSERT_FALSE(loaded.wrapAsciiWords);
-    TEST_ASSERT_EQUAL_UINT16(15u, loaded.fullCleanEveryPages);
+    TEST_ASSERT_EQUAL_STRING("/fonts/custom12.rfnt", loaded.readingFontPath);
+    TEST_ASSERT_EQUAL_STRING("/fonts/ui12.rfnt", loaded.uiFontPath);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LayoutPreset::kCompact), loaded.readingLayout);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::Orientation::kPortrait), loaded.readingOrientation);
+    TEST_ASSERT_FALSE(loaded.readerStatusBarEnabled);
+    TEST_ASSERT_FALSE(loaded.kinsokuEnabled);
+    TEST_ASSERT_FALSE(loaded.asciiWordWrapEnabled);
+    TEST_ASSERT_EQUAL_UINT8(15u, loaded.autoTurnIntervalSeconds);
+    TEST_ASSERT_EQUAL_UINT16(15u, loaded.fullCleanIntervalPages);
+    TEST_ASSERT_TRUE(loaded.invertDisplayEnabled);
     TEST_ASSERT_EQUAL_UINT8(rt.config().batteryDisplay, loaded.batteryDisplay);
-    TEST_ASSERT_FALSE(loaded.lowPowerIdle);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::TimeRegion::kShanghai), loaded.timeRegion);
     TEST_ASSERT_EQUAL_INT16(60, loaded.utcOffsetMinutes);
+    TEST_ASSERT_TRUE(loaded.clock12HourEnabled);
+    TEST_ASSERT_TRUE(loaded.clockMinimalEnabled);
+    TEST_ASSERT_EQUAL_UINT8(11u, loaded.clockFullCleanMinutes);
+    TEST_ASSERT_TRUE(loaded.autoTimeSyncEnabled);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::StandbyMode::kFreezePage), loaded.standbyMode);
+    TEST_ASSERT_EQUAL_UINT16(15u, loaded.autoSleepMinutes);
+    TEST_ASSERT_FALSE(loaded.lowPowerIdleEnabled);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::StartupScreen::kReader), loaded.startupScreen);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kSimple),
+                            loaded.fileManagerMode);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::QuickHoldAction::kTransfer), loaded.quickHoldAction);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::RightKeyPin::kGpio3), loaded.rightKeyPin);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::RtcChip::kRx8025t), loaded.rtcChip);
-    TEST_ASSERT_EQUAL_INT16(-10, loaded.batteryCalMv);
     TEST_ASSERT_FALSE(loaded.sdEnabled);
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::SdMaxFreq::k1MHz), loaded.sdMaxFreq);
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kSimple),
-                            loaded.fileManagerMode);
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::StartupScreen::kReader), loaded.startupScreen);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::SdMaxFrequency::k1MHz), loaded.sdMaxFrequency);
+    TEST_ASSERT_EQUAL_INT16(-10, loaded.batteryCalibrationMv);
 }
 
 template <uint16_t W, uint16_t H>
@@ -637,8 +699,8 @@ static void verify_reader_menu(bool portrait) {
     runtime::AppRuntime rt;
     rt.init(&vfs, core::kCapNone);
     apps::registerAllApps(rt);
-    rt.config().orientation = portrait ? 1 : 0;
-    rt.config().showSystemBar = !portrait;
+    rt.config().readingOrientation = portrait ? 1 : 0;
+    rt.config().readerStatusBarEnabled = !portrait;
     rt.config().standbyMode = static_cast<uint8_t>(services::StandbyMode::kFreezePage);
     rt.config().quickHoldAction = static_cast<uint8_t>(services::QuickHoldAction::kTransfer);
     static gfx::StaticFramebuffer<W, H> fb, snapshot;
@@ -724,7 +786,7 @@ void test_sleep_from_settings_and_battery_values() {
     rt.commands().push(core::Command::pushApp(core::AppId::kSettings));
     rt.processCommands();
     using A = core::Action;
-    const A actions[] = {A::kNext, A::kNext, A::kConfirm, A::kPrev, A::kConfirm};
+    const A actions[] = {A::kNext, A::kNext, A::kNext, A::kConfirm, A::kPrev, A::kConfirm};
     for (auto a : actions) rt.dispatchEvent(core::Event::makeAction(a, 1010u));
     TEST_ASSERT_TRUE(rt.sleepRequested());
     TEST_ASSERT_TRUE(rt.requestedSleepReason() == core::SleepReason::kManual);
@@ -751,11 +813,11 @@ void test_clock_regions_manual_sync_and_refresh() {
     };
     cfg.utcOffsetMinutes = -30;
     checkTime({2020, 1, 1, 0, 0}, "23:30");
-    cfg.clock12Hour = true;
+    cfg.clock12HourEnabled = true;
     cfg.timeRegion = static_cast<uint8_t>(services::TimeRegion::kShanghai);
     checkTime({2026, 1, 1, 16, 5}, "12:05 AM");
     checkTime({2026, 1, 1, 4, 5}, "12:05 PM");
-    cfg.clock12Hour = false;
+    cfg.clock12HourEnabled = false;
     cfg.timeRegion = static_cast<uint8_t>(services::TimeRegion::kBerlin);
     checkTime({2026, 3, 29, 0, 59}, "01:59");
     checkTime({2026, 3, 29, 1, 0}, "03:00");
@@ -792,7 +854,7 @@ void test_clock_regions_manual_sync_and_refresh() {
     using A = core::Action;
     uint32_t t = 1000;
     auto act = [&](A a) { rt.dispatchEvent(core::Event::makeAction(a, ++t)); };
-    act(A::kPrev); act(A::kPrev); act(A::kConfirm); // Hardware
+    act(A::kNext); act(A::kNext); act(A::kConfirm); // Time
     act(A::kPrev); act(A::kConfirm); act(A::kBack);
     TEST_ASSERT_EQUAL_UINT(0, probe.calls);
     act(A::kConfirm); act(A::kConfirm); act(A::kNext); // February
@@ -806,9 +868,9 @@ void test_clock_regions_manual_sync_and_refresh() {
     TEST_ASSERT_EQUAL_UINT(2, probe.calls);
     TEST_ASSERT_TRUE(rt.lastError().code == core::ErrorCode::kIoError);
     rt.compositor().dismissToast();
-    rt.config().clockCleanMinutes = 2;
-    rt.config().clock12Hour = true;
-    rt.config().clockMinimal = true;
+    rt.config().clockFullCleanMinutes = 2;
+    rt.config().clock12HourEnabled = true;
+    rt.config().clockMinimalEnabled = true;
     rt.commands().push(core::Command::pushApp(core::AppId::kClock));
     rt.processCommands();
     rt.render(canvas, font, panel);
@@ -819,7 +881,7 @@ void test_clock_regions_manual_sync_and_refresh() {
     rt.tick(++t);
     TEST_ASSERT_TRUE(rt.render(canvas, font, panel) == core::RefreshMode::kFullClean);
     act(A::kBack);
-    TEST_ASSERT_EQUAL_UINT16(rt.config().fullCleanEveryPages, rt.compositor().scheduler().fullCleanInterval());
+    TEST_ASSERT_EQUAL_UINT16(rt.config().fullCleanIntervalPages, rt.compositor().scheduler().fullCleanInterval());
 }
 
 void test_jump_chapters_and_cancel_incremental_pagination() {
@@ -902,7 +964,7 @@ void test_jump_rebuilds_old_window_and_preserves_position_on_read_failure() {
     runtime::AppRuntime rt;
     rt.init(&vfs, core::kCapNone);
     apps::registerAllApps(rt);
-    rt.config().fontPixelSize = 24;
+    rt.config().readingFontSizePx = 24;
     static gfx::StaticFramebuffer<296,128> fb;
     auto canvas = fb.makeCanvas();
     gfx::EmergencyFont emergency;
@@ -963,8 +1025,8 @@ void test_ui_font_and_reading_font_are_independent_with_fallbacks() {
 
     services::Config cfg{};
     services::configInitDefaults(cfg);
-    std::snprintf(cfg.activeFontPath, sizeof(cfg.activeFontPath), "/fonts/read.rfnt");
-    std::snprintf(cfg.activeUiFontPath, sizeof(cfg.activeUiFontPath), "/fonts/ui.rfnt");
+    std::snprintf(cfg.readingFontPath, sizeof(cfg.readingFontPath), "/fonts/read.rfnt");
+    std::snprintf(cfg.uiFontPath, sizeof(cfg.uiFontPath), "/fonts/ui.rfnt");
     TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, cfg));
 
     runtime::AppRuntime rt;
@@ -992,7 +1054,7 @@ void test_ui_font_and_reading_font_are_independent_with_fallbacks() {
     // Corrupt UI font falls back to Emergency Font without disturbing the open Reading font.
     const uint8_t badFont[] = {'R', 'F', 'N', 'T', 1, 12, 14, 12, 0xFF, 0xFF, 0x00, 0x00, 0, 0, 0, 0};
     TEST_ASSERT_TRUE(vfs.writeAll("/fonts/bad.rfnt", badFont, sizeof(badFont)));
-    std::snprintf(rt.config().activeUiFontPath, sizeof(rt.config().activeUiFontPath),
+    std::snprintf(rt.config().uiFontPath, sizeof(rt.config().uiFontPath),
                   "/fonts/bad.rfnt");
     rt.commands().push(core::Command::simple(core::CommandType::kSaveConfig));
     rt.processCommands();
@@ -1005,12 +1067,12 @@ void test_ui_font_and_reading_font_are_independent_with_fallbacks() {
     rt.tick(1100u);
     rt.render(canvas, fallbackFont, panel);
 
-    rt.config().activeUiFontPath[0] = '\0';
+    rt.config().uiFontPath[0] = '\0';
     rt.commands().push(core::Command::simple(core::CommandType::kSaveConfig));
     rt.processCommands();
     TEST_ASSERT_NULL(rt.uiFontSource());
 
-    std::snprintf(rt.config().activeUiFontPath, sizeof(rt.config().activeUiFontPath),
+    std::snprintf(rt.config().uiFontPath, sizeof(rt.config().uiFontPath),
                   "/fonts/ui.rfnt");
     rt.commands().push(core::Command::simple(core::CommandType::kSaveConfig));
     rt.processCommands();
@@ -1027,7 +1089,7 @@ void test_ui_font_and_reading_font_are_independent_with_fallbacks() {
     menuFont.setTargetPixelSize(12);
     TEST_ASSERT_GREATER_THAN_UINT16(0u, menuFont.measureText("Settings"));
     rt.render(canvas, menuFont, panel);
-    rt.config().activeUiFontPath[0] = '\0';
+    rt.config().uiFontPath[0] = '\0';
     TEST_ASSERT_FALSE(rt.reloadUiFont(true));
     TEST_ASSERT_NULL(rt.uiFontSource());
 }
@@ -1045,20 +1107,20 @@ void test_ui_font_default_uses_system_external_and_falls_back() {
 
     runtime::AppRuntime rt;
     rt.init(&vfs, core::kCapNone);
-    TEST_ASSERT_EQUAL_STRING("", rt.config().activeUiFontPath);
+    TEST_ASSERT_EQUAL_STRING("", rt.config().uiFontPath);
     TEST_ASSERT_NOT_NULL(rt.uiFontSource());
     TEST_ASSERT_EQUAL_UINT8(16u, rt.uiFontSource()->pixelSize());
 
     // An explicit UI font path overrides the system default.
     TEST_ASSERT_TRUE(vfs.writeAll("/fonts/ui.rfnt", rfnt, rfntLen));
-    std::snprintf(rt.config().activeUiFontPath, sizeof(rt.config().activeUiFontPath), "/fonts/ui.rfnt");
+    std::snprintf(rt.config().uiFontPath, sizeof(rt.config().uiFontPath), "/fonts/ui.rfnt");
     rt.commands().push(core::Command::simple(core::CommandType::kSaveConfig));
     rt.processCommands();
     TEST_ASSERT_TRUE(vfs.remove(vfs::kSystemDefaultFont));
     TEST_ASSERT_NOT_NULL(rt.uiFontSource());
 
     // Empty path returns to the missing system default and falls back to Emergency Font.
-    rt.config().activeUiFontPath[0] = '\0';
+    rt.config().uiFontPath[0] = '\0';
     rt.commands().push(core::Command::simple(core::CommandType::kSaveConfig));
     rt.processCommands();
     TEST_ASSERT_NULL(rt.uiFontSource());
@@ -1109,20 +1171,20 @@ void test_files_screen_assigns_reading_and_ui_fonts_independently() {
     act(core::Action::kConfirm);  // open a_ui.rfnt action sheet
     act(core::Action::kNext);     // item 0 Reading -> item 1 UI
     act(core::Action::kConfirm);  // assign UI font
-    TEST_ASSERT_EQUAL_STRING("/fonts/a_ui.rfnt", rt.config().activeUiFontPath);
-    TEST_ASSERT_EQUAL_STRING("", rt.config().activeFontPath);
+    TEST_ASSERT_EQUAL_STRING("/fonts/a_ui.rfnt", rt.config().uiFontPath);
+    TEST_ASSERT_EQUAL_STRING("", rt.config().readingFontPath);
     TEST_ASSERT_NOT_NULL(rt.uiFontSource());
 
     act(core::Action::kNext);     // select b_read.rfnt
     act(core::Action::kConfirm);  // open action sheet, focus item 0 Reading
     act(core::Action::kConfirm);  // assign Reading font
-    TEST_ASSERT_EQUAL_STRING("/fonts/b_read.rfnt", rt.config().activeFontPath);
-    TEST_ASSERT_EQUAL_STRING("/fonts/a_ui.rfnt", rt.config().activeUiFontPath);
+    TEST_ASSERT_EQUAL_STRING("/fonts/b_read.rfnt", rt.config().readingFontPath);
+    TEST_ASSERT_EQUAL_STRING("/fonts/a_ui.rfnt", rt.config().uiFontPath);
 
     services::Config loaded{};
     TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, loaded));
-    TEST_ASSERT_EQUAL_STRING("/fonts/b_read.rfnt", loaded.activeFontPath);
-    TEST_ASSERT_EQUAL_STRING("/fonts/a_ui.rfnt", loaded.activeUiFontPath);
+    TEST_ASSERT_EQUAL_STRING("/fonts/b_read.rfnt", loaded.readingFontPath);
+    TEST_ASSERT_EQUAL_STRING("/fonts/a_ui.rfnt", loaded.uiFontPath);
 }
 
 void test_files_simple_mode_and_multi_partition_navigation() {

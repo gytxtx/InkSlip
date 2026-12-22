@@ -372,7 +372,7 @@ void ReaderScreen::loadExternalFont(runtime::ScreenContext& ctx, runtime::Reader
     ws->fontId = 0u;
 
     const char* candidates[2] = {
-        ctx.config.activeFontPath[0] ? ctx.config.activeFontPath : nullptr,
+        ctx.config.readingFontPath[0] ? ctx.config.readingFontPath : nullptr,
         vfs::kSystemDefaultFont,
     };
     for (const char* path : candidates) {
@@ -396,8 +396,8 @@ void ReaderScreen::mountWorkspaceAndBook(runtime::ScreenContext& ctx, const char
     subView_ = SubView::kBody;
 
     runtime::ReaderWorkspace* ws = ctx.arena.acquireReader(core::AppId::kReader, &wsHandle_);
-    showStatusBar_ = ctx.config.showSystemBar;
-    portrait_ = (ctx.config.orientation == static_cast<uint8_t>(services::Orientation::kPortrait));
+    showStatusBar_ = ctx.config.readerStatusBarEnabled;
+    portrait_ = (ctx.config.readingOrientation == static_cast<uint8_t>(services::Orientation::kPortrait));
     layoutDirty_ = true;
     notifiedAutoTurnCap_ = false;
     page_ = {};
@@ -629,20 +629,20 @@ void ReaderScreen::handleSubViewAction(core::Action action, runtime::ScreenConte
                     case 0: {  // Font Size
                         size_t idx = 0u;
                         for (size_t i = 0; i < services::kReaderFontSizeCount; ++i) {
-                            if (services::kReaderFontSizes[i] == ctx.config.fontPixelSize) {
+                            if (services::kReaderFontSizes[i] == ctx.config.readingFontSizePx) {
                                 idx = i;
                                 break;
                             }
                         }
                         idx = (idx + 1u) % services::kReaderFontSizeCount;
-                        ctx.config.fontPixelSize = services::kReaderFontSizes[idx];
+                        ctx.config.readingFontSizePx = services::kReaderFontSizes[idx];
                         layoutDirty_ = true;
                         ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
                         ctx.compositor.invalidate(subList_.rowRect(sel));
                         break;
                     }
                     case 1: {  // Layout Preset
-                        ctx.config.layout = static_cast<uint8_t>((ctx.config.layout + 1u) % 4u);
+                        ctx.config.readingLayout = static_cast<uint8_t>((ctx.config.readingLayout + 1u) % 4u);
                         layoutDirty_ = true;
                         ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
                         ctx.compositor.invalidate(subList_.rowRect(sel));
@@ -650,7 +650,7 @@ void ReaderScreen::handleSubViewAction(core::Action action, runtime::ScreenConte
                     }
                     case 2: {  // Orientation
                         portrait_ = !portrait_;
-                        ctx.config.orientation = portrait_
+                        ctx.config.readingOrientation = portrait_
                                                      ? static_cast<uint8_t>(services::Orientation::kPortrait)
                                                      : static_cast<uint8_t>(services::Orientation::kLandscape);
                         layoutDirty_ = true;
@@ -658,9 +658,9 @@ void ReaderScreen::handleSubViewAction(core::Action action, runtime::ScreenConte
                         ctx.compositor.invalidateFull(false);
                         break;
                     }
-                    case 3: {  // ReaderStatusBar toggle (bound to config.showSystemBar)
-                        ctx.config.showSystemBar = !ctx.config.showSystemBar;
-                        showStatusBar_ = ctx.config.showSystemBar;
+                    case 3: {  // ReaderStatusBar toggle (bound to config.readerStatusBarEnabled)
+                        ctx.config.readerStatusBarEnabled = !ctx.config.readerStatusBarEnabled;
+                        showStatusBar_ = ctx.config.readerStatusBarEnabled;
                         layoutDirty_ = true;
                         ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
                         ctx.compositor.invalidate(subList_.rowRect(sel));
@@ -677,7 +677,7 @@ void ReaderScreen::handleSubViewAction(core::Action action, runtime::ScreenConte
                         }
                         idx = (idx + 1u) % services::AutoTurnController::kPresetCount;
                         const uint16_t nextSec = services::AutoTurnController::kPresets[idx];
-                        ctx.config.autoTurnSeconds = static_cast<uint8_t>(nextSec);
+                        ctx.config.autoTurnIntervalSeconds = static_cast<uint8_t>(nextSec);
                         if (!ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig))) {
                             ctx.compositor.showToast(tr(lang, StrId::kErrorSaveFailed), ctx.state.nowMs);
                         }
@@ -768,11 +768,11 @@ void ReaderScreen::renderSubView(gfx::Canvas& canvas, const gfx::FontRenderer& f
             switch (idx) {
                 case 0:
                     std::snprintf(valBuf, sizeof(valBuf), "%upx",
-                                  static_cast<unsigned>(cfgRef_ ? cfgRef_->fontPixelSize : 12u));
+                                  static_cast<unsigned>(cfgRef_ ? cfgRef_->readingFontSizePx : 12u));
                     return {tr(lang, StrId::kSettingsFontSize), valBuf, gfx::icons::kType16, false, false};
                 case 1:
                     return {tr(lang, StrId::kSettingsLayout),
-                            layoutPresetLabel(cfgRef_ ? cfgRef_->layout : 0u, lang),
+                            layoutPresetLabel(cfgRef_ ? cfgRef_->readingLayout : 0u, lang),
                             gfx::icons::kList16, false, false};
                 case 2:
                     return {tr(lang, StrId::kSettingsOrientation),
@@ -809,7 +809,7 @@ reader::LayoutConfig ReaderScreen::buildLayoutConfig(core::Rect viewport, const 
     reader::LayoutConfig lc{};
     int16_t padX = 8;
     int16_t lineGap = 3;
-    switch (static_cast<services::LayoutPreset>(cfg.layout)) {
+    switch (static_cast<services::LayoutPreset>(cfg.readingLayout)) {
         case services::LayoutPreset::kCompact:
             padX = 4;
             lineGap = 1;
@@ -834,8 +834,8 @@ reader::LayoutConfig ReaderScreen::buildLayoutConfig(core::Rect viewport, const 
     const int16_t bottomReserve = showStatusBar_ ? static_cast<int16_t>(sbH + 2) : 4;
     const int16_t availW = static_cast<int16_t>(viewport.w - 2 * padX);
     const int16_t availH = static_cast<int16_t>(viewport.h - top - bottomReserve);
-    lc.fontPixelSize = cfg.fontPixelSize;
-    lc.lineStepPx = static_cast<uint8_t>(cfg.fontPixelSize + lineGap);
+    lc.fontPixelSize = cfg.readingFontSizePx;
+    lc.lineStepPx = static_cast<uint8_t>(cfg.readingFontSizePx + lineGap);
     lc.maxWidthPx = availW > 32 ? static_cast<uint16_t>(availW) : 32u;
     const int16_t lines = availH / lc.lineStepPx;
     lc.maxLines = lines < 1 ? 1u : (lines > reader::PageLayout::kMaxLinesCap
@@ -847,8 +847,8 @@ reader::LayoutConfig ReaderScreen::buildLayoutConfig(core::Rect viewport, const 
     lc.marginTop = static_cast<uint8_t>(top);
     lc.marginBottom = static_cast<uint8_t>(bottomReserve);
     lc.portrait = portrait_;
-    lc.kinsokuEnabled = cfg.enableKinsoku;
-    lc.keepAsciiWords = cfg.wrapAsciiWords;
+    lc.kinsokuEnabled = cfg.kinsokuEnabled;
+    lc.keepAsciiWords = cfg.asciiWordWrapEnabled;
     lc.fontIdentity = fontId;
     return lc;
 }
@@ -875,7 +875,7 @@ void ReaderScreen::reflowCurrentPage(const gfx::FontRenderer& font, core::Rect v
         ws->externalFont.isOpen() ? static_cast<const gfx::IFontSource*>(&ws->externalFont)
                                   : fallback,
         fallback);
-    activeFont.setTargetPixelSize(cfgRef_->fontPixelSize);
+    activeFont.setTargetPixelSize(cfgRef_->readingFontSizePx);
 
     const reader::LayoutConfig lc = buildLayoutConfig(viewport, *cfgRef_, ws->fontId);
     reader::TextPaginator paginator(activeFont, lc);
@@ -1023,7 +1023,7 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
                                    ? static_cast<const gfx::IFontSource*>(&ws->externalFont)
                                    : &fallback,
                                &fallback);
-        font.setTargetPixelSize(ctx.config.fontPixelSize);
+        font.setTargetPixelSize(ctx.config.readingFontSizePx);
         reader::TextPaginator paginator(font, buildLayoutConfig(lastViewport_, ctx.config, ws->fontId));
         paginator.setEncoding(ws->doc.encoding());
         if (!ws->pageIndex.stepIndex(*ws->doc.stream(), paginator, 1u)) {
@@ -1444,7 +1444,7 @@ void ReaderScreen::drawPage(runtime::ReaderWorkspace& workspace, gfx::Canvas& ca
         ws->externalFont.isOpen() ? static_cast<const gfx::IFontSource*>(&ws->externalFont)
                                   : fallback,
         fallback);
-    const uint8_t targetPx = cfgRef_ ? cfgRef_->fontPixelSize : 12u;
+    const uint8_t targetPx = cfgRef_ ? cfgRef_->readingFontSizePx : 12u;
     activeFont.setTargetPixelSize(targetPx);
 
     const reader::LayoutConfig lc = buildLayoutConfig(viewport, *cfgRef_, ws->fontId);

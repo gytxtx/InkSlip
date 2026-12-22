@@ -1,9 +1,10 @@
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "readerFontSizes": [12, 14, 16, 18, 20, 24],
   "fields": [
     {
-      "id": "fontPixelSize",
+      "id": "readingFontSizePx",
+      "legacyId": "fontPixelSize",
       "type": "u8",
       "access": "public",
       "group": "reading",
@@ -14,7 +15,8 @@
       "description": "Target body text pixel height in px."
     },
     {
-      "id": "layout",
+      "id": "readingLayout",
+      "legacyId": "layout",
       "type": "choice",
       "enumName": "LayoutPreset",
       "access": "public",
@@ -29,7 +31,8 @@
       "description": "Margin and line-spacing preset for Book Page typography."
     },
     {
-      "id": "orientation",
+      "id": "readingOrientation",
+      "legacyId": "orientation",
       "type": "choice",
       "enumName": "Orientation",
       "access": "public",
@@ -42,7 +45,8 @@
       "description": "Reader viewport orientation."
     },
     {
-      "id": "enableKinsoku",
+      "id": "kinsokuEnabled",
+      "legacyId": "enableKinsoku",
       "type": "bool",
       "access": "public",
       "group": "reading",
@@ -50,7 +54,8 @@
       "description": "Apply CJK line-start and line-end punctuation rules."
     },
     {
-      "id": "wrapAsciiWords",
+      "id": "asciiWordWrapEnabled",
+      "legacyId": "wrapAsciiWords",
       "type": "bool",
       "access": "public",
       "group": "reading",
@@ -58,7 +63,8 @@
       "description": "Avoid splitting ASCII words across line breaks when possible."
     },
     {
-      "id": "showSystemBar",
+      "id": "readerStatusBarEnabled",
+      "legacyId": "showSystemBar",
       "type": "bool",
       "access": "public",
       "group": "reading",
@@ -66,7 +72,8 @@
       "description": "Display the ReaderStatusBar during reading."
     },
     {
-      "id": "activeFontPath",
+      "id": "readingFontPath",
+      "legacyId": "activeFontPath",
       "type": "text",
       "access": "public",
       "group": "reading",
@@ -75,7 +82,8 @@
       "description": "Active Reading External Font VFS path (empty uses /usr/fonts/ default)."
     },
     {
-      "id": "activeUiFontPath",
+      "id": "uiFontPath",
+      "legacyId": "activeUiFontPath",
       "type": "text",
       "access": "public",
       "group": "reading",
@@ -84,7 +92,20 @@
       "description": "Active UI External Font VFS path (empty uses /usr/fonts/ default)."
     },
     {
-      "id": "fullCleanEveryPages",
+      "id": "autoTurnIntervalSeconds",
+      "legacyId": "autoTurnSeconds",
+      "type": "u8",
+      "access": "public",
+      "group": "reading",
+      "default": 0,
+      "min": 0,
+      "max": 120,
+      "allowedValues": [0, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120],
+      "description": "Automatic turn interval, zero disables."
+    },
+    {
+      "id": "fullCleanIntervalPages",
+      "legacyId": "fullCleanEveryPages",
       "type": "u16",
       "access": "public",
       "group": "display",
@@ -94,7 +115,8 @@
       "description": "Trigger a full e-paper waveform refresh every N Book Page turns."
     },
     {
-      "id": "invertDisplay",
+      "id": "invertDisplayEnabled",
+      "legacyId": "invertDisplay",
       "type": "bool",
       "access": "public",
       "group": "display",
@@ -117,18 +139,93 @@
       "description": "Battery indicator in the system and reading UI."
     },
     {
-      "id": "startupScreen",
-      "type": "choice",
-      "enumName": "StartupScreen",
+      "id": "systemBarClockEnabled",
+      "legacyId": "showBarClock",
+      "type": "bool",
       "access": "public",
-      "group": "system",
-      "default": "launcher",
+      "group": "display",
+      "default": true,
+      "description": "Show the time in SystemBar."
+    },
+    {
+      "id": "systemBarSdEnabled",
+      "legacyId": "showBarStorage",
+      "type": "bool",
+      "access": "public",
+      "group": "display",
+      "default": true,
+      "description": "Show mounted SD in SystemBar."
+    },
+    {
+      "id": "systemBarNetworkEnabled",
+      "legacyId": "showBarNetwork",
+      "type": "bool",
+      "access": "public",
+      "group": "display",
+      "default": true,
+      "description": "Show AP, STA or connection progress in SystemBar."
+    },
+    {
+      "id": "systemBarBatteryEnabled",
+      "legacyId": "showBarBattery",
+      "type": "bool",
+      "access": "public",
+      "group": "display",
+      "default": true,
+      "description": "Show battery in SystemBar."
+    },
+    {
+      "id": "utcOffsetMinutes",
+      "type": "i16",
+      "access": "public",
+      "group": "time",
+      "default": 0,
+      "min": -720,
+      "max": 840,
+      "description": "Display timezone offset from UTC in minutes (all stored timestamps remain UTC)."
+    },
+    {
+      "id": "timeRegion",
+      "type": "choice",
+      "enumName": "TimeRegion",
+      "access": "public",
+      "group": "time",
+      "default": "fixed",
       "choices": [
-        { "name": "launcher", "cppName": "kLauncher", "value": 0 },
-        { "name": "reader", "cppName": "kReader", "value": 1 },
-        { "name": "last", "cppName": "kLast", "value": 2 }
+        { "name": "fixed", "cppName": "kFixed", "value": 0 },
+        { "name": "shanghai", "cppName": "kShanghai", "value": 1, "aliases": ["Asia/Shanghai"] },
+        { "name": "berlin", "cppName": "kBerlin", "value": 2, "aliases": ["Europe/Berlin"] }
       ],
-      "description": "Initial Screen presented after cold boot."
+      "description": "Display region or fixed utcOffsetMinutes."
+    },
+    {
+      "id": "clock12HourEnabled",
+      "legacyId": "clock12Hour",
+      "type": "bool",
+      "access": "public",
+      "group": "time",
+      "default": false,
+      "description": "Use 12-hour display with AM or PM."
+    },
+    {
+      "id": "clockMinimalEnabled",
+      "legacyId": "clockMinimal",
+      "type": "bool",
+      "access": "public",
+      "group": "time",
+      "default": false,
+      "description": "Center the clock and hide the sensor columns."
+    },
+    {
+      "id": "clockFullCleanMinutes",
+      "legacyId": "clockCleanMinutes",
+      "type": "u8",
+      "access": "public",
+      "group": "time",
+      "default": 10,
+      "min": 1,
+      "max": 120,
+      "description": "Clock full refresh interval in minutes."
     },
     {
       "id": "standbyMode",
@@ -156,7 +253,8 @@
       "description": "Idle timeout in minutes before entering deep sleep (0 disables)."
     },
     {
-      "id": "lowPowerIdle",
+      "id": "lowPowerIdleEnabled",
+      "legacyId": "lowPowerIdle",
       "type": "bool",
       "access": "public",
       "group": "power",
@@ -205,7 +303,8 @@
       "description": "ESP8266 board revision right-key pin selection (V2.3x vs V2.41+)."
     },
     {
-      "id": "batteryCalMv",
+      "id": "batteryCalibrationMv",
+      "legacyId": "batteryCalMv",
       "type": "i16",
       "access": "public",
       "group": "hardware",
@@ -223,9 +322,10 @@
       "description": "Probe and mount MicroSD partitions; false skips all SD access."
     },
     {
-      "id": "sdMaxFreq",
+      "id": "sdMaxFrequency",
+      "legacyId": "sdMaxFreq",
       "type": "choice",
-      "enumName": "SdMaxFreq",
+      "enumName": "SdMaxFrequency",
       "access": "public",
       "group": "hardware",
       "default": "4mhz",
@@ -235,6 +335,45 @@
         { "name": "400khz", "cppName": "k400kHz", "value": 2 }
       ],
       "description": "Maximum MicroSD SPI clock; mounting may step down below this cap."
+    },
+    {
+      "id": "wifiSsid",
+      "type": "text",
+      "access": "public",
+      "group": "network",
+      "default": "",
+      "capacity": 33,
+      "preserveOnReset": true,
+      "description": "Configured STA Wi-Fi SSID for TransferMode."
+    },
+    {
+      "id": "wifiPassword",
+      "legacyId": "wifiPass",
+      "type": "text",
+      "access": "write_only",
+      "group": "network",
+      "default": "",
+      "capacity": 65,
+      "preserveOnReset": true,
+      "description": "Configured STA Wi-Fi passphrase (never returned by GET /api/config)."
+    },
+    {
+      "id": "autoTimeSyncEnabled",
+      "legacyId": "autoSyncTime",
+      "type": "bool",
+      "access": "public",
+      "group": "network",
+      "default": false,
+      "description": "Sync UTC once when TransferMode connects as STA."
+    },
+    {
+      "id": "ntpServer",
+      "type": "text",
+      "access": "public",
+      "group": "network",
+      "default": "",
+      "capacity": 48,
+      "description": "Optional custom SNTP server hostname."
     },
     {
       "id": "locale",
@@ -264,105 +403,18 @@
       "description": "Files screen navigation mode (directory paths or storage-first simple mode)."
     },
     {
-      "id": "utcOffsetMinutes",
-      "type": "i16",
-      "access": "public",
-      "group": "time",
-      "default": 0,
-      "min": -720,
-      "max": 840,
-      "description": "Display timezone offset from UTC in minutes (all stored timestamps remain UTC)."
-    },
-    {
-      "id": "autoTurnSeconds",
-      "type": "u8",
-      "access": "public",
-      "group": "reading",
-      "default": 0,
-      "min": 0,
-      "max": 120,
-      "allowedValues": [0, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120],
-      "description": "Automatic turn interval, zero disables."
-    },
-    {
-      "id": "clock12Hour",
-      "type": "bool",
-      "access": "public",
-      "group": "time",
-      "default": false,
-      "description": "Use 12-hour display with AM or PM."
-    },
-    {
-      "id": "clockCleanMinutes",
-      "type": "u8",
-      "access": "public",
-      "group": "time",
-      "default": 10,
-      "min": 1,
-      "max": 120,
-      "description": "Clock full refresh interval in minutes."
-    },
-    {
-      "id": "clockMinimal",
-      "type": "bool",
-      "access": "public",
-      "group": "time",
-      "default": false,
-      "description": "Center the clock and hide the sensor columns."
-    },
-    {
-      "id": "autoSyncTime",
-      "type": "bool",
-      "access": "public",
-      "group": "time",
-      "default": false,
-      "description": "Sync UTC once when TransferMode connects as STA."
-    },
-    {
-      "id": "timeRegion",
+      "id": "startupScreen",
       "type": "choice",
+      "enumName": "StartupScreen",
       "access": "public",
-      "group": "time",
-      "default": "fixed",
-      "enumName": "TimeRegion",
+      "group": "system",
+      "default": "launcher",
       "choices": [
-        { "name": "fixed", "cppName": "kFixed", "value": 0 },
-        { "name": "Asia/Shanghai", "cppName": "kShanghai", "value": 1 },
-        { "name": "Europe/Berlin", "cppName": "kBerlin", "value": 2 }
+        { "name": "launcher", "cppName": "kLauncher", "value": 0 },
+        { "name": "reader", "cppName": "kReader", "value": 1 },
+        { "name": "last", "cppName": "kLast", "value": 2 }
       ],
-      "description": "Display region or fixed utcOffsetMinutes."
-    },
-    {
-      "id": "showBarClock",
-      "type": "bool",
-      "access": "public",
-      "group": "display",
-      "default": true,
-      "description": "Show the time in SystemBar."
-    },
-    {
-      "id": "showBarStorage",
-      "type": "bool",
-      "access": "public",
-      "group": "display",
-      "default": true,
-      "description": "Show mounted SD in SystemBar."
-    },
-    {
-      "id": "showBarNetwork",
-      "type": "bool",
-      "access": "public",
-      "group": "display",
-      "default": true,
-      "description": "Show AP, STA or connection progress in SystemBar."
-    },
-    {
-      "id": "showBarBattery",
-      "type": "bool",
-      "access": "public",
-      "group": "display",
-      "default": true,
-      "description": "Show battery in SystemBar."
+      "description": "Initial Screen presented after cold boot."
     },
     {
       "id": "lastApp",
@@ -373,35 +425,6 @@
       "min": 0,
       "max": 4,
       "description": "Last restorable AppId for startupScreen=last."
-    },
-    {
-      "id": "ntpServer",
-      "type": "text",
-      "access": "public",
-      "group": "time",
-      "default": "",
-      "capacity": 48,
-      "description": "Optional custom SNTP server hostname."
-    },
-    {
-      "id": "wifiSsid",
-      "type": "text",
-      "access": "public",
-      "group": "network",
-      "default": "",
-      "capacity": 33,
-      "preserveOnReset": true,
-      "description": "Configured STA Wi-Fi SSID for TransferMode."
-    },
-    {
-      "id": "wifiPass",
-      "type": "text",
-      "access": "write_only",
-      "group": "network",
-      "default": "",
-      "capacity": 65,
-      "preserveOnReset": true,
-      "description": "Configured STA Wi-Fi passphrase (never returned by GET /api/config)."
     },
     {
       "id": "lastBookPath",

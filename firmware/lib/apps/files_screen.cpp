@@ -391,11 +391,11 @@ void FilesScreen::openFileActionSheet(runtime::ScreenContext& ctx) {
                               ctx.config.lastBookPath[0] != '\0' &&
                               std::strcmp(ctx.config.lastBookPath, fullPath) == 0;
     const bool isActiveReadingFont = isFont &&
-                                     ctx.config.activeFontPath[0] != '\0' &&
-                                     std::strcmp(ctx.config.activeFontPath, fullPath) == 0;
+                                     ctx.config.readingFontPath[0] != '\0' &&
+                                     std::strcmp(ctx.config.readingFontPath, fullPath) == 0;
     const bool isActiveUiFont = isFont &&
-                                ctx.config.activeUiFontPath[0] != '\0' &&
-                                std::strcmp(ctx.config.activeUiFontPath, fullPath) == 0;
+                                ctx.config.uiFontPath[0] != '\0' &&
+                                std::strcmp(ctx.config.uiFontPath, fullPath) == 0;
 
     const uint8_t* titleIcon = isFont ? gfx::icons::kType16
                                       : (isDeleted ? gfx::icons::kTrash16 : gfx::icons::kBookOpen16);
@@ -460,12 +460,12 @@ void FilesScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
             const int16_t value = ev.data.dialog.value;
             if (vfs::hasExtensionIgnoreCase(fullPath, ".rfnt")) {
                 if (value == 0) {
-                    std::snprintf(ctx.config.activeFontPath, sizeof(ctx.config.activeFontPath), "%.95s", fullPath);
+                    std::snprintf(ctx.config.readingFontPath, sizeof(ctx.config.readingFontPath), "%.95s", fullPath);
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
                     ctx.commands.push(core::Command::toast(tr(lang, StrId::kFilesFontActivated)));
                     ctx.compositor.invalidate(ctx.compositor.contentRect());
                 } else if (value == 1) {
-                    std::snprintf(ctx.config.activeUiFontPath, sizeof(ctx.config.activeUiFontPath), "%.95s", fullPath);
+                    std::snprintf(ctx.config.uiFontPath, sizeof(ctx.config.uiFontPath), "%.95s", fullPath);
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
                     ctx.commands.push(core::Command::toast(tr(lang, StrId::kFilesUiFontActivated)));
                     ctx.compositor.invalidate(ctx.compositor.contentRect());
@@ -738,10 +738,10 @@ void FilesScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         const bool isReading = hasPath && cfg_ && cfg_->lastBookPath[0] != '\0' &&
                                std::strcmp(cfg_->lastBookPath, fullPath) == 0;
         const bool isActiveFont = isFont && hasPath && cfg_ &&
-                                  ((cfg_->activeFontPath[0] != '\0' &&
-                                    std::strcmp(cfg_->activeFontPath, fullPath) == 0) ||
-                                   (cfg_->activeUiFontPath[0] != '\0' &&
-                                    std::strcmp(cfg_->activeUiFontPath, fullPath) == 0));
+                                  ((cfg_->readingFontPath[0] != '\0' &&
+                                    std::strcmp(cfg_->readingFontPath, fullPath) == 0) ||
+                                   (cfg_->uiFontPath[0] != '\0' &&
+                                    std::strcmp(cfg_->uiFontPath, fullPath) == 0));
         if (isReading) {
             return {e.name, tr(lang, StrId::kFilesTagReading), icon, true, false};
         }

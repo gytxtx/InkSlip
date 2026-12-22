@@ -2,7 +2,7 @@ import { FieldGroup, SelectField, TextField, ToggleField } from '../../component
 import type { PublicConfig } from '../../generated/schema';
 import type { SettingsFormProps } from './types';
 
-export function DisplayTab({ t, draft, setField }: SettingsFormProps) {
+export function DisplayTab({ t, draft, setField, errors }: SettingsFormProps) {
   return (
     <div class="form-grid">
       <FieldGroup title={t.settings.secRefresh} />
@@ -12,12 +12,16 @@ export function DisplayTab({ t, draft, setField }: SettingsFormProps) {
         type="number"
         min={1}
         max={100}
-        value={draft.fullCleanEveryPages}
-        onInput={(value) => setField('fullCleanEveryPages', Number(value))}
+        suffix={t.settings.unitPages}
+        value={draft.fullCleanIntervalPages}
+        hint={t.settings.hintFullClean}
+        error={errors.fullCleanIntervalPages}
+        onInput={(value) => setField('fullCleanIntervalPages', Number(value))}
       />
       <SelectField
         label={t.settings.lblBatteryDisplay}
         value={draft.batteryDisplay}
+        hint={t.settings.hintBatteryDisplay}
         options={[
           { value: 'icon_percent', label: t.settings.optBatIconPercent },
           { value: 'icon', label: t.settings.optBatIcon },
@@ -28,68 +32,35 @@ export function DisplayTab({ t, draft, setField }: SettingsFormProps) {
           setField('batteryDisplay', value as PublicConfig['batteryDisplay'])
         }
       />
-      <SelectField
-        label={t.settings.lblStandbyMode}
-        value={draft.standbyMode}
-        options={[
-          { value: 'progress_card', label: t.settings.optStandbyCard },
-          { value: 'freeze_page', label: t.settings.optStandbyFreeze },
-          { value: 'memo_slip', label: t.settings.optStandbyMemo },
-          { value: 'wallpaper', label: t.settings.optStandbyWall },
-        ]}
-        onChange={(value) => setField('standbyMode', value as PublicConfig['standbyMode'])}
-      />
-      <TextField
-        label={t.settings.lblClockClean}
-        type="number"
-        min={1}
-        max={120}
-        value={draft.clockCleanMinutes}
-        onInput={(value) => setField('clockCleanMinutes', Number(value))}
-      />
-      <ToggleField
-        label={t.settings.lblInvertDisplay}
-        checked={draft.invertDisplay}
-        onChange={(checked) => setField('invertDisplay', checked)}
-      />
-      <ToggleField
-        label={t.settings.lblClock12Hour}
-        checked={draft.clock12Hour}
-        onChange={(checked) => setField('clock12Hour', checked)}
-      />
-      <ToggleField
-        label={t.settings.lblClockMinimal}
-        checked={draft.clockMinimal}
-        onChange={(checked) => setField('clockMinimal', checked)}
-      />
-
-      <FieldGroup title={t.settings.secSystemBar} />
-
       <ToggleField
         full
-        label={t.settings.lblSystemBar}
-        checked={draft.showSystemBar}
-        onChange={(checked) => setField('showSystemBar', checked)}
+        label={t.settings.lblInvertDisplay}
+        description={t.settings.hintInvertDisplay}
+        checked={draft.invertDisplayEnabled}
+        onChange={(checked) => setField('invertDisplayEnabled', checked)}
       />
+
+      <FieldGroup title={t.settings.secSystemBar} description={t.settings.hintSystemBarItems} />
+
       <ToggleField
         label={t.settings.lblBarClock}
-        checked={draft.showBarClock}
-        onChange={(checked) => setField('showBarClock', checked)}
+        checked={draft.systemBarClockEnabled}
+        onChange={(checked) => setField('systemBarClockEnabled', checked)}
       />
       <ToggleField
         label={t.settings.lblBarStorage}
-        checked={draft.showBarStorage}
-        onChange={(checked) => setField('showBarStorage', checked)}
+        checked={draft.systemBarSdEnabled}
+        onChange={(checked) => setField('systemBarSdEnabled', checked)}
       />
       <ToggleField
         label={t.settings.lblBarNetwork}
-        checked={draft.showBarNetwork}
-        onChange={(checked) => setField('showBarNetwork', checked)}
+        checked={draft.systemBarNetworkEnabled}
+        onChange={(checked) => setField('systemBarNetworkEnabled', checked)}
       />
       <ToggleField
         label={t.settings.lblBarBattery}
-        checked={draft.showBarBattery}
-        onChange={(checked) => setField('showBarBattery', checked)}
+        checked={draft.systemBarBatteryEnabled}
+        onChange={(checked) => setField('systemBarBatteryEnabled', checked)}
       />
     </div>
   );

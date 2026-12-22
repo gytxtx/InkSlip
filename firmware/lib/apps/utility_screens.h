@@ -76,40 +76,40 @@ public:
         kUiFont,
         kLayout,
         kOrientation,
-        kSystemBar,
         kKinsoku,
         kWordWrap,
+        kSystemBar,
         kAutoTurn,
         kTurnCustom,
+        kFullCleanEvery,
+        kInvertDisplay,
+        kBatteryDisplay,
         kBarClock,
         kBarStorage,
         kBarNetwork,
         kBarBattery,
+        kManualClean,
+        kStorageClear,
+        kRegion,
+        kTimeZone,
         kClockFormat,
         kClockMinimal,
         kClockClean,
         kAutoSync,
-        kRegion,
         kManualTime,
-        kFullCleanEvery,
-        kInvertDisplay,
-        kBatteryDisplay,
-        kSleepNow,
-        kManualClean,
-        kStorageClear,
         kStandbyMode,
         kAutoSleep,
         kLowPowerIdle,
-        kTimeZone,
+        kSleepNow,
+        kLanguage,
+        kStartupScreen,
+        kFileManagerMode,
         kQuickHold,
         kRightKeyPin,
         kRtcChip,
         kSdEnabled,
         kSdMaxFreq,
         kBatteryCal,
-        kLanguage,
-        kFileManagerMode,
-        kStartupScreen,
         kClearCache,
         kDeviceInfo,
         kResetDefaults,
@@ -154,6 +154,12 @@ private:
     static constexpr uint16_t kDlgUiFont = 422u;
     static constexpr uint16_t kDlgSdMaxFreq = 423u;
     static constexpr uint16_t kDlgFileManagerMode = 424u;
+    static constexpr uint16_t kDlgLayout = 425u;
+    static constexpr uint16_t kDlgOrientation = 426u;
+    static constexpr uint16_t kDlgStartupScreen = 427u;
+    static constexpr uint16_t kDlgRegion = 428u;
+    static constexpr uint16_t kDlgRtcChip = 429u;
+    static constexpr uint16_t kDlgClockFormat = 430u;
     telemetry::DateTime editUtc_{};
 
     uint16_t activeItemCount() const;

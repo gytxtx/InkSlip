@@ -26,6 +26,7 @@ WEB_SCHEMA_TS = REPO_ROOT / "web" / "src" / "generated" / "schema.ts"
 
 VALID_TYPES = ("text", "choice", "bool", "u8", "u16", "i16", "u32")
 VALID_ACCESS = ("public", "write_only", "internal")
+VALID_GROUPS = ("reading", "display", "time", "power", "hardware", "network", "system", "internal")
 VALID_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 VALID_AUTH = ("none", "token")
 
@@ -104,6 +105,8 @@ def validate_config_schema(data: dict[str, Any]) -> list[str]:
 
     seen_ids: set[str] = set()
     seen_enums: set[str] = set()
+    seen_legacy_ids: set[str] = set()
+    all_field_ids = {f.get("id") for f in fields if isinstance(f.get("id"), str)}
     for idx, f in enumerate(fields):
         fid = f.get("id")
         if not isinstance(fid, str) or not IDENT_RE.match(fid) or len(fid) >= 24:
@@ -122,8 +125,25 @@ def validate_config_schema(data: dict[str, Any]) -> list[str]:
         if access not in VALID_ACCESS:
             errors.append(f"config.json: '{fid}' has invalid access '{access}'")
 
-        if not isinstance(f.get("group"), str) or not f["group"]:
-            errors.append(f"config.json: '{fid}' missing non-empty group")
+        group = f.get("group")
+        if not isinstance(group, str) or group not in VALID_GROUPS:
+            errors.append(f"config.json: '{fid}' has invalid group '{group}'")
+        if access == "internal" and group != "internal":
+            errors.append(f"config.json: internal field '{fid}' must use group 'internal'")
+        if access != "internal" and group == "internal":
+            errors.append(f"config.json: public/write_only field '{fid}' cannot use group 'internal'")
+
+        legacy_id = f.get("legacyId")
+        if legacy_id is not None:
+            if not isinstance(legacy_id, str) or not IDENT_RE.match(legacy_id) or len(legacy_id) >= 24:
+                errors.append(f"config.json: '{fid}' legacyId must be an identifier < 24 chars")
+            elif legacy_id in seen_legacy_ids or legacy_id in all_field_ids:
+                errors.append(f"config.json: '{fid}' legacyId '{legacy_id}' collides with another field")
+            else:
+                seen_legacy_ids.add(legacy_id)
+
+        if ftype == "bool" and not fid.endswith("Enabled"):
+            errors.append(f"config.json: bool field '{fid}' must end with 'Enabled'")
 
         if ftype == "text":
             cap = f.get("capacity")
@@ -156,6 +176,8 @@ def validate_config_schema(data: dict[str, Any]) -> list[str]:
                 cval = c.get("value")
                 if not isinstance(cname, str) or not cname or len(cname) >= 16:
                     errors.append(f"config.json: choice in '{fid}' name must be 1..15 chars")
+                elif "/" in cname or " " in cname:
+                    errors.append(f"config.json: choice name '{cname}' in '{fid}' must not contain spaces or slashes")
                 if not isinstance(cpp_name, str) or not IDENT_RE.match(cpp_name):
                     errors.append(f"config.json: choice in '{fid}' missing valid cppName")
                 if not isinstance(cval, int) or not (0 <= cval <= 255):
@@ -167,6 +189,17 @@ def validate_config_schema(data: dict[str, Any]) -> list[str]:
                 choice_names.add(str(cname))
                 if isinstance(cval, int):
                     choice_vals.add(cval)
+                aliases = c.get("aliases", [])
+                if not isinstance(aliases, list):
+                    errors.append(f"config.json: choice '{cname}' in '{fid}' aliases must be a list")
+                else:
+                    for alias in aliases:
+                        if not isinstance(alias, str) or not alias or len(alias) >= 16:
+                            errors.append(f"config.json: alias in '{fid}' must be 1..15 chars")
+                        elif alias in choice_names:
+                            errors.append(f"config.json: duplicate/alias choice name '{alias}' in '{fid}'")
+                        else:
+                            choice_names.add(alias)
             if f.get("default") not in choice_names:
                 errors.append(f"config.json: choice field '{fid}' default must match a choice name")
         else:
@@ -410,6 +443,7 @@ def generate_fw_config_h(cfg: dict[str, Any]) -> str:
         "size_t configFieldCount();",
         "ConfigFieldMeta configFieldAt(size_t index);",
         "size_t findConfigField(const char* id);",
+        "size_t findLegacyConfigField(const char* id);",
         "void configInitDefaults(Config& cfg, bool preserveUserState = false);",
         "bool configFormatField(const Config& cfg, size_t index, char* out, size_t capacity);",
         "bool configParseField(Config& cfg, size_t index, const char* value);",
@@ -439,13 +473,15 @@ def generate_fw_config_cpp(cfg: dict[str, Any]) -> str:
         "",
     ]
 
-    # Choice tables in PROGMEM
+    # Choice tables in PROGMEM (aliases keep legacy config values parseable)
     for f in fields:
         if f["type"] == "choice":
             tbl = f"kChoices_{f['id']}"
             lines.append(f"static const ConfigChoice {tbl}[] INKSLIP_PROGMEM = {{")
             for c in f["choices"]:
                 lines.append(f"    {{{cpp_escape(c['name'])}, {c['value']}u}},")
+                for alias in c.get("aliases", []):
+                    lines.append(f"    {{{cpp_escape(alias)}, {c['value']}u}},")
             lines.append("};")
             lines.append("")
 
@@ -475,7 +511,8 @@ def generate_fw_config_cpp(cfg: dict[str, Any]) -> str:
             max_v = f"{f['capacity']}u"
         elif ftype == "choice":
             min_v = "0"
-            max_v = f"{len(f['choices'])}u"
+            entry_count = sum(1 + len(c.get("aliases", [])) for c in f["choices"])
+            max_v = f"{entry_count}u"
         elif ftype == "bool":
             min_v = "0"
             max_v = "1u"
@@ -492,6 +529,22 @@ def generate_fw_config_cpp(cfg: dict[str, Any]) -> str:
     lines.append("static_assert(sizeof(kFieldMeta) / sizeof(kFieldMeta[0]) == kConfigFieldCount,")
     lines.append('              "Field metadata count mismatch");')
     lines.append("")
+
+    legacy_fields = [
+        (idx, f) for idx, f in enumerate(fields) if f.get("legacyId")
+    ]
+    if legacy_fields:
+        lines.append("struct ConfigLegacyField {")
+        lines.append("    char id[24];")
+        lines.append("    uint8_t fieldIndex;")
+        lines.append("};")
+        lines.append("")
+        lines.append("static const ConfigLegacyField kLegacyFieldMeta[] INKSLIP_PROGMEM = {")
+        for idx, f in legacy_fields:
+            lines.append(f"    {{{cpp_escape(f['legacyId'])}, {idx}u}},")
+        lines.append("};")
+        lines.append(f"static constexpr size_t kLegacyFieldCount = {len(legacy_fields)}u;")
+        lines.append("")
 
     lines.extend([
         "bool parseSignedInt(const char* value, int32_t& out) {",
@@ -541,6 +594,21 @@ def generate_fw_config_cpp(cfg: dict[str, Any]) -> str:
         "    for (size_t i = 0; i < kConfigFieldCount; ++i) {",
         "        if (INKSLIP_PGM_STRCMP(id, kFieldMeta[i].id) == 0) return i;",
         "    }",
+        "    return kConfigFieldCount;",
+        "}",
+        "",
+        "size_t findLegacyConfigField(const char* id) {",
+        "    if (!id || !id[0]) return kConfigFieldCount;",
+    ])
+    if legacy_fields:
+        lines.extend([
+            "    for (size_t i = 0; i < kLegacyFieldCount; ++i) {",
+            "        ConfigLegacyField legacy{};",
+            "        INKSLIP_PGM_MEMCPY(&legacy, &kLegacyFieldMeta[i], sizeof(legacy));",
+            "        if (std::strcmp(id, legacy.id) == 0) return legacy.fieldIndex;",
+            "    }",
+        ])
+    lines.extend([
         "    return kConfigFieldCount;",
         "}",
         "",

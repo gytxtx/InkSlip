@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Wifi } from '../../components/Icons';
+import { Eye, EyeOff, Lock, Wifi } from '../../components/Icons';
 import { Button, IconButton } from '../../components/ui/Button';
 import { FieldGroup, TextField, ToggleField } from '../../components/ui/Form';
 import type { NetworkTabProps } from './types';
@@ -7,10 +7,10 @@ export function NetworkTab({
   t,
   draft,
   setField,
-  wifiPass,
-  onWifiPassChange,
-  showPass,
-  onToggleShowPass,
+  wifiPassword,
+  onWifiPasswordChange,
+  showPassword,
+  onToggleShowPassword,
   networks,
   scanning,
   onScan,
@@ -27,6 +27,7 @@ export function NetworkTab({
           value={draft.wifiSsid}
           maxLength={32}
           placeholder={t.settings.phSsid}
+          hint={t.settings.hintSsid}
           onInput={(value) => setField('wifiSsid', value)}
         />
         <div class="field">
@@ -37,20 +38,21 @@ export function NetworkTab({
             <input
               id="settings-wifi-pass"
               class="input"
-              type={showPass ? 'text' : 'password'}
+              type={showPassword ? 'text' : 'password'}
               maxLength={64}
-              value={wifiPass}
+              value={wifiPassword}
               placeholder={t.settings.phPass}
               autoComplete="new-password"
-              onInput={(event) => onWifiPassChange(event.currentTarget.value)}
+              onInput={(event) => onWifiPasswordChange(event.currentTarget.value)}
             />
             <IconButton
-              label={showPass ? t.settings.hidePassword : t.settings.showPassword}
-              onClick={onToggleShowPass}
+              label={showPassword ? t.settings.hidePassword : t.settings.showPassword}
+              onClick={onToggleShowPassword}
             >
-              {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
+              {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
             </IconButton>
           </div>
+          <span class="field-hint">{t.settings.hintPass}</span>
         </div>
 
         <div class="field field--full">
@@ -61,29 +63,32 @@ export function NetworkTab({
             </Button>
           </div>
           {networks.length > 0 && (
-            <div class="card">
+            <div class="card wifi-card">
               <div class="rows">
                 {networks.map((net) => (
-                  <div class="row" key={`${net.ssid}-${net.channel}`}>
-                    <button
-                      type="button"
-                      class="row-name"
-                      disabled={!net.ssid}
-                      onClick={() => onPickNetwork(net.ssid)}
-                    >
-                      <Wifi size={14} class="row-icon" />
-                      <span class="row-body">
-                        <span class="row-title">
-                          {net.ssid || t.settings.hiddenSsid}
-                        </span>
-                        <span class="row-meta">
-                          {net.rssi} dBm / {t.settings.channel(net.channel)}
+                  <button
+                    type="button"
+                    class="wifi-row"
+                    key={`${net.ssid}-${net.channel}`}
+                    disabled={!net.ssid}
+                    onClick={() => onPickNetwork(net.ssid)}
+                  >
+                    <Wifi size={15} class="row-icon" />
+                    <span class="row-body">
+                      <span class="row-title">{net.ssid || t.settings.hiddenSsid}</span>
+                      <span class="row-meta">
+                        {net.rssi} dBm / {t.settings.channel(net.channel)}
+                      </span>
+                    </span>
+                    {net.encrypted && (
+                      <span class="row-badges">
+                        <span class="wifi-lock" title={t.settings.encryptedNetwork}>
+                          <Lock size={12} />
+                          <span class="sr-only">{t.settings.encryptedNetwork}</span>
                         </span>
                       </span>
-                    </button>
-                    <span class="row-size">{net.rssi} dBm</span>
-                    <span class="row-size">{t.settings.channel(net.channel)}</span>
-                  </div>
+                    )}
+                  </button>
                 ))}
               </div>
             </div>
@@ -97,12 +102,14 @@ export function NetworkTab({
           value={draft.ntpServer}
           maxLength={47}
           placeholder={t.settings.phNtp}
+          hint={t.settings.hintNtp}
           onInput={(value) => setField('ntpServer', value)}
         />
         <ToggleField
           label={t.settings.lblAutoSntp}
-          checked={draft.autoSyncTime}
-          onChange={(checked) => setField('autoSyncTime', checked)}
+          description={t.settings.hintAutoSntp}
+          checked={draft.autoTimeSyncEnabled}
+          onChange={(checked) => setField('autoTimeSyncEnabled', checked)}
         />
       </div>
     </>

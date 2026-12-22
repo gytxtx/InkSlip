@@ -399,7 +399,7 @@ void test_config_json_omits_write_only_and_internal() {
     Config cfg{};
     configInitDefaults(cfg);
     std::snprintf(cfg.wifiSsid, sizeof(cfg.wifiSsid), "HomeNet");
-    std::snprintf(cfg.wifiPass, sizeof(cfg.wifiPass), "Secret123");
+    std::snprintf(cfg.wifiPassword, sizeof(cfg.wifiPassword), "Secret123");
     std::snprintf(cfg.lastBookPath, sizeof(cfg.lastBookPath), "/books/a.txt");
     cfg.lastBookOffset = 999u;
     cfg.utcOffsetMinutes = 480;
@@ -410,9 +410,9 @@ void test_config_json_omits_write_only_and_internal() {
     TEST_ASSERT_TRUE(w.finish());
     TEST_ASSERT_NOT_NULL(std::strstr(gOut, "\"wifiSsid\":\"HomeNet\""));
     TEST_ASSERT_NOT_NULL(std::strstr(gOut, "\"utcOffsetMinutes\":480"));
-    TEST_ASSERT_NOT_NULL(std::strstr(gOut, "\"fontPixelSize\":12"));
-    TEST_ASSERT_NOT_NULL(std::strstr(gOut, "\"enableKinsoku\":true"));
-    TEST_ASSERT_NULL(std::strstr(gOut, "wifiPass"));
+    TEST_ASSERT_NOT_NULL(std::strstr(gOut, "\"readingFontSizePx\":12"));
+    TEST_ASSERT_NOT_NULL(std::strstr(gOut, "\"kinsokuEnabled\":true"));
+    TEST_ASSERT_NULL(std::strstr(gOut, "wifiPassword"));
     TEST_ASSERT_NULL(std::strstr(gOut, "Secret123"));
     TEST_ASSERT_NULL(std::strstr(gOut, "lastBookPath"));
     TEST_ASSERT_NULL(std::strstr(gOut, "lastBookOffset"));
@@ -424,25 +424,28 @@ void test_config_patch_validates_types_access_and_ranges() {
     configInitDefaults(cfg);
     Config scratch = cfg;
     TEST_ASSERT_TRUE(applyConfigPatchJson(
-        "{\"fontPixelSize\":20,\"layout\":\"compact\",\"invertDisplay\":true,"
-        "\"utcOffsetMinutes\":-300,\"wifiSsid\":\"MyAP\",\"wifiPass\":\"p@ss\"}",
+        "{\"readingFontSizePx\":20,\"readingLayout\":\"compact\",\"invertDisplayEnabled\":true,"
+        "\"utcOffsetMinutes\":-300,\"wifiSsid\":\"MyAP\",\"wifiPassword\":\"p@ss\"}",
         scratch));
-    TEST_ASSERT_EQUAL_UINT8(20u, scratch.fontPixelSize);
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(LayoutPreset::kCompact), scratch.layout);
-    TEST_ASSERT_TRUE(scratch.invertDisplay);
+    TEST_ASSERT_EQUAL_UINT8(20u, scratch.readingFontSizePx);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(LayoutPreset::kCompact), scratch.readingLayout);
+    TEST_ASSERT_TRUE(scratch.invertDisplayEnabled);
     TEST_ASSERT_EQUAL_INT16(-300, scratch.utcOffsetMinutes);
     TEST_ASSERT_EQUAL_STRING("MyAP", scratch.wifiSsid);
-    TEST_ASSERT_EQUAL_STRING("p@ss", scratch.wifiPass);
+    TEST_ASSERT_EQUAL_STRING("p@ss", scratch.wifiPassword);
 
     TEST_ASSERT_TRUE(applyConfigPatchJson(
-        R"({"autoTurnSeconds":25,"timeRegion":"Europe/Berlin","startupScreen":"last","autoSyncTime":true})",
+        R"({"autoTurnIntervalSeconds":25,"timeRegion":"berlin","startupScreen":"last","autoTimeSyncEnabled":true})",
         scratch));
-    TEST_ASSERT_EQUAL_UINT8(25u, scratch.autoTurnSeconds);
+    TEST_ASSERT_EQUAL_UINT8(25u, scratch.autoTurnIntervalSeconds);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(TimeRegion::kBerlin), scratch.timeRegion);
-    TEST_ASSERT_TRUE(scratch.autoSyncTime);
+    TEST_ASSERT_TRUE(scratch.autoTimeSyncEnabled);
+    // Legacy enum alias remains parseable, but canonical field names only are accepted by API.
+    TEST_ASSERT_TRUE(applyConfigPatchJson(R"({"timeRegion":"Europe/Berlin"})", scratch));
+    TEST_ASSERT_FALSE(applyConfigPatchJson(R"({"fontPixelSize":16})", scratch));
     TEST_ASSERT_FALSE(applyConfigPatchJson(R"({"lastApp":3})", scratch));
-    TEST_ASSERT_FALSE(applyConfigPatchJson(R"({"autoTurnSeconds":11})", scratch));
-    TEST_ASSERT_FALSE(applyConfigPatchJson(R"({"clockCleanMinutes":0})", scratch));
+    TEST_ASSERT_FALSE(applyConfigPatchJson(R"({"autoTurnIntervalSeconds":11})", scratch));
+    TEST_ASSERT_FALSE(applyConfigPatchJson(R"({"clockFullCleanMinutes":0})", scratch));
 
     // Empty patch is valid
     TEST_ASSERT_TRUE(applyConfigPatchJson("{}", scratch));
@@ -451,9 +454,9 @@ void test_config_patch_validates_types_access_and_ranges() {
     TEST_ASSERT_FALSE(applyConfigPatchJson("{\"lastBookPath\":\"/books/x.txt\"}", scratch));
     TEST_ASSERT_FALSE(applyConfigPatchJson("{\"lastBookOffset\":12}", scratch));
     TEST_ASSERT_FALSE(applyConfigPatchJson("{\"unknownKey\":1}", scratch));
-    TEST_ASSERT_FALSE(applyConfigPatchJson("{\"fontPixelSize\":13}", scratch));       // not in allowedValues
-    TEST_ASSERT_FALSE(applyConfigPatchJson("{\"fontPixelSize\":\"16\"}", scratch));   // wrong JSON type
-    TEST_ASSERT_FALSE(applyConfigPatchJson("{\"invertDisplay\":1}", scratch));        // bool expected
+    TEST_ASSERT_FALSE(applyConfigPatchJson("{\"readingFontSizePx\":13}", scratch));       // not in allowedValues
+    TEST_ASSERT_FALSE(applyConfigPatchJson("{\"readingFontSizePx\":\"16\"}", scratch));   // wrong JSON type
+    TEST_ASSERT_FALSE(applyConfigPatchJson("{\"invertDisplayEnabled\":1}", scratch));        // bool expected
     TEST_ASSERT_FALSE(applyConfigPatchJson("{\"utcOffsetMinutes\":900}", scratch));   // > 840
     TEST_ASSERT_FALSE(applyConfigPatchJson("{\"wifiSsid\":\"line1\\nline2\"}", scratch));  // newline in config text
 }

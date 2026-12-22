@@ -32,3 +32,4 @@ ADR 保存决策背景、备选方案和影响。`status: accepted` 表示方案
 | 0024 | 字库 | [分离 UI 字库与阅读字库](0024-ui-and-reading-font-split.md) | 常驻轻量界面字库缓存，双流上限与独立分页身份 |
 | 0025 | 字库 | [UI 字库默认使用系统外置字库](0025-default-ui-external-font.md) | 修订 0024，空界面路径先尝试 `/usr/fonts/fusion12.rfnt`，失败回退 Emergency Font |
 | 0026 | 传书 | [AP 模式强制门户认证](0026-ap-captive-portal.md) | 仅 AP 会话启用通配 DNS 和探测重定向，复用 Pairing PIN 认证页，API 路径保持不变 |
+| 0027 | 配置 | [配置命名规范、Schema v5 迁移与设置信息架构](0027-config-naming-settings-ia.md) | 统一字段与枚举命名，规范设备和 Web 设置分组，旧配置自动映射迁移 |

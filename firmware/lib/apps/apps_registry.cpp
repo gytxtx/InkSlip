@@ -102,7 +102,7 @@ bool renderMemoSlipStandby(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         canvas.drawVLine(divX, top, contentH, true);
         uikit::drawQrCard(canvas, font,
                           {static_cast<int16_t>(divX + 4), top, qrW, contentH},
-                          slip.qrPayload, nullptr, cfg.invertDisplay);
+                          slip.qrPayload, nullptr, cfg.invertDisplayEnabled);
     }
     return true;
 }

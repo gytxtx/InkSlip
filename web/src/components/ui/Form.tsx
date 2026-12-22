@@ -6,12 +6,13 @@ interface FieldFrameProps {
   label: string;
   full?: boolean;
   hint?: string;
+  error?: string;
   counter?: string;
   over?: boolean;
   children: ComponentChildren;
 }
 
-function FieldFrame({ id, label, full, hint, counter, over, children }: FieldFrameProps) {
+function FieldFrame({ id, label, full, hint, error, counter, over, children }: FieldFrameProps) {
   return (
     <div class={`field${full ? ' field--full' : ''}`}>
       <label class="field-label" for={id}>
@@ -19,7 +20,13 @@ function FieldFrame({ id, label, full, hint, counter, over, children }: FieldFra
         {counter && <span class={`counter${over ? ' counter--over' : ''}`}>{counter}</span>}
       </label>
       {children}
-      {hint && <span class="field-hint">{hint}</span>}
+      {error ? (
+        <span class="field-error" role="alert">
+          {error}
+        </span>
+      ) : (
+        hint && <span class="field-hint">{hint}</span>
+      )}
     </div>
   );
 }
@@ -28,6 +35,7 @@ interface BaseFieldProps {
   label: string;
   full?: boolean;
   hint?: string;
+  error?: string;
   counter?: string;
   over?: boolean;
   disabled?: boolean;
@@ -45,6 +53,7 @@ interface TextFieldProps extends BaseFieldProps {
   autoFocus?: boolean;
   inputMode?: 'text' | 'numeric' | 'decimal';
   autoComplete?: string;
+  suffix?: string;
 }
 
 export function TextField({
@@ -60,38 +69,52 @@ export function TextField({
   autoFocus,
   inputMode,
   autoComplete,
+  suffix,
   full,
   hint,
+  error,
   counter,
   over,
   disabled,
 }: TextFieldProps) {
   const id = useId();
+  const input = (
+    <input
+      id={id}
+      class={`input${error ? ' input--invalid' : ''}`}
+      type={type}
+      value={value}
+      placeholder={placeholder}
+      min={min}
+      max={max}
+      step={step}
+      maxLength={maxLength}
+      autoFocus={autoFocus}
+      inputMode={inputMode}
+      autoComplete={autoComplete}
+      disabled={disabled}
+      aria-invalid={error ? 'true' : undefined}
+      onInput={(event) => onInput(event.currentTarget.value)}
+    />
+  );
   return (
     <FieldFrame
       id={id}
       label={label}
       full={full}
       hint={hint}
+      error={error}
       counter={counter}
       over={over}
     >
-      <input
-        id={id}
-        class="input"
-        type={type}
-        value={value}
-        placeholder={placeholder}
-        min={min}
-        max={max}
-        step={step}
-        maxLength={maxLength}
-        autoFocus={autoFocus}
-        inputMode={inputMode}
-        autoComplete={autoComplete}
-        disabled={disabled}
-        onInput={(event) => onInput(event.currentTarget.value)}
-      />
+      {suffix ? (
+        <div class="input-affix">
+          {input}
+          <span class="input-suffix">{suffix}</span>
+        </div>
+      ) : (
+        input
+      )}
     </FieldFrame>
   );
 }
@@ -111,6 +134,7 @@ export function TextAreaField({
   rows,
   full,
   hint,
+  error,
   counter,
   over,
   disabled,
@@ -122,6 +146,7 @@ export function TextAreaField({
       label={label}
       full={full}
       hint={hint}
+      error={error}
       counter={counter}
       over={over}
     >
@@ -156,16 +181,18 @@ export function SelectField({
   onChange,
   full,
   hint,
+  error,
   disabled,
 }: SelectFieldProps) {
   const id = useId();
   return (
-    <FieldFrame id={id} label={label} full={full} hint={hint}>
+    <FieldFrame id={id} label={label} full={full} hint={hint} error={error}>
       <select
         id={id}
-        class="select"
+        class={`select${error ? ' input--invalid' : ''}`}
         value={value}
         disabled={disabled}
+        aria-invalid={error ? 'true' : undefined}
         onChange={(event) => onChange(event.currentTarget.value)}
       >
         {options.map((option) => (

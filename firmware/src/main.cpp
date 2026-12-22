@@ -399,7 +399,7 @@ inline uint8_t batteryPercentFromVolts(float v) {
 
 bool applyBatterySample(runtime::AppState& st, const services::Config& cfg, float rawVolts) {
     if (!(rawVolts > 0.5f)) return false;
-    const float volts = rawVolts + static_cast<float>(cfg.batteryCalMv) / 1000.0f;
+    const float volts = rawVolts + static_cast<float>(cfg.batteryCalibrationMv) / 1000.0f;
     st.batteryVolts = volts;
     st.batteryPct = batteryPercentFromVolts(volts);
     st.batteryValid = true;
@@ -415,20 +415,20 @@ bool gAppliedSdEnabled = true;
 uint8_t gAppliedSdMaxFreq = 0u;
 
 uint32_t sdMaxFreqHz(uint8_t choice) {
-    switch (static_cast<services::SdMaxFreq>(choice)) {
-        case services::SdMaxFreq::k1MHz: return board::kSdFreqMidHz;
-        case services::SdMaxFreq::k400kHz: return board::kSdFreqLowHz;
-        case services::SdMaxFreq::k4MHz:
+    switch (static_cast<services::SdMaxFrequency>(choice)) {
+        case services::SdMaxFrequency::k1MHz: return board::kSdFreqMidHz;
+        case services::SdMaxFrequency::k400kHz: return board::kSdFreqLowHz;
+        case services::SdMaxFrequency::k4MHz:
         default: return board::kSdFreqHighHz;
     }
 }
 
 void applySdConfiguration() {
     const services::Config& cfg = gRuntime.config();
-    gSd.configure(gVfs, cfg.sdEnabled, sdMaxFreqHz(cfg.sdMaxFreq), true);
+    gSd.configure(gVfs, cfg.sdEnabled, sdMaxFreqHz(cfg.sdMaxFrequency), true);
     gSdConfigured = true;
     gAppliedSdEnabled = cfg.sdEnabled;
-    gAppliedSdMaxFreq = cfg.sdMaxFreq;
+    gAppliedSdMaxFreq = cfg.sdMaxFrequency;
 }
 #if !defined(FIRMWARE_TARGET_ESP8266)
 bool gLowPowerActive = false;
@@ -635,7 +635,7 @@ void loop() {
     if (!gTransferStartPending && !gTransferStopPending && !net::transferActive()) {
         const services::Config& cfg = gRuntime.config();
         if (!gSdConfigured || gAppliedSdEnabled != cfg.sdEnabled ||
-            gAppliedSdMaxFreq != cfg.sdMaxFreq) {
+            gAppliedSdMaxFreq != cfg.sdMaxFrequency) {
             applySdConfiguration();
         }
     }

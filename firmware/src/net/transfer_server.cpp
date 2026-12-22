@@ -84,7 +84,7 @@ public:
         auth_.begin(randomForAuth, nullptr, nowMs);
 
         const services::Config& cfg = rt_.config();
-        wifi_.start(cfg.wifiSsid, cfg.wifiPass, nowMs);
+        wifi_.start(cfg.wifiSsid, cfg.wifiPassword, nowMs);
         if (wifi_.mode() == WifiManager::Mode::kOff) return false;
 
         const char* keys[] = {api::kHeaderCsrf, api::kHeaderAuthToken};
@@ -392,7 +392,7 @@ private:
 
     void pollTimeSync(uint32_t nowMs) {
         const auto& cfg = rt_.config();
-        if (!cfg.autoSyncTime || wifi_.mode() != WifiManager::Mode::kSta) {
+        if (!cfg.autoTimeSyncEnabled || wifi_.mode() != WifiManager::Mode::kSta) {
             stopTimeSync();
             return;
         }
@@ -828,9 +828,9 @@ private:
         w.begin(sink, &server_);
         w.objectStart();
         w.key(PGM_C(api::kModelFontsListResponseActivePath));
-        w.str(rt_.config().activeFontPath);
+        w.str(rt_.config().readingFontPath);
         w.key(PGM_C(api::kModelFontsListResponseActiveUiPath));
-        w.str(rt_.config().activeUiFontPath);
+        w.str(rt_.config().uiFontPath);
         w.key(PGM_C(api::kModelFontsListResponseEntries));
         w.arrayStart();
         for (size_t i = 0; i < count; ++i) {
@@ -871,15 +871,15 @@ private:
         if (body.length() == 0u || body.length() > 220u ||
             !services::jsonFindString(body.c_str(), "path", raw, sizeof(raw)) ||
             !vfs::normalizePath(raw, path, sizeof(path)) ||
-            std::strlen(path) >= sizeof(rt_.config().activeFontPath) ||
+            std::strlen(path) >= sizeof(rt_.config().readingFontPath) ||
             (!vfs::isUserVisiblePath(path) && !vfs::pathHasPrefix(path, vfs::kSystemFontsDir)) ||
             services::ResourcePackageValidator::validateRfntFile(*rt_.vfs(), path).ok() == false) {
             sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
             return;
         }
-        char* targetPath = uiFont ? rt_.config().activeUiFontPath : rt_.config().activeFontPath;
+        char* targetPath = uiFont ? rt_.config().uiFontPath : rt_.config().readingFontPath;
         const size_t targetCap =
-            uiFont ? sizeof(rt_.config().activeUiFontPath) : sizeof(rt_.config().activeFontPath);
+            uiFont ? sizeof(rt_.config().uiFontPath) : sizeof(rt_.config().readingFontPath);
         const size_t pathLen = std::strlen(path);
         if (pathLen >= targetCap) {
             sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
@@ -945,9 +945,9 @@ private:
             sendError(api::kErrInternal, api::kErrInternalStatus);
             return;
         }
-        // Empty activeUiFontPath selects the system default, so a font installation must
+        // Empty uiFontPath selects the system default, so a font installation must
         // reopen the permanent UI source to pick up the replaced file and clear stale caches.
-        const char* activeUi = rt_.config().activeUiFontPath;
+        const char* activeUi = rt_.config().uiFontPath;
         if (activeUi[0] == '\0' || std::strcmp(activeUi, vfs::kSystemDefaultFont) == 0) {
             (void)rt_.reloadUiFont(true, true);
         }

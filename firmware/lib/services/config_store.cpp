@@ -47,9 +47,9 @@ bool loadSingleFile(const vfs::MountTable& vfs, const char* path, Config* out, u
         if (std::strncmp(line, "# version=", 10) == 0) {
             char* end = nullptr;
             const unsigned long ver = std::strtoul(line + 10, &end, 10);
-            // v2/v3 -> v4 migration: defaults provide new SD and file-manager fields.
+            // v2..v4 -> v5 migration: defaults fill new fields, legacy keys map to renamed fields.
             if (sawVersion || *end ||
-                (ver != 2u && ver != 3u && ver != kConfigSchemaVersion)) return false;
+                (ver < 2u || ver > kConfigSchemaVersion)) return false;
             sawVersion = true;
             fnv1aUpdateStr(computedCrc, line);
             const uint8_t nl = '\n';
@@ -78,7 +78,8 @@ bool loadSingleFile(const vfs::MountTable& vfs, const char* path, Config* out, u
         *eq = '\0';
         const char* key = line;
         const char* val = eq + 1;
-        const size_t idx = findConfigField(key);
+        size_t idx = findConfigField(key);
+        if (idx >= configFieldCount()) idx = findLegacyConfigField(key);
         if (out && idx < configFieldCount()) {
             if (!configParseField(*out, idx, val)) return false;
         }

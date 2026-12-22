@@ -13,7 +13,7 @@
 | OverlaySlot（浮层存储槽） | 供通用对话框复用的定长存储。一次只容纳一个对象 |
 | Toast（轻提示） | 最上层的限时非阻塞提示，到期后恢复原区域 |
 | SystemBar（系统状态栏） | 合成器管理的全局顶栏，阅读时隐藏 |
-| ReaderStatusBar（阅读状态栏） | Reader 底部的书签、自动翻页、进度、时间和电量信息。`showSystemBar` 在阅读中控制这条状态栏 |
+| ReaderStatusBar（阅读状态栏） | Reader 底部的书签、自动翻页、进度、时间和电量信息。`readerStatusBarEnabled` 在阅读中控制这条状态栏 |
 | Canvas（画布） | 在单帧像素缓冲上按逻辑视口和裁剪区绘制的接口 |
 | Compositor（合成器） | 跟踪脏区，依次合成 Screen、SystemBar、Overlay、Toast，协调面板提交和完成 |
 | RefreshScheduler（刷新调度器） | 根据脏区和历史刷新情况选择局部刷新或全刷模式 |

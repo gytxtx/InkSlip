@@ -343,21 +343,21 @@ void test_config_interrupted_repair_preserves_backup() {
     TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
     services::Config cfg{};
     services::configInitDefaults(cfg);
-    cfg.fontPixelSize = 18;
+    cfg.readingFontSizePx = 18;
     TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, cfg));
-    cfg.fontPixelSize = 20;
+    cfg.readingFontSizePx = 20;
     TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, cfg));
     const uint8_t bad[] = "# version=999\n";
     TEST_ASSERT_TRUE(vfs.writeAll("/etc/config.cfg", bad, sizeof(bad) - 1u));
     flash.failPublish = true;
     TEST_ASSERT_FALSE(services::ConfigStore::save(vfs, cfg));
     TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, cfg));
-    TEST_ASSERT_EQUAL_UINT8(18, cfg.fontPixelSize);
+    TEST_ASSERT_EQUAL_UINT8(18, cfg.readingFontSizePx);
     flash.failPublish = false;
-    cfg.fontPixelSize = 24;
+    cfg.readingFontSizePx = 24;
     TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, cfg));
     TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, cfg));
-    TEST_ASSERT_EQUAL_UINT8(24, cfg.fontPixelSize);
+    TEST_ASSERT_EQUAL_UINT8(24, cfg.readingFontSizePx);
 }
 
 void test_fault_no_space_and_dual_corrupt_config_and_corrupt_font() {
@@ -368,18 +368,18 @@ void test_fault_no_space_and_dual_corrupt_config_and_corrupt_font() {
     // 1. Out of space preserves last valid record cleanly
     services::Config cfg{};
     services::configInitDefaults(cfg);
-    cfg.fontPixelSize = 18;
+    cfg.readingFontSizePx = 18;
     TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, cfg));
 
     // Restrict remaining quota so new .tmp write fails with out-of-space
     flash.maxTotalBytes = flash.storageStats().usedBytes + 8u;
-    cfg.fontPixelSize = 24;
+    cfg.readingFontSizePx = 24;
     TEST_ASSERT_FALSE(services::ConfigStore::save(vfs, cfg));
 
     // Previous valid config must still load untouched!
     services::Config loaded{};
     TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, loaded));
-    TEST_ASSERT_EQUAL_UINT8(18u, loaded.fontPixelSize);
+    TEST_ASSERT_EQUAL_UINT8(18u, loaded.readingFontSizePx);
 
     // 2. Both primary AND backup config corrupted -> falls back cleanly to schema defaults
     flash.maxTotalBytes = FaultVfsBackend::kMaxNodes * FaultVfsBackend::kMaxBytes;
@@ -389,7 +389,7 @@ void test_fault_no_space_and_dual_corrupt_config_and_corrupt_font() {
 
     services::Config fallback{};
     TEST_ASSERT_FALSE(services::ConfigStore::load(vfs, fallback));
-    TEST_ASSERT_EQUAL_UINT8(12u, fallback.fontPixelSize);  // Schema default restored!
+    TEST_ASSERT_EQUAL_UINT8(12u, fallback.readingFontSizePx);  // Schema default restored!
 
     // 3. Corrupted .rfnt font -> rejected safely, FontRenderer falls back to EmergencyFont
     const uint8_t badFont[] = {'R', 'F', 'N', 'T', 1, 12, 14, 12, 0xFF, 0xFF, 0x00, 0x00, 0, 0, 0, 0};

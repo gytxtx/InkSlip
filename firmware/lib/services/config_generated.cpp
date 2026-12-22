@@ -12,14 +12,14 @@
 namespace services {
 namespace {
 
-static const ConfigChoice kChoices_layout[] INKSLIP_PROGMEM = {
+static const ConfigChoice kChoices_readingLayout[] INKSLIP_PROGMEM = {
     {"standard", 0u},
     {"compact", 1u},
     {"comfort", 2u},
     {"large", 3u},
 };
 
-static const ConfigChoice kChoices_orientation[] INKSLIP_PROGMEM = {
+static const ConfigChoice kChoices_readingOrientation[] INKSLIP_PROGMEM = {
     {"landscape", 0u},
     {"portrait", 1u},
 };
@@ -31,10 +31,12 @@ static const ConfigChoice kChoices_batteryDisplay[] INKSLIP_PROGMEM = {
     {"voltage", 3u},
 };
 
-static const ConfigChoice kChoices_startupScreen[] INKSLIP_PROGMEM = {
-    {"launcher", 0u},
-    {"reader", 1u},
-    {"last", 2u},
+static const ConfigChoice kChoices_timeRegion[] INKSLIP_PROGMEM = {
+    {"fixed", 0u},
+    {"shanghai", 1u},
+    {"Asia/Shanghai", 1u},
+    {"berlin", 2u},
+    {"Europe/Berlin", 2u},
 };
 
 static const ConfigChoice kChoices_standbyMode[] INKSLIP_PROGMEM = {
@@ -61,7 +63,7 @@ static const ConfigChoice kChoices_rightKeyPin[] INKSLIP_PROGMEM = {
     {"gpio5", 2u},
 };
 
-static const ConfigChoice kChoices_sdMaxFreq[] INKSLIP_PROGMEM = {
+static const ConfigChoice kChoices_sdMaxFrequency[] INKSLIP_PROGMEM = {
     {"4mhz", 0u},
     {"1mhz", 1u},
     {"400khz", 2u},
@@ -77,61 +79,93 @@ static const ConfigChoice kChoices_fileManagerMode[] INKSLIP_PROGMEM = {
     {"simple", 1u},
 };
 
-static const ConfigChoice kChoices_timeRegion[] INKSLIP_PROGMEM = {
-    {"fixed", 0u},
-    {"Asia/Shanghai", 1u},
-    {"Europe/Berlin", 2u},
+static const ConfigChoice kChoices_startupScreen[] INKSLIP_PROGMEM = {
+    {"launcher", 0u},
+    {"reader", 1u},
+    {"last", 2u},
 };
 
-static const uint16_t kAllowed_fontPixelSize[] INKSLIP_PROGMEM = {12u, 14u, 16u, 18u, 20u, 24u};
+static const uint16_t kAllowed_readingFontSizePx[] INKSLIP_PROGMEM = {12u, 14u, 16u, 18u, 20u, 24u};
 
-static const uint16_t kAllowed_autoTurnSeconds[] INKSLIP_PROGMEM = {0u, 10u, 15u, 20u, 25u, 30u, 35u, 40u, 45u, 50u, 55u, 60u, 65u, 70u, 75u, 80u, 85u, 90u, 95u, 100u, 105u, 110u, 115u, 120u};
+static const uint16_t kAllowed_autoTurnIntervalSeconds[] INKSLIP_PROGMEM = {0u, 10u, 15u, 20u, 25u, 30u, 35u, 40u, 45u, 50u, 55u, 60u, 65u, 70u, 75u, 80u, 85u, 90u, 95u, 100u, 105u, 110u, 115u, 120u};
 
 static const ConfigFieldMeta kFieldMeta[] INKSLIP_PROGMEM = {
-    {"fontPixelSize", ConfigAccess::kPublic, ConfigType::kU8, 0u, static_cast<uint16_t>(offsetof(Config, fontPixelSize)), 12, 24u, nullptr, kAllowed_fontPixelSize, 6u},
-    {"layout", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, layout)), 0, 4u, kChoices_layout, nullptr, 0u},
-    {"orientation", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, orientation)), 0, 2u, kChoices_orientation, nullptr, 0u},
-    {"enableKinsoku", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, enableKinsoku)), 0, 1u, nullptr, nullptr, 0u},
-    {"wrapAsciiWords", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, wrapAsciiWords)), 0, 1u, nullptr, nullptr, 0u},
-    {"showSystemBar", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, showSystemBar)), 0, 1u, nullptr, nullptr, 0u},
-    {"activeFontPath", ConfigAccess::kPublic, ConfigType::kText, 0u, static_cast<uint16_t>(offsetof(Config, activeFontPath)), 0, 96u, nullptr, nullptr, 0u},
-    {"activeUiFontPath", ConfigAccess::kPublic, ConfigType::kText, 0u, static_cast<uint16_t>(offsetof(Config, activeUiFontPath)), 0, 96u, nullptr, nullptr, 0u},
-    {"fullCleanEveryPages", ConfigAccess::kPublic, ConfigType::kU16, 0u, static_cast<uint16_t>(offsetof(Config, fullCleanEveryPages)), 1, 100u, nullptr, nullptr, 0u},
-    {"invertDisplay", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, invertDisplay)), 0, 1u, nullptr, nullptr, 0u},
+    {"readingFontSizePx", ConfigAccess::kPublic, ConfigType::kU8, 0u, static_cast<uint16_t>(offsetof(Config, readingFontSizePx)), 12, 24u, nullptr, kAllowed_readingFontSizePx, 6u},
+    {"readingLayout", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, readingLayout)), 0, 4u, kChoices_readingLayout, nullptr, 0u},
+    {"readingOrientation", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, readingOrientation)), 0, 2u, kChoices_readingOrientation, nullptr, 0u},
+    {"kinsokuEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, kinsokuEnabled)), 0, 1u, nullptr, nullptr, 0u},
+    {"asciiWordWrapEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, asciiWordWrapEnabled)), 0, 1u, nullptr, nullptr, 0u},
+    {"readerStatusBarEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, readerStatusBarEnabled)), 0, 1u, nullptr, nullptr, 0u},
+    {"readingFontPath", ConfigAccess::kPublic, ConfigType::kText, 0u, static_cast<uint16_t>(offsetof(Config, readingFontPath)), 0, 96u, nullptr, nullptr, 0u},
+    {"uiFontPath", ConfigAccess::kPublic, ConfigType::kText, 0u, static_cast<uint16_t>(offsetof(Config, uiFontPath)), 0, 96u, nullptr, nullptr, 0u},
+    {"autoTurnIntervalSeconds", ConfigAccess::kPublic, ConfigType::kU8, 0u, static_cast<uint16_t>(offsetof(Config, autoTurnIntervalSeconds)), 0, 120u, nullptr, kAllowed_autoTurnIntervalSeconds, 24u},
+    {"fullCleanIntervalPages", ConfigAccess::kPublic, ConfigType::kU16, 0u, static_cast<uint16_t>(offsetof(Config, fullCleanIntervalPages)), 1, 100u, nullptr, nullptr, 0u},
+    {"invertDisplayEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, invertDisplayEnabled)), 0, 1u, nullptr, nullptr, 0u},
     {"batteryDisplay", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, batteryDisplay)), 0, 4u, kChoices_batteryDisplay, nullptr, 0u},
-    {"startupScreen", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, startupScreen)), 0, 3u, kChoices_startupScreen, nullptr, 0u},
+    {"systemBarClockEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, systemBarClockEnabled)), 0, 1u, nullptr, nullptr, 0u},
+    {"systemBarSdEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, systemBarSdEnabled)), 0, 1u, nullptr, nullptr, 0u},
+    {"systemBarNetworkEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, systemBarNetworkEnabled)), 0, 1u, nullptr, nullptr, 0u},
+    {"systemBarBatteryEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, systemBarBatteryEnabled)), 0, 1u, nullptr, nullptr, 0u},
+    {"utcOffsetMinutes", ConfigAccess::kPublic, ConfigType::kI16, 0u, static_cast<uint16_t>(offsetof(Config, utcOffsetMinutes)), -720, 840u, nullptr, nullptr, 0u},
+    {"timeRegion", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, timeRegion)), 0, 5u, kChoices_timeRegion, nullptr, 0u},
+    {"clock12HourEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, clock12HourEnabled)), 0, 1u, nullptr, nullptr, 0u},
+    {"clockMinimalEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, clockMinimalEnabled)), 0, 1u, nullptr, nullptr, 0u},
+    {"clockFullCleanMinutes", ConfigAccess::kPublic, ConfigType::kU8, 0u, static_cast<uint16_t>(offsetof(Config, clockFullCleanMinutes)), 1, 120u, nullptr, nullptr, 0u},
     {"standbyMode", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, standbyMode)), 0, 4u, kChoices_standbyMode, nullptr, 0u},
     {"autoSleepMinutes", ConfigAccess::kPublic, ConfigType::kU16, 0u, static_cast<uint16_t>(offsetof(Config, autoSleepMinutes)), 0, 120u, nullptr, nullptr, 0u},
-    {"lowPowerIdle", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, lowPowerIdle)), 0, 1u, nullptr, nullptr, 0u},
+    {"lowPowerIdleEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, lowPowerIdleEnabled)), 0, 1u, nullptr, nullptr, 0u},
     {"quickHoldAction", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, quickHoldAction)), 0, 3u, kChoices_quickHoldAction, nullptr, 0u},
     {"rtcChip", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, rtcChip)), 0, 2u, kChoices_rtcChip, nullptr, 0u},
     {"rightKeyPin", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, rightKeyPin)), 0, 3u, kChoices_rightKeyPin, nullptr, 0u},
-    {"batteryCalMv", ConfigAccess::kPublic, ConfigType::kI16, 0u, static_cast<uint16_t>(offsetof(Config, batteryCalMv)), -500, 500u, nullptr, nullptr, 0u},
+    {"batteryCalibrationMv", ConfigAccess::kPublic, ConfigType::kI16, 0u, static_cast<uint16_t>(offsetof(Config, batteryCalibrationMv)), -500, 500u, nullptr, nullptr, 0u},
     {"sdEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, sdEnabled)), 0, 1u, nullptr, nullptr, 0u},
-    {"sdMaxFreq", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, sdMaxFreq)), 0, 3u, kChoices_sdMaxFreq, nullptr, 0u},
+    {"sdMaxFrequency", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, sdMaxFrequency)), 0, 3u, kChoices_sdMaxFrequency, nullptr, 0u},
+    {"wifiSsid", ConfigAccess::kPublic, ConfigType::kText, 1u, static_cast<uint16_t>(offsetof(Config, wifiSsid)), 0, 33u, nullptr, nullptr, 0u},
+    {"wifiPassword", ConfigAccess::kWriteOnly, ConfigType::kText, 1u, static_cast<uint16_t>(offsetof(Config, wifiPassword)), 0, 65u, nullptr, nullptr, 0u},
+    {"autoTimeSyncEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, autoTimeSyncEnabled)), 0, 1u, nullptr, nullptr, 0u},
+    {"ntpServer", ConfigAccess::kPublic, ConfigType::kText, 0u, static_cast<uint16_t>(offsetof(Config, ntpServer)), 0, 48u, nullptr, nullptr, 0u},
     {"locale", ConfigAccess::kPublic, ConfigType::kChoice, 1u, static_cast<uint16_t>(offsetof(Config, locale)), 0, 2u, kChoices_locale, nullptr, 0u},
     {"fileManagerMode", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, fileManagerMode)), 0, 2u, kChoices_fileManagerMode, nullptr, 0u},
-    {"utcOffsetMinutes", ConfigAccess::kPublic, ConfigType::kI16, 0u, static_cast<uint16_t>(offsetof(Config, utcOffsetMinutes)), -720, 840u, nullptr, nullptr, 0u},
-    {"autoTurnSeconds", ConfigAccess::kPublic, ConfigType::kU8, 0u, static_cast<uint16_t>(offsetof(Config, autoTurnSeconds)), 0, 120u, nullptr, kAllowed_autoTurnSeconds, 24u},
-    {"clock12Hour", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, clock12Hour)), 0, 1u, nullptr, nullptr, 0u},
-    {"clockCleanMinutes", ConfigAccess::kPublic, ConfigType::kU8, 0u, static_cast<uint16_t>(offsetof(Config, clockCleanMinutes)), 1, 120u, nullptr, nullptr, 0u},
-    {"clockMinimal", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, clockMinimal)), 0, 1u, nullptr, nullptr, 0u},
-    {"autoSyncTime", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, autoSyncTime)), 0, 1u, nullptr, nullptr, 0u},
-    {"timeRegion", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, timeRegion)), 0, 3u, kChoices_timeRegion, nullptr, 0u},
-    {"showBarClock", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, showBarClock)), 0, 1u, nullptr, nullptr, 0u},
-    {"showBarStorage", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, showBarStorage)), 0, 1u, nullptr, nullptr, 0u},
-    {"showBarNetwork", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, showBarNetwork)), 0, 1u, nullptr, nullptr, 0u},
-    {"showBarBattery", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, showBarBattery)), 0, 1u, nullptr, nullptr, 0u},
+    {"startupScreen", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, startupScreen)), 0, 3u, kChoices_startupScreen, nullptr, 0u},
     {"lastApp", ConfigAccess::kInternal, ConfigType::kU8, 0u, static_cast<uint16_t>(offsetof(Config, lastApp)), 0, 4u, nullptr, nullptr, 0u},
-    {"ntpServer", ConfigAccess::kPublic, ConfigType::kText, 0u, static_cast<uint16_t>(offsetof(Config, ntpServer)), 0, 48u, nullptr, nullptr, 0u},
-    {"wifiSsid", ConfigAccess::kPublic, ConfigType::kText, 1u, static_cast<uint16_t>(offsetof(Config, wifiSsid)), 0, 33u, nullptr, nullptr, 0u},
-    {"wifiPass", ConfigAccess::kWriteOnly, ConfigType::kText, 1u, static_cast<uint16_t>(offsetof(Config, wifiPass)), 0, 65u, nullptr, nullptr, 0u},
     {"lastBookPath", ConfigAccess::kInternal, ConfigType::kText, 1u, static_cast<uint16_t>(offsetof(Config, lastBookPath)), 0, 128u, nullptr, nullptr, 0u},
     {"lastBookOffset", ConfigAccess::kInternal, ConfigType::kU32, 1u, static_cast<uint16_t>(offsetof(Config, lastBookOffset)), 0, 4294967295u, nullptr, nullptr, 0u},
 };
 
 static_assert(sizeof(kFieldMeta) / sizeof(kFieldMeta[0]) == kConfigFieldCount,
               "Field metadata count mismatch");
+
+struct ConfigLegacyField {
+    char id[24];
+    uint8_t fieldIndex;
+};
+
+static const ConfigLegacyField kLegacyFieldMeta[] INKSLIP_PROGMEM = {
+    {"fontPixelSize", 0u},
+    {"layout", 1u},
+    {"orientation", 2u},
+    {"enableKinsoku", 3u},
+    {"wrapAsciiWords", 4u},
+    {"showSystemBar", 5u},
+    {"activeFontPath", 6u},
+    {"activeUiFontPath", 7u},
+    {"autoTurnSeconds", 8u},
+    {"fullCleanEveryPages", 9u},
+    {"invertDisplay", 10u},
+    {"showBarClock", 12u},
+    {"showBarStorage", 13u},
+    {"showBarNetwork", 14u},
+    {"showBarBattery", 15u},
+    {"clock12Hour", 18u},
+    {"clockMinimal", 19u},
+    {"clockCleanMinutes", 20u},
+    {"lowPowerIdle", 23u},
+    {"batteryCalMv", 27u},
+    {"sdMaxFreq", 29u},
+    {"wifiPass", 31u},
+    {"autoSyncTime", 32u},
+};
+static constexpr size_t kLegacyFieldCount = 23u;
 
 bool parseSignedInt(const char* value, int32_t& out) {
     if (!value || !value[0]) return false;
@@ -183,51 +217,61 @@ size_t findConfigField(const char* id) {
     return kConfigFieldCount;
 }
 
+size_t findLegacyConfigField(const char* id) {
+    if (!id || !id[0]) return kConfigFieldCount;
+    for (size_t i = 0; i < kLegacyFieldCount; ++i) {
+        ConfigLegacyField legacy{};
+        INKSLIP_PGM_MEMCPY(&legacy, &kLegacyFieldMeta[i], sizeof(legacy));
+        if (std::strcmp(id, legacy.id) == 0) return legacy.fieldIndex;
+    }
+    return kConfigFieldCount;
+}
+
 void configInitDefaults(Config& cfg, bool preserveUserState) {
-    cfg.fontPixelSize = 12u;
-    cfg.layout = 0u;
-    cfg.orientation = 0u;
-    cfg.enableKinsoku = true;
-    cfg.wrapAsciiWords = true;
-    cfg.showSystemBar = true;
-    std::memset(cfg.activeFontPath, 0, sizeof(cfg.activeFontPath));
-    std::memset(cfg.activeUiFontPath, 0, sizeof(cfg.activeUiFontPath));
-    cfg.fullCleanEveryPages = 10u;
-    cfg.invertDisplay = false;
+    cfg.readingFontSizePx = 12u;
+    cfg.readingLayout = 0u;
+    cfg.readingOrientation = 0u;
+    cfg.kinsokuEnabled = true;
+    cfg.asciiWordWrapEnabled = true;
+    cfg.readerStatusBarEnabled = true;
+    std::memset(cfg.readingFontPath, 0, sizeof(cfg.readingFontPath));
+    std::memset(cfg.uiFontPath, 0, sizeof(cfg.uiFontPath));
+    cfg.autoTurnIntervalSeconds = 0u;
+    cfg.fullCleanIntervalPages = 10u;
+    cfg.invertDisplayEnabled = false;
     cfg.batteryDisplay = 0u;
-    cfg.startupScreen = 0u;
+    cfg.systemBarClockEnabled = true;
+    cfg.systemBarSdEnabled = true;
+    cfg.systemBarNetworkEnabled = true;
+    cfg.systemBarBatteryEnabled = true;
+    cfg.utcOffsetMinutes = 0;
+    cfg.timeRegion = 0u;
+    cfg.clock12HourEnabled = false;
+    cfg.clockMinimalEnabled = false;
+    cfg.clockFullCleanMinutes = 10u;
     cfg.standbyMode = 0u;
     cfg.autoSleepMinutes = 10u;
-    cfg.lowPowerIdle = true;
+    cfg.lowPowerIdleEnabled = true;
     cfg.quickHoldAction = 0u;
     cfg.rtcChip = 0u;
     cfg.rightKeyPin = 0u;
-    cfg.batteryCalMv = 0;
+    cfg.batteryCalibrationMv = 0;
     cfg.sdEnabled = true;
-    cfg.sdMaxFreq = 0u;
-    if (!preserveUserState) {
-        cfg.locale = 0u;
-    }
-    cfg.fileManagerMode = 0u;
-    cfg.utcOffsetMinutes = 0;
-    cfg.autoTurnSeconds = 0u;
-    cfg.clock12Hour = false;
-    cfg.clockCleanMinutes = 10u;
-    cfg.clockMinimal = false;
-    cfg.autoSyncTime = false;
-    cfg.timeRegion = 0u;
-    cfg.showBarClock = true;
-    cfg.showBarStorage = true;
-    cfg.showBarNetwork = true;
-    cfg.showBarBattery = true;
-    cfg.lastApp = 0u;
-    std::memset(cfg.ntpServer, 0, sizeof(cfg.ntpServer));
+    cfg.sdMaxFrequency = 0u;
     if (!preserveUserState) {
         std::memset(cfg.wifiSsid, 0, sizeof(cfg.wifiSsid));
     }
     if (!preserveUserState) {
-        std::memset(cfg.wifiPass, 0, sizeof(cfg.wifiPass));
+        std::memset(cfg.wifiPassword, 0, sizeof(cfg.wifiPassword));
     }
+    cfg.autoTimeSyncEnabled = false;
+    std::memset(cfg.ntpServer, 0, sizeof(cfg.ntpServer));
+    if (!preserveUserState) {
+        cfg.locale = 0u;
+    }
+    cfg.fileManagerMode = 0u;
+    cfg.startupScreen = 0u;
+    cfg.lastApp = 0u;
     if (!preserveUserState) {
         std::memset(cfg.lastBookPath, 0, sizeof(cfg.lastBookPath));
     }

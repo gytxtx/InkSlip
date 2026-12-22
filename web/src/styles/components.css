@@ -145,6 +145,14 @@
   padding: var(--space-4);
 }
 
+.settings-card .card-toolbar {
+  align-items: flex-start;
+}
+
+.settings-card .card-foot .push {
+  margin-right: auto;
+}
+
 .card-foot {
   display: flex;
   flex-wrap: wrap;
@@ -320,6 +328,48 @@
   line-height: 1.5;
 }
 
+.field-error {
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.input-affix {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+}
+
+.input-affix .input {
+  flex: 1;
+  min-width: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.input-suffix {
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  min-height: var(--control-h);
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-left: 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.input-suffix--standalone {
+  min-height: var(--control-h);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
 .field-group {
   display: flex;
   grid-column: 1 / -1;
@@ -375,6 +425,18 @@
   box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
+.input--invalid,
+.input--invalid:focus,
+.select--invalid,
+.select--invalid:focus {
+  border-color: var(--danger);
+}
+
+.input--invalid:focus,
+.select--invalid:focus {
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+
 .input-row {
   display: flex;
   align-items: center;
@@ -384,6 +446,14 @@
 .input-row .input {
   flex: 1;
   min-width: 0;
+}
+
+.tz-row {
+  flex-wrap: wrap;
+}
+
+.tz-row .input {
+  flex: 1 1 120px;
 }
 
 .range {
@@ -402,6 +472,16 @@
   border-radius: var(--radius-sm);
   background: var(--surface);
   font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.toggle:hover {
+  border-color: var(--border);
+  background: var(--surface-muted);
+}
+
+.toggle input {
   cursor: pointer;
 }
 
@@ -735,6 +815,43 @@
 .upload-panel {
   padding: 12px var(--space-4);
   border-bottom: 1px solid var(--border-soft);
+}
+
+/* Wi-Fi scan list */
+.wifi-card {
+  margin-top: 8px;
+}
+
+.wifi-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 50px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--text);
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+
+.wifi-row:last-child {
+  border-bottom: 0;
+}
+
+.wifi-row:hover:not(:disabled) {
+  background: var(--surface-muted);
+}
+
+.wifi-row .row-meta {
+  display: block;
+}
+
+.wifi-lock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
 }
 
 /* Action sheet */

@@ -25,15 +25,15 @@ telemetry::DateTime localTime(const Config& cfg, uint32_t utcSeconds) {
 
 void formatTime(const Config& cfg, uint32_t utcSeconds, char (&out)[9]) {
     const auto dt = localTime(cfg, utcSeconds);
-    const unsigned hour = cfg.clock12Hour ? (dt.hour + 11u) % 12u + 1u : dt.hour;
+    const unsigned hour = cfg.clock12HourEnabled ? (dt.hour + 11u) % 12u + 1u : dt.hour;
     out[0] = '0' + hour / 10;
     out[1] = '0' + hour % 10;
     out[2] = ':';
     out[3] = '0' + dt.minute / 10;
     out[4] = '0' + dt.minute % 10;
-    out[5] = cfg.clock12Hour ? ' ' : '\0';
-    out[6] = cfg.clock12Hour ? (dt.hour >= 12 ? 'P' : 'A') : '\0';
-    out[7] = cfg.clock12Hour ? 'M' : '\0';
+    out[5] = cfg.clock12HourEnabled ? ' ' : '\0';
+    out[6] = cfg.clock12HourEnabled ? (dt.hour >= 12 ? 'P' : 'A') : '\0';
+    out[7] = cfg.clock12HourEnabled ? 'M' : '\0';
     out[8] = '\0';
 }
 

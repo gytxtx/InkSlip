@@ -64,7 +64,7 @@ test('api attaches X-Reader on non-GET and X-Reader-Token on authenticated endpo
     assert.equal(calls[1].headers['X-Reader'], undefined);
     assert.equal(calls[1].headers['X-Reader-Token'], 'tok-123');
 
-    await patchConfig({ invertDisplay: true });
+    await patchConfig({ invertDisplayEnabled: true });
     assert.equal(calls[2].method, 'PATCH');
     assert.equal(calls[2].headers['X-Reader'], '1');
     assert.equal(calls[2].headers['X-Reader-Token'], 'tok-123');

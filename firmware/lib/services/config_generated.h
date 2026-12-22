@@ -9,7 +9,7 @@
 
 namespace services {
 
-inline constexpr uint16_t kConfigSchemaVersion = 4u;
+inline constexpr uint16_t kConfigSchemaVersion = 5u;
 inline constexpr uint8_t kReaderFontSizes[] = {12u, 14u, 16u, 18u, 20u, 24u};
 inline constexpr size_t kReaderFontSizeCount = 6u;
 
@@ -32,10 +32,10 @@ enum class BatteryDisplay : uint8_t {
     kVoltage = 3u,
 };
 
-enum class StartupScreen : uint8_t {
-    kLauncher = 0u,
-    kReader = 1u,
-    kLast = 2u,
+enum class TimeRegion : uint8_t {
+    kFixed = 0u,
+    kShanghai = 1u,
+    kBerlin = 2u,
 };
 
 enum class StandbyMode : uint8_t {
@@ -62,7 +62,7 @@ enum class RightKeyPin : uint8_t {
     kGpio5 = 2u,
 };
 
-enum class SdMaxFreq : uint8_t {
+enum class SdMaxFrequency : uint8_t {
     k4MHz = 0u,
     k1MHz = 1u,
     k400kHz = 2u,
@@ -78,54 +78,54 @@ enum class FileManagerMode : uint8_t {
     kSimple = 1u,
 };
 
-enum class TimeRegion : uint8_t {
-    kFixed = 0u,
-    kShanghai = 1u,
-    kBerlin = 2u,
+enum class StartupScreen : uint8_t {
+    kLauncher = 0u,
+    kReader = 1u,
+    kLast = 2u,
 };
 
 // Zero-initializable runtime configuration struct.
 // Keep all members zero-initialized so static instances reside in .bss (ADR-0011).
 // Call configInitDefaults(cfg) to populate schema default values without stack copies.
 struct Config {
-    uint8_t fontPixelSize;
-    uint8_t layout;  // LayoutPreset
-    uint8_t orientation;  // Orientation
-    bool enableKinsoku;
-    bool wrapAsciiWords;
-    bool showSystemBar;
-    char activeFontPath[96];
-    char activeUiFontPath[96];
-    uint16_t fullCleanEveryPages;
-    bool invertDisplay;
+    uint8_t readingFontSizePx;
+    uint8_t readingLayout;  // LayoutPreset
+    uint8_t readingOrientation;  // Orientation
+    bool kinsokuEnabled;
+    bool asciiWordWrapEnabled;
+    bool readerStatusBarEnabled;
+    char readingFontPath[96];
+    char uiFontPath[96];
+    uint8_t autoTurnIntervalSeconds;
+    uint16_t fullCleanIntervalPages;
+    bool invertDisplayEnabled;
     uint8_t batteryDisplay;  // BatteryDisplay
-    uint8_t startupScreen;  // StartupScreen
+    bool systemBarClockEnabled;
+    bool systemBarSdEnabled;
+    bool systemBarNetworkEnabled;
+    bool systemBarBatteryEnabled;
+    int16_t utcOffsetMinutes;
+    uint8_t timeRegion;  // TimeRegion
+    bool clock12HourEnabled;
+    bool clockMinimalEnabled;
+    uint8_t clockFullCleanMinutes;
     uint8_t standbyMode;  // StandbyMode
     uint16_t autoSleepMinutes;
-    bool lowPowerIdle;
+    bool lowPowerIdleEnabled;
     uint8_t quickHoldAction;  // QuickHoldAction
     uint8_t rtcChip;  // RtcChip
     uint8_t rightKeyPin;  // RightKeyPin
-    int16_t batteryCalMv;
+    int16_t batteryCalibrationMv;
     bool sdEnabled;
-    uint8_t sdMaxFreq;  // SdMaxFreq
+    uint8_t sdMaxFrequency;  // SdMaxFrequency
+    char wifiSsid[33];
+    char wifiPassword[65];
+    bool autoTimeSyncEnabled;
+    char ntpServer[48];
     uint8_t locale;  // LocaleId
     uint8_t fileManagerMode;  // FileManagerMode
-    int16_t utcOffsetMinutes;
-    uint8_t autoTurnSeconds;
-    bool clock12Hour;
-    uint8_t clockCleanMinutes;
-    bool clockMinimal;
-    bool autoSyncTime;
-    uint8_t timeRegion;  // TimeRegion
-    bool showBarClock;
-    bool showBarStorage;
-    bool showBarNetwork;
-    bool showBarBattery;
+    uint8_t startupScreen;  // StartupScreen
     uint8_t lastApp;
-    char ntpServer[48];
-    char wifiSsid[33];
-    char wifiPass[65];
     char lastBookPath[128];
     uint32_t lastBookOffset;
 };
@@ -161,6 +161,7 @@ inline constexpr size_t kConfigFieldCount = 40u;
 size_t configFieldCount();
 ConfigFieldMeta configFieldAt(size_t index);
 size_t findConfigField(const char* id);
+size_t findLegacyConfigField(const char* id);
 void configInitDefaults(Config& cfg, bool preserveUserState = false);
 bool configFormatField(const Config& cfg, size_t index, char* out, size_t capacity);
 bool configParseField(Config& cfg, size_t index, const char* value);

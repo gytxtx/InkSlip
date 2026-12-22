@@ -52,21 +52,29 @@ Invoke-RestMethod -Uri "$base/api/fs/file?path=$path" -Headers $headers -OutFile
 | `POST /api/system/action` | `{"action":"exitTransfer"}`，最多 96 B。另可用 `sleep`、`reboot`、`storageClear`。收纳清屏会刷白并休眠 |
 | `POST /api/system/cache/clear` | 请求清理 `/var/cache/idx` 下的分页索引，保留 BookState |
 | `GET /api/config` | 只返回 `public` 字段 |
-| `PATCH /api/config` | 最多 512 B。`batteryDisplay` 可选 `icon_percent`（默认）、`icon`、`percent` 或 `voltage`。例如 `{"layout":"compact","fontPixelSize":16,"utcOffsetMinutes":480}` |
+| `PATCH /api/config` | 最多 512 B。`batteryDisplay` 可选 `icon_percent`（默认）、`icon`、`percent` 或 `voltage`。例如 `{"readingLayout":"compact","readingFontSizePx":16,"utcOffsetMinutes":480}` |
 | `POST /api/config/reset` | 重置设置，保留语言、Wi-Fi 名称、密码、最近书籍路径和偏移 |
 | `GET /api/wifi/scan` | 扫描结果 `networks` 最多 12 项 |
 
-配置 PATCH 使用 JSON 布尔值、整数和字符串，枚举使用 Schema 的 `name`。`wifiPass` 只写，`lastBookPath`、`lastBookOffset`、`lastApp` 属于内部字段。未知键、内部字段或非法值会使该次解析失败。`utcOffsetMinutes` 仅用于显示。内部日历以 2020 年为起点，系统接口在边界转换为 Unix 秒。
+配置 Schema 为 v5，字段与枚举命名规范见 [ADR-0027](adr/0027-config-naming-settings-ia.md)：布尔开关统一以 `Enabled` 结尾，带单位数值以单位结尾，枚举值使用小写 ASCII。旧版 `config.cfg` 的旧键名和旧枚举值由 `ConfigStore` 在本地迁移时兼容解析并写回 v5；`PATCH /api/config` 只接受新字段名和规范枚举值。
+
+配置 PATCH 使用 JSON 布尔值、整数和字符串，枚举使用 Schema 的 `name`。`wifiPassword` 只写，`lastBookPath`、`lastBookOffset`、`lastApp` 属于内部字段。未知键、内部字段、旧字段名或非法值会使该次解析失败。`utcOffsetMinutes` 仅用于显示。内部日历以 2020 年为起点，系统接口在边界转换为 Unix 秒。
 
 | 配置 | 取值与行为 |
 | --- | --- |
+| `readingFontSizePx`、`readingLayout`、`readingOrientation` | 正文字号 12/14/16/18/20/24；排版 `standard`/`compact`/`comfort`/`large`；方向 `landscape`/`portrait` |
+| `readingFontPath`、`uiFontPath` | 阅读字库与界面字库路径；空值跟随 `/usr/fonts/` 系统默认字库 |
+| `kinsokuEnabled`、`asciiWordWrapEnabled`、`readerStatusBarEnabled` | 中文标点避头尾、英文单词换行、阅读底部状态栏开关，默认均开启 |
+| `autoTurnIntervalSeconds` | 0 关闭，或 10 至 120 之间的 5 的倍数 |
+| `fullCleanIntervalPages`、`invertDisplayEnabled`、`batteryDisplay` | 每 N 页全刷（1 至 100，默认 10）；深色显示默认关闭；电量样式取 `icon_percent`（默认）、`icon`、`percent` 或 `voltage` |
 | `startupScreen` | `launcher`、`reader`、`last`。上次功能仅记录阅读、文件、时钟、天气 |
-| `autoTurnSeconds` | 0 关闭，或 10 至 120 之间的 5 的倍数 |
-| `clock12Hour`、`clockMinimal`、`clockCleanMinutes` | 两个开关默认关闭。时钟全刷间隔 1 至 120 分钟，默认 10 |
-| `timeRegion` | `fixed`（默认，使用 `utcOffsetMinutes`）、`Asia/Shanghai` 或 `Europe/Berlin`。仅影响显示 |
-| `autoSyncTime`、`ntpServer` | 默认关闭。开启后每次传书会话仅在 STA 连通时尝试一次，服务器留空使用 `pool.ntp.org`。有效的手动校时请求优先于该次自动校时 |
-| `showBarClock`、`showBarStorage`、`showBarNetwork`、`showBarBattery` | 顶栏时间、SD、网络、电量开关，默认均开启 |
-| `sdEnabled`、`sdMaxFreq`、`fileManagerMode` | `sdEnabled` 默认开启，关闭后禁用 SD 探测；`sdMaxFreq` 取 `4mhz`、`1mhz` 或 `400khz`；`fileManagerMode` 取 `directory`（默认）或 `simple`，只影响设备文件管理器 |
+| `standbyMode`、`autoSleepMinutes`、`lowPowerIdleEnabled` | 待机画面取 `progress_card`/`freeze_page`/`memo_slip`/`wallpaper`；无操作休眠 0 至 120 分钟（0 关闭）；空闲节能默认开启 |
+| `timeRegion`、`utcOffsetMinutes`、`clock12HourEnabled`、`clockMinimalEnabled`、`clockFullCleanMinutes` | `timeRegion` 取 `fixed`（默认，使用 `utcOffsetMinutes`）、`shanghai` 或 `berlin`，仅影响显示；12 小时制与极简时钟默认关闭；时钟全刷间隔 1 至 120 分钟，默认 10 |
+| `autoTimeSyncEnabled`、`ntpServer` | 默认关闭。开启后每次传书会话仅在 STA 连通时尝试一次，服务器留空使用 `pool.ntp.org`。有效的手动校时请求优先于该次自动校时 |
+| `systemBarClockEnabled`、`systemBarSdEnabled`、`systemBarNetworkEnabled`、`systemBarBatteryEnabled` | 顶栏时间、SD、网络、电量开关，默认均开启 |
+| `quickHoldAction`、`rtcChip`、`rightKeyPin`、`batteryCalibrationMv` | 快捷长按 `sleep`（默认）/`transfer`/`full_clean`；RTC `bl8025t`（默认）/`rx8025t`；右键引脚 `auto`（默认）/`gpio3`/`gpio5`；电池校准 -500 至 +500 mV |
+| `sdEnabled`、`sdMaxFrequency`、`fileManagerMode` | `sdEnabled` 默认开启，关闭后禁用 SD 探测；`sdMaxFrequency` 取 `4mhz`、`1mhz` 或 `400khz`；`fileManagerMode` 取 `directory`（默认）或 `simple`，只影响设备文件管理器 |
+| `locale`、`wifiSsid`、`wifiPassword`、`ntpServer` | 界面语言 `zh-CN`（默认）/`en`；Wi-Fi 名称与只写密码；自定义校时服务器 |
 
 `GET /api/system` 返回可选的 `partitions` 数组，每项包含 `number`、`path`、`label`、`state`（`mounted`、`unsupported_fs`、`mount_failed` 或 `limit_exceeded`）；仅 `mounted` 项带 `totalBytes` 与 `freeBytes`。`sdMounted` 表示至少有一个分区可用。
 

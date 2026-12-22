@@ -27,28 +27,28 @@ void test_config_bss_and_defaults() {
     TEST_ASSERT_TRUE(std::is_standard_layout<services::Config>::value);
 
     services::configInitDefaults(gStaticConfig);
-    TEST_ASSERT_EQUAL_UINT16(4u, services::kConfigSchemaVersion);
-    TEST_ASSERT_EQUAL_UINT8(12u, gStaticConfig.fontPixelSize);
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LayoutPreset::kStandard), gStaticConfig.layout);
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::Orientation::kLandscape), gStaticConfig.orientation);
-    TEST_ASSERT_TRUE(gStaticConfig.enableKinsoku);
-    TEST_ASSERT_TRUE(gStaticConfig.wrapAsciiWords);
-    TEST_ASSERT_TRUE(gStaticConfig.showSystemBar);
-    TEST_ASSERT_EQUAL_UINT16(10u, gStaticConfig.fullCleanEveryPages);
-    TEST_ASSERT_FALSE(gStaticConfig.invertDisplay);
+    TEST_ASSERT_EQUAL_UINT16(5u, services::kConfigSchemaVersion);
+    TEST_ASSERT_EQUAL_UINT8(12u, gStaticConfig.readingFontSizePx);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LayoutPreset::kStandard), gStaticConfig.readingLayout);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::Orientation::kLandscape), gStaticConfig.readingOrientation);
+    TEST_ASSERT_TRUE(gStaticConfig.kinsokuEnabled);
+    TEST_ASSERT_TRUE(gStaticConfig.asciiWordWrapEnabled);
+    TEST_ASSERT_TRUE(gStaticConfig.readerStatusBarEnabled);
+    TEST_ASSERT_EQUAL_UINT16(10u, gStaticConfig.fullCleanIntervalPages);
+    TEST_ASSERT_FALSE(gStaticConfig.invertDisplayEnabled);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::StartupScreen::kLauncher), gStaticConfig.startupScreen);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::StandbyMode::kProgressCard), gStaticConfig.standbyMode);
     TEST_ASSERT_EQUAL_UINT16(10u, gStaticConfig.autoSleepMinutes);
-    TEST_ASSERT_TRUE(gStaticConfig.lowPowerIdle);
+    TEST_ASSERT_TRUE(gStaticConfig.lowPowerIdleEnabled);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LocaleId::kZhCn), gStaticConfig.locale);
     TEST_ASSERT_EQUAL_INT16(0, gStaticConfig.utcOffsetMinutes);
     TEST_ASSERT_EQUAL_STRING("", gStaticConfig.wifiSsid);
-    TEST_ASSERT_EQUAL_STRING("", gStaticConfig.activeFontPath);
-    TEST_ASSERT_EQUAL_STRING("", gStaticConfig.activeUiFontPath);
+    TEST_ASSERT_EQUAL_STRING("", gStaticConfig.readingFontPath);
+    TEST_ASSERT_EQUAL_STRING("", gStaticConfig.uiFontPath);
     TEST_ASSERT_EQUAL_STRING("", gStaticConfig.lastBookPath);
     TEST_ASSERT_EQUAL_UINT32(0u, gStaticConfig.lastBookOffset);
     TEST_ASSERT_TRUE(gStaticConfig.sdEnabled);
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::SdMaxFreq::k4MHz), gStaticConfig.sdMaxFreq);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::SdMaxFrequency::k4MHz), gStaticConfig.sdMaxFrequency);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kDirectory),
                             gStaticConfig.fileManagerMode);
 }
@@ -59,25 +59,27 @@ void test_config_parse_format_and_validation() {
     char buf[128] = {};
 
     // Allowed discrete font sizes
-    const size_t fontIdx = services::findConfigField("fontPixelSize");
+    const size_t fontIdx = services::findConfigField("readingFontSizePx");
     TEST_ASSERT_LESS_THAN_UINT(services::configFieldCount(), fontIdx);
+    TEST_ASSERT_EQUAL_UINT(fontIdx, services::findLegacyConfigField("fontPixelSize"));
+    TEST_ASSERT_EQUAL_UINT(services::configFieldCount(), services::findLegacyConfigField("unknownLegacy"));
     TEST_ASSERT_TRUE(services::configParseField(cfg, fontIdx, "16"));
-    TEST_ASSERT_EQUAL_UINT8(16u, cfg.fontPixelSize);
+    TEST_ASSERT_EQUAL_UINT8(16u, cfg.readingFontSizePx);
     TEST_ASSERT_FALSE(services::configParseField(cfg, fontIdx, "15"));
     TEST_ASSERT_FALSE(services::configParseField(cfg, fontIdx, "25"));
     TEST_ASSERT_TRUE(services::configFormatField(cfg, fontIdx, buf, sizeof(buf)));
     TEST_ASSERT_EQUAL_STRING("16", buf);
 
     // Reading and UI font paths are independent text fields.
-    const size_t readerFontIdx = services::findConfigField("activeFontPath");
-    const size_t uiFontIdx = services::findConfigField("activeUiFontPath");
+    const size_t readerFontIdx = services::findConfigField("readingFontPath");
+    const size_t uiFontIdx = services::findConfigField("uiFontPath");
     TEST_ASSERT_TRUE(readerFontIdx < services::configFieldCount());
     TEST_ASSERT_TRUE(uiFontIdx < services::configFieldCount());
     TEST_ASSERT_NOT_EQUAL_UINT(readerFontIdx, uiFontIdx);
     TEST_ASSERT_TRUE(services::configParseField(cfg, readerFontIdx, "/fonts/read.rfnt"));
     TEST_ASSERT_TRUE(services::configParseField(cfg, uiFontIdx, "/fonts/ui.rfnt"));
-    TEST_ASSERT_EQUAL_STRING("/fonts/read.rfnt", cfg.activeFontPath);
-    TEST_ASSERT_EQUAL_STRING("/fonts/ui.rfnt", cfg.activeUiFontPath);
+    TEST_ASSERT_EQUAL_STRING("/fonts/read.rfnt", cfg.readingFontPath);
+    TEST_ASSERT_EQUAL_STRING("/fonts/ui.rfnt", cfg.uiFontPath);
 
     // Choice round-trip
     const size_t standbyIdx = services::findConfigField("standbyMode");
@@ -97,11 +99,11 @@ void test_config_parse_format_and_validation() {
     TEST_ASSERT_FALSE(services::configParseField(cfg, tzIdx, "-900"));
 
     // Bool parsing
-    const size_t barIdx = services::findConfigField("showSystemBar");
+    const size_t barIdx = services::findConfigField("readerStatusBarEnabled");
     TEST_ASSERT_TRUE(services::configParseField(cfg, barIdx, "false"));
-    TEST_ASSERT_FALSE(cfg.showSystemBar);
+    TEST_ASSERT_FALSE(cfg.readerStatusBarEnabled);
     TEST_ASSERT_TRUE(services::configParseField(cfg, barIdx, "1"));
-    TEST_ASSERT_TRUE(cfg.showSystemBar);
+    TEST_ASSERT_TRUE(cfg.readerStatusBarEnabled);
     TEST_ASSERT_FALSE(services::configParseField(cfg, barIdx, "yes"));
 
     // Text capacity & newline injection protection
@@ -120,7 +122,7 @@ void test_config_parse_format_and_validation() {
     TEST_ASSERT_TRUE(services::configParseField(cfg, bookIdx, "/mnt/mmcblk0p1/books/demo.txt"));
     TEST_ASSERT_TRUE(services::configParseField(cfg, offIdx, "4096"));
     services::configInitDefaults(cfg, true);
-    TEST_ASSERT_EQUAL_UINT8(12u, cfg.fontPixelSize);
+    TEST_ASSERT_EQUAL_UINT8(12u, cfg.readingFontSizePx);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LocaleId::kEn), cfg.locale);
     TEST_ASSERT_EQUAL_STRING("InkSlip-AP", cfg.wifiSsid);
     TEST_ASSERT_EQUAL_STRING("/mnt/mmcblk0p1/books/demo.txt", cfg.lastBookPath);

@@ -23,7 +23,7 @@ bool AppRuntime::screenSnapshot(const uint8_t*& data, size_t& bytes, uint16_t& w
 
 bool AppRuntime::reloadUiFont(bool retryFailed, bool force) {
     const char* path =
-        config_.activeUiFontPath[0] ? config_.activeUiFontPath : vfs::kSystemDefaultFont;
+        config_.uiFontPath[0] ? config_.uiFontPath : vfs::kSystemDefaultFont;
     const uint32_t hash = core::fnv1a32(path);
     if (!force && uiFont_.attempted && uiFont_.pathHash == hash) {
         if (uiFont_.font.isOpen() || !retryFailed) return uiFont_.font.isOpen();
@@ -82,9 +82,9 @@ void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeH
     pendingApp_ = config_.lastApp;
     lastAppRetry_ = false;
     lastAppChangedMs_ = 0;
-    lastInverted_ = config_.invertDisplay;
-    autoTurn_.setIntervalSeconds(config_.autoTurnSeconds, 0);
-    compositor_.scheduler().setFullCleanInterval(config_.fullCleanEveryPages);
+    lastInverted_ = config_.invertDisplayEnabled;
+    autoTurn_.setIntervalSeconds(config_.autoTurnIntervalSeconds, 0);
+    compositor_.scheduler().setFullCleanInterval(config_.fullCleanIntervalPages);
 }
 
 ScreenContext AppRuntime::makeContext() {
@@ -363,7 +363,7 @@ void AppRuntime::syncScreenChrome(bool fullClean) {
     }
     // ClockScreen schedules by elapsed minutes, independent of battery-only redraws.
     compositor_.scheduler().setFullCleanInterval(id == core::AppId::kClock ? UINT16_MAX
-                                                                          : config_.fullCleanEveryPages);
+                                                                          : config_.fullCleanIntervalPages);
     // Launcher and Settings mostly redraw small focus/list rows. Their screen
     // transitions already request a clean refresh, so periodic clean refreshes
     // would only add flicker during ordinary navigation.
@@ -379,16 +379,16 @@ void AppRuntime::syncSystemBar() {
     if (top && !top->wantsSystemBar()) return;
     compositor::SystemBarState bar{};
     std::snprintf(bar.title, sizeof(bar.title), "%s", top ? top->barTitle() : "InkSlip");
-    bar.battery = compositor::BatteryIndicator::from(config_.showBarBattery && state_.batteryValid,
+    bar.battery = compositor::BatteryIndicator::from(config_.systemBarBatteryEnabled && state_.batteryValid,
                                                       state_.batteryPct, state_.batteryVolts, config_.batteryDisplay);
-    bar.sdMounted = config_.showBarStorage && state_.sdMounted;
-    if (config_.showBarNetwork && state_.transferActive) {
+    bar.sdMounted = config_.systemBarSdEnabled && state_.sdMounted;
+    if (config_.systemBarNetworkEnabled && state_.transferActive) {
         const auto* ws = arena_.transfer();
         using compositor::NetworkStatus;
         bar.network = !ws || ws->staConnecting ? NetworkStatus::kConnecting
                        : ws->isApMode ? NetworkStatus::kAp : NetworkStatus::kSta;
     }
-    if (config_.showBarClock && state_.timeValid && (!top || top->wantsSystemBarClock())) {
+    if (config_.systemBarClockEnabled && state_.timeValid && (!top || top->wantsSystemBarClock())) {
         services::formatTime(config_, state_.utcSeconds, bar.clockText);
     }
     compositor_.updateSystemBar(bar);
@@ -554,14 +554,14 @@ void AppRuntime::processCommands() {
                 break;
             }
             case core::CommandType::kSaveConfig:
-                if (autoTurn_.intervalSeconds() != config_.autoTurnSeconds) {
-                    autoTurn_.setIntervalSeconds(config_.autoTurnSeconds, state_.nowMs);
+                if (autoTurn_.intervalSeconds() != config_.autoTurnIntervalSeconds) {
+                    autoTurn_.setIntervalSeconds(config_.autoTurnIntervalSeconds, state_.nowMs);
                     using namespace services::i18n;
                     const auto lang = langFromConfig(config_.locale);
                     char hint[40];
-                    if (config_.autoTurnSeconds) {
+                    if (config_.autoTurnIntervalSeconds) {
                         std::snprintf(hint, sizeof(hint), tr(lang, StrId::kReaderTurnFmt),
-                                      static_cast<unsigned>(config_.autoTurnSeconds));
+                                      static_cast<unsigned>(config_.autoTurnIntervalSeconds));
                     } else {
                         std::snprintf(hint, sizeof(hint), "%s", tr(lang, StrId::kReaderAutoTurnStopped));
                     }
@@ -705,11 +705,11 @@ core::RefreshMode AppRuntime::render(gfx::Canvas& canvas, const gfx::FontRendere
         canvas.setPortrait(wantPortrait);
         compositor_.setViewport(canvas.bounds());
     }
-    if (lastInverted_ != config_.invertDisplay) {
-        lastInverted_ = config_.invertDisplay;
+    if (lastInverted_ != config_.invertDisplayEnabled) {
+        lastInverted_ = config_.invertDisplayEnabled;
         compositor_.invalidateFull(true);
     }
-    panel.setInverted(config_.invertDisplay);
+    panel.setInverted(config_.invertDisplayEnabled);
     const core::RefreshMode mode = compositor_.commit(canvas, font, panel, wantPortrait);
     if (!compositor_.lastFlushStatus().ok()) {
         recordError(compositor_.lastFlushStatus());
@@ -721,7 +721,7 @@ services::IdlePowerPlan AppRuntime::computePowerPlan(uint32_t nowMs, bool keyDow
     IScreen* top = topScreen();
     const core::SleepPolicy policy = top ? top->sleepPolicy() : core::SleepPolicy::kMenu;
     const uint32_t idleMs = nowMs - lastInteractionMs_;
-    return services::computeIdlePowerPlan(policy, idleMs, config_.lowPowerIdle,
+    return services::computeIdlePowerPlan(policy, idleMs, config_.lowPowerIdleEnabled,
                                           state_.transferActive, tasks_.hasPendingWork(), keyDown);
 }
 

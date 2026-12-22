@@ -203,8 +203,8 @@ void test_streaming_config_store_roundtrip_and_backup_recovery() {
 
     services::Config cfg{};
     services::configInitDefaults(cfg);
-    cfg.fontPixelSize = 18;
-    cfg.orientation = static_cast<uint8_t>(services::Orientation::kPortrait);
+    cfg.readingFontSizePx = 18;
+    cfg.readingOrientation = static_cast<uint8_t>(services::Orientation::kPortrait);
     cfg.utcOffsetMinutes = 480;
     std::snprintf(cfg.wifiSsid, sizeof(cfg.wifiSsid), "HomeWiFi");
     std::snprintf(cfg.lastBookPath, sizeof(cfg.lastBookPath), "/mnt/mmcblk0p1/books/three-body.txt");
@@ -215,24 +215,24 @@ void test_streaming_config_store_roundtrip_and_backup_recovery() {
 
     services::Config loaded{};
     TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, loaded));
-    TEST_ASSERT_EQUAL_UINT8(18u, loaded.fontPixelSize);
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::Orientation::kPortrait), loaded.orientation);
+    TEST_ASSERT_EQUAL_UINT8(18u, loaded.readingFontSizePx);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::Orientation::kPortrait), loaded.readingOrientation);
     TEST_ASSERT_EQUAL_INT16(480, loaded.utcOffsetMinutes);
     TEST_ASSERT_EQUAL_STRING("HomeWiFi", loaded.wifiSsid);
     TEST_ASSERT_EQUAL_STRING("/mnt/mmcblk0p1/books/three-body.txt", loaded.lastBookPath);
     TEST_ASSERT_EQUAL_UINT32(12345u, loaded.lastBookOffset);
 
     // Save modified copy so previous valid copy moves to /etc/config.cfg.bak
-    cfg.fontPixelSize = 20;
+    cfg.readingFontSizePx = 20;
     TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, cfg));
 
-    // Corrupt primary /etc/config.cfg -> must transparently recover fontPixelSize=18 from .bak
-    const uint8_t junk[] = "# version=2\nfontPixelSize=24\n# crc=deadbeef\n";
+    // Corrupt primary /etc/config.cfg -> must transparently recover readingFontSizePx=18 from .bak
+    const uint8_t junk[] = "# version=2\nreadingFontSizePx=24\n# crc=deadbeef\n";
     TEST_ASSERT_TRUE(vfs.writeAll(vfs::kConfigPath, junk, sizeof(junk) - 1u));
 
     services::Config recovered{};
     TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, recovered));
-    TEST_ASSERT_EQUAL_UINT8(18u, recovered.fontPixelSize);
+    TEST_ASSERT_EQUAL_UINT8(18u, recovered.readingFontSizePx);
 }
 
 void test_weather_and_memo_slip_dual_copy_stores() {
@@ -397,17 +397,20 @@ void test_i18n_catalog_lookup_and_locale_helpers() {
     TEST_ASSERT_EQUAL_UINT(sizeof(buf), n);
 }
 
-void test_config_v2_migrates_with_empty_ui_font_path() {
+void test_config_v4_migrates_to_v5_with_legacy_keys() {
     MemVfs backend;
     vfs::MountTable vfs;
     TEST_ASSERT_TRUE(vfs.mount("/", &backend, false));
 
     char body[256];
     std::snprintf(body, sizeof(body),
-                  "# version=2\n"
+                  "# version=4\n"
                   "fontPixelSize=18\n"
                   "activeFontPath=/fonts/legacy.rfnt\n"
-                  "layout=compact\n");
+                  "layout=compact\n"
+                  "showSystemBar=false\n"
+                  "timeRegion=Europe/Berlin\n"
+                  "wifiPass=legacy-secret\n");
     uint32_t crc = 2166136261u;
     for (const char* p = body; *p; ++p) {
         crc ^= static_cast<uint8_t>(*p);
@@ -423,12 +426,15 @@ void test_config_v2_migrates_with_empty_ui_font_path() {
 
     services::Config loaded{};
     TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, loaded));
-    TEST_ASSERT_EQUAL_UINT8(18u, loaded.fontPixelSize);
-    TEST_ASSERT_EQUAL_STRING("/fonts/legacy.rfnt", loaded.activeFontPath);
-    TEST_ASSERT_EQUAL_STRING("", loaded.activeUiFontPath);
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LayoutPreset::kCompact), loaded.layout);
+    TEST_ASSERT_EQUAL_UINT8(18u, loaded.readingFontSizePx);
+    TEST_ASSERT_EQUAL_STRING("/fonts/legacy.rfnt", loaded.readingFontPath);
+    TEST_ASSERT_EQUAL_STRING("", loaded.uiFontPath);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LayoutPreset::kCompact), loaded.readingLayout);
+    TEST_ASSERT_FALSE(loaded.readerStatusBarEnabled);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::TimeRegion::kBerlin), loaded.timeRegion);
+    TEST_ASSERT_EQUAL_STRING("legacy-secret", loaded.wifiPassword);
     TEST_ASSERT_TRUE(loaded.sdEnabled);
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::SdMaxFreq::k4MHz), loaded.sdMaxFreq);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::SdMaxFrequency::k4MHz), loaded.sdMaxFrequency);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kDirectory),
                             loaded.fileManagerMode);
 
@@ -437,7 +443,7 @@ void test_config_v2_migrates_with_empty_ui_font_path() {
     TEST_ASSERT_EQUAL_UINT(sizeof(header), vfs.readAt(vfs::kConfigPath, 0u,
                                                       reinterpret_cast<uint8_t*>(header),
                                                       sizeof(header)));
-    TEST_ASSERT_EQUAL_INT(0, std::strncmp(header, "# version=4", 11));
+    TEST_ASSERT_EQUAL_INT(0, std::strncmp(header, "# version=5", 11));
 }
 
 void test_auto_turn_and_reading_run_services() {
@@ -487,7 +493,7 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_input_state_machine_and_keymaps);
     RUN_TEST(test_streaming_config_store_roundtrip_and_backup_recovery);
-    RUN_TEST(test_config_v2_migrates_with_empty_ui_font_path);
+    RUN_TEST(test_config_v4_migrates_to_v5_with_legacy_keys);
     RUN_TEST(test_weather_and_memo_slip_dual_copy_stores);
     RUN_TEST(test_lunar_telemetry_and_power_policy);
     RUN_TEST(test_resource_package_validation_space_and_atomic_recovery);

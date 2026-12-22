@@ -1069,7 +1069,7 @@ void test_last_app_debounce_sleep_retry_and_cold_boot() {
         rt.init(&vfs, core::kCapWifi);
         apps::registerAllApps(rt);
         rt.config().startupScreen = static_cast<uint8_t>(services::StartupScreen::kLast);
-        rt.config().autoTurnSeconds = 25;
+        rt.config().autoTurnIntervalSeconds = 25;
         rt.start(vp, 1000);
         rt.commands().push(core::Command::pushApp(AppId::kClock));
         rt.processCommands();
@@ -1143,19 +1143,19 @@ static void verify_network_badges() {
     auto& state = rt.mutableState();
     state.sdMounted = state.batteryValid = state.timeValid = true;
     state.batteryPct = 100;
-    rt.config().clock12Hour = true;
+    rt.config().clock12HourEnabled = true;
     rt.tick(1050);
     rt.render(canvas, font, panel);
     for (int phase = 0; phase < 8; ++phase) {
         prior = fb;
         ws->staConnecting = false;
         ws->isApMode = phase != 0;
-        rt.config().showBarNetwork = phase < 2;
+        rt.config().systemBarNetworkEnabled = phase < 2;
         if (phase == 3) state.sdMounted = false;
         if (phase == 4) state.timeValid = false;
-        if (phase == 5) rt.config().showBarBattery = false;
+        if (phase == 5) rt.config().systemBarBatteryEnabled = false;
         if (phase == 6) state.sdMounted = state.timeValid = true;
-        if (phase == 7) rt.config().showBarClock = rt.config().showBarStorage = false;
+        if (phase == 7) rt.config().systemBarClockEnabled = rt.config().systemBarSdEnabled = false;
         if (phase < 2) rt.compositor().invalidate(rt.compositor().contentRect());
         rt.tick(1100 + phase * 10);
         rt.render(canvas, font, panel);
@@ -1166,7 +1166,7 @@ static void verify_network_badges() {
         rt.render(canvas, font, panel);
         TEST_ASSERT_EQUAL_MEMORY(prior.bytes, fb.bytes, sizeof(fb.bytes));
     }
-    rt.config().invertDisplay = true;
+    rt.config().invertDisplayEnabled = true;
     TEST_ASSERT_TRUE(rt.render(canvas, font, panel) == core::RefreshMode::kFullClean);
     TEST_ASSERT_TRUE(panel.inverted);
     TEST_ASSERT_TRUE(rt.render(canvas, font, panel) == core::RefreshMode::kNone);
