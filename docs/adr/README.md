@@ -28,3 +28,4 @@ ADR 保存决策背景、备选方案和影响。`status: accepted` 表示方案
 | 0020 | 部署 | [ESP8266 4m2m 布局](0020-esp8266-flash-and-recovery.md) | 区分程序升级、资源安装与整片恢复 |
 | 0021 | 阅读 | [书籍中段采样](0021-book-middle-sample.md) | 修订 0017，BookState 和 PageIndex 改用 v4 |
 | 0022 | 交互 | [墨水屏视觉与双键操作](0022-eink-ui-design-system-and-interaction.md) | 统一阅读状态栏、菜单与双视口布局 |
+| 0023 | 运行时 | [桌面时钟与上次功能恢复](0023-clock-and-resume.md) | 约束校时、恢复入口与跳页资源 |

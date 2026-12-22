@@ -34,6 +34,7 @@ static const ConfigChoice kChoices_batteryDisplay[] INKSLIP_PROGMEM = {
 static const ConfigChoice kChoices_startupScreen[] INKSLIP_PROGMEM = {
     {"launcher", 0u},
     {"reader", 1u},
+    {"last", 2u},
 };
 
 static const ConfigChoice kChoices_standbyMode[] INKSLIP_PROGMEM = {
@@ -65,7 +66,15 @@ static const ConfigChoice kChoices_locale[] INKSLIP_PROGMEM = {
     {"en", 1u},
 };
 
+static const ConfigChoice kChoices_timeRegion[] INKSLIP_PROGMEM = {
+    {"fixed", 0u},
+    {"Asia/Shanghai", 1u},
+    {"Europe/Berlin", 2u},
+};
+
 static const uint16_t kAllowed_fontPixelSize[] INKSLIP_PROGMEM = {12u, 14u, 16u, 18u, 20u, 24u};
+
+static const uint16_t kAllowed_autoTurnSeconds[] INKSLIP_PROGMEM = {0u, 10u, 15u, 20u, 25u, 30u, 35u, 40u, 45u, 50u, 55u, 60u, 65u, 70u, 75u, 80u, 85u, 90u, 95u, 100u, 105u, 110u, 115u, 120u};
 
 static const ConfigFieldMeta kFieldMeta[] INKSLIP_PROGMEM = {
     {"fontPixelSize", ConfigAccess::kPublic, ConfigType::kU8, 0u, static_cast<uint16_t>(offsetof(Config, fontPixelSize)), 12, 24u, nullptr, kAllowed_fontPixelSize, 6u},
@@ -78,7 +87,7 @@ static const ConfigFieldMeta kFieldMeta[] INKSLIP_PROGMEM = {
     {"fullCleanEveryPages", ConfigAccess::kPublic, ConfigType::kU16, 0u, static_cast<uint16_t>(offsetof(Config, fullCleanEveryPages)), 1, 100u, nullptr, nullptr, 0u},
     {"invertDisplay", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, invertDisplay)), 0, 1u, nullptr, nullptr, 0u},
     {"batteryDisplay", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, batteryDisplay)), 0, 4u, kChoices_batteryDisplay, nullptr, 0u},
-    {"startupScreen", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, startupScreen)), 0, 2u, kChoices_startupScreen, nullptr, 0u},
+    {"startupScreen", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, startupScreen)), 0, 3u, kChoices_startupScreen, nullptr, 0u},
     {"standbyMode", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, standbyMode)), 0, 4u, kChoices_standbyMode, nullptr, 0u},
     {"autoSleepMinutes", ConfigAccess::kPublic, ConfigType::kU16, 0u, static_cast<uint16_t>(offsetof(Config, autoSleepMinutes)), 0, 120u, nullptr, nullptr, 0u},
     {"lowPowerIdle", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, lowPowerIdle)), 0, 1u, nullptr, nullptr, 0u},
@@ -88,6 +97,17 @@ static const ConfigFieldMeta kFieldMeta[] INKSLIP_PROGMEM = {
     {"batteryCalMv", ConfigAccess::kPublic, ConfigType::kI16, 0u, static_cast<uint16_t>(offsetof(Config, batteryCalMv)), -500, 500u, nullptr, nullptr, 0u},
     {"locale", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, locale)), 0, 2u, kChoices_locale, nullptr, 0u},
     {"utcOffsetMinutes", ConfigAccess::kPublic, ConfigType::kI16, 0u, static_cast<uint16_t>(offsetof(Config, utcOffsetMinutes)), -720, 840u, nullptr, nullptr, 0u},
+    {"autoTurnSeconds", ConfigAccess::kPublic, ConfigType::kU8, 0u, static_cast<uint16_t>(offsetof(Config, autoTurnSeconds)), 0, 120u, nullptr, kAllowed_autoTurnSeconds, 24u},
+    {"clock12Hour", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, clock12Hour)), 0, 1u, nullptr, nullptr, 0u},
+    {"clockCleanMinutes", ConfigAccess::kPublic, ConfigType::kU8, 0u, static_cast<uint16_t>(offsetof(Config, clockCleanMinutes)), 1, 120u, nullptr, nullptr, 0u},
+    {"clockMinimal", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, clockMinimal)), 0, 1u, nullptr, nullptr, 0u},
+    {"autoSyncTime", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, autoSyncTime)), 0, 1u, nullptr, nullptr, 0u},
+    {"timeRegion", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, timeRegion)), 0, 3u, kChoices_timeRegion, nullptr, 0u},
+    {"showBarClock", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, showBarClock)), 0, 1u, nullptr, nullptr, 0u},
+    {"showBarStorage", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, showBarStorage)), 0, 1u, nullptr, nullptr, 0u},
+    {"showBarNetwork", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, showBarNetwork)), 0, 1u, nullptr, nullptr, 0u},
+    {"showBarBattery", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, showBarBattery)), 0, 1u, nullptr, nullptr, 0u},
+    {"lastApp", ConfigAccess::kInternal, ConfigType::kU8, 0u, static_cast<uint16_t>(offsetof(Config, lastApp)), 0, 4u, nullptr, nullptr, 0u},
     {"ntpServer", ConfigAccess::kPublic, ConfigType::kText, 0u, static_cast<uint16_t>(offsetof(Config, ntpServer)), 0, 48u, nullptr, nullptr, 0u},
     {"wifiSsid", ConfigAccess::kPublic, ConfigType::kText, 1u, static_cast<uint16_t>(offsetof(Config, wifiSsid)), 0, 33u, nullptr, nullptr, 0u},
     {"wifiPass", ConfigAccess::kWriteOnly, ConfigType::kText, 1u, static_cast<uint16_t>(offsetof(Config, wifiPass)), 0, 65u, nullptr, nullptr, 0u},
@@ -169,6 +189,17 @@ void configInitDefaults(Config& cfg, bool preserveNetworkAndBook) {
     cfg.batteryCalMv = 0;
     cfg.locale = 0u;
     cfg.utcOffsetMinutes = 0;
+    cfg.autoTurnSeconds = 0u;
+    cfg.clock12Hour = false;
+    cfg.clockCleanMinutes = 10u;
+    cfg.clockMinimal = false;
+    cfg.autoSyncTime = false;
+    cfg.timeRegion = 0u;
+    cfg.showBarClock = true;
+    cfg.showBarStorage = true;
+    cfg.showBarNetwork = true;
+    cfg.showBarBattery = true;
+    cfg.lastApp = 0u;
     std::memset(cfg.ntpServer, 0, sizeof(cfg.ntpServer));
     if (!preserveNetworkAndBook) {
         std::memset(cfg.wifiSsid, 0, sizeof(cfg.wifiSsid));

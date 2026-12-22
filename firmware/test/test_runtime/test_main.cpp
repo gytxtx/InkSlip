@@ -6,6 +6,7 @@
 #include "app_runtime.h"
 #include "apps_registry.h"
 #include "canvas.h"
+#include "config_store.h"
 #include "emergency_font.h"
 #include "font_renderer.h"
 #include "reader_screen.h"
@@ -1054,8 +1055,130 @@ void test_transfer_mode_sd_read_only_toggle_and_reader_page_index_cache() {
     TEST_ASSERT_TRUE(vfs.isReadOnly(vfs::kSdMountPoint));
 }
 
+void test_last_app_debounce_sleep_retry_and_cold_boot() {
+    MemBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    constexpr core::Rect vp{0, 0, 296, 128};
+    using core::AppId;
+    {
+        runtime::AppRuntime rt;
+        rt.init(&vfs, core::kCapWifi);
+        apps::registerAllApps(rt);
+        rt.config().startupScreen = static_cast<uint8_t>(services::StartupScreen::kLast);
+        rt.config().autoTurnSeconds = 25;
+        rt.start(vp, 1000);
+        rt.commands().push(core::Command::pushApp(AppId::kClock));
+        rt.processCommands();
+        rt.tick(5999);
+        TEST_ASSERT_EQUAL_UINT8(0, rt.config().lastApp);
+        rt.tick(6000);
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(AppId::kClock), rt.config().lastApp);
+    }
+    {
+        runtime::AppRuntime rt;
+        rt.init(&vfs, core::kCapWifi);
+        apps::registerAllApps(rt);
+        rt.start(vp, 1000);
+        TEST_ASSERT_TRUE(rt.topScreen()->appId() == AppId::kClock);
+        TEST_ASSERT_EQUAL_UINT16(25, rt.autoTurn().intervalSeconds());
+        rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1100));
+        TEST_ASSERT_TRUE(rt.topScreen()->appId() == AppId::kWeather);
+        flash.failWrites = true;
+        TEST_ASSERT_FALSE(rt.prepareForSleep(core::SleepReason::kManual));
+        TEST_ASSERT_FALSE(rt.sleepRequested());
+        TEST_ASSERT_TRUE(rt.topScreen()->appId() == AppId::kWeather);
+        flash.failWrites = false;
+        TEST_ASSERT_TRUE(rt.prepareForSleep(core::SleepReason::kManual));
+    }
+    {
+        runtime::AppRuntime rt;
+        rt.init(&vfs, core::kCapWifi);
+        apps::registerAllApps(rt);
+        rt.start(vp, 0);
+        TEST_ASSERT_TRUE(rt.topScreen()->appId() == AppId::kWeather);
+        rt.commands().push(core::Command::pushApp(AppId::kTransfer));
+        rt.processCommands();
+        TEST_ASSERT_TRUE(rt.prepareForSleep(core::SleepReason::kManual));
+        services::Config loaded{};
+        TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, loaded));
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(AppId::kWeather), loaded.lastApp);
+    }
+    for (auto id : {AppId::kTransfer, AppId::kReader}) {
+        runtime::AppRuntime rt;
+        rt.init(&vfs, core::kCapWifi);
+        rt.config().lastApp = static_cast<uint8_t>(id);
+        std::snprintf(rt.config().lastBookPath, sizeof(rt.config().lastBookPath), "/books/missing.txt");
+        apps::registerAllApps(rt);
+        rt.start(vp, 0);
+        TEST_ASSERT_TRUE(rt.topScreen()->appId() == AppId::kLauncher);
+        TEST_ASSERT_FALSE(rt.state().transferActive);
+    }
+}
+
+template <uint16_t W, uint16_t H>
+static void verify_network_badges() {
+    MemBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    runtime::AppRuntime rt;
+    rt.init(&vfs, core::kCapWifi);
+    apps::registerAllApps(rt);
+    static gfx::StaticFramebuffer<W,H> fb, prior;
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    DummyPanel panel;
+    auto canvas = fb.makeCanvas();
+    rt.start(canvas.bounds(), 1000);
+    rt.commands().push(core::Command::pushApp(core::AppId::kTransfer));
+    rt.processCommands();
+    auto* ws = rt.arena().transfer();
+    TEST_ASSERT_NOT_NULL(ws);
+    ws->active = true;
+    ws->staConnecting = true;
+    ws->isApMode = false;
+    auto& state = rt.mutableState();
+    state.sdMounted = state.batteryValid = state.timeValid = true;
+    state.batteryPct = 100;
+    rt.config().clock12Hour = true;
+    rt.tick(1050);
+    rt.render(canvas, font, panel);
+    for (int phase = 0; phase < 8; ++phase) {
+        prior = fb;
+        ws->staConnecting = false;
+        ws->isApMode = phase != 0;
+        rt.config().showBarNetwork = phase < 2;
+        if (phase == 3) state.sdMounted = false;
+        if (phase == 4) state.timeValid = false;
+        if (phase == 5) rt.config().showBarBattery = false;
+        if (phase == 6) state.sdMounted = state.timeValid = true;
+        if (phase == 7) rt.config().showBarClock = rt.config().showBarStorage = false;
+        if (phase < 2) rt.compositor().invalidate(rt.compositor().contentRect());
+        rt.tick(1100 + phase * 10);
+        rt.render(canvas, font, panel);
+        const auto bytes = (W / 8) * compositor::SystemBar::heightFor(canvas.bounds());
+        TEST_ASSERT_TRUE(std::memcmp(prior.bytes, fb.bytes, bytes) != 0);
+        prior = fb;
+        rt.compositor().invalidateFull(false);
+        rt.render(canvas, font, panel);
+        TEST_ASSERT_EQUAL_MEMORY(prior.bytes, fb.bytes, sizeof(fb.bytes));
+    }
+    rt.config().invertDisplay = true;
+    TEST_ASSERT_TRUE(rt.render(canvas, font, panel) == core::RefreshMode::kFullClean);
+    TEST_ASSERT_TRUE(panel.inverted);
+    TEST_ASSERT_TRUE(rt.render(canvas, font, panel) == core::RefreshMode::kNone);
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kBack, 1250));
+}
+
+void test_network_badges_and_polarity_redraw() {
+    verify_network_badges<296,128>();
+    verify_network_badges<400,300>();
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_last_app_debounce_sleep_retry_and_cold_boot);
+    RUN_TEST(test_network_badges_and_polarity_redraw);
     RUN_TEST(test_runtime_screen_stack_work_arena_and_idle_sleep);
     RUN_TEST(test_runtime_overlay_routes_dialog_result_to_top_screen);
     RUN_TEST(test_runtime_resource_budget_and_telemetry);

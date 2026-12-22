@@ -1,5 +1,6 @@
 #include "utility_screens.h"
 #include "display_numerals.h"
+#include "display_time.h"
 #include "fhs_paths.h"
 #include "i18n_generated.h"
 #include "icons.h"
@@ -84,10 +85,7 @@ void ClockScreen::refreshHeaderTitle() {
                       services::i18n::tr(lang, services::i18n::StrId::kClockTitle));
         return;
     }
-    const int16_t tzMin = config_ ? config_->utcOffsetMinutes : 0;
-    const uint32_t localSec = static_cast<uint32_t>(
-        static_cast<int64_t>(state_->utcSeconds) + static_cast<int64_t>(tzMin) * 60);
-    const telemetry::DateTime dt = telemetry::DateTime::fromSeconds(localSec);
+    const auto dt = services::localTime(*config_, state_->utcSeconds);
     const char* wd = services::i18n::weekdayName(lang, dt.weekday());
     char lunarStr[24]{};
     if (services::i18n::localeShowLunar(lang)) {
@@ -120,6 +118,8 @@ const char* ClockScreen::barTitle() const {
 void ClockScreen::onEnter(runtime::ScreenContext& ctx) {
     state_ = &ctx.state;
     config_ = &ctx.config;
+    validTime_ = ctx.state.timeValid;
+    lastCleanMinute_ = lastMinute_ = ctx.state.utcSeconds / 60u;
     refreshHeaderTitle();
 }
 
@@ -128,10 +128,13 @@ void ClockScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
     config_ = &ctx.config;
     if (ev.type == core::EventType::kTick) {
         const uint32_t minute = ctx.state.utcSeconds / 60u;
-        if (minute != lastMinute_) {
+        if (minute != lastMinute_ || validTime_ != ctx.state.timeValid) {
+            validTime_ = ctx.state.timeValid;
             lastMinute_ = minute;
+            const bool clean = minute - lastCleanMinute_ >= ctx.config.clockCleanMinutes;
+            if (clean) lastCleanMinute_ = minute;
             refreshHeaderTitle();
-            ctx.compositor.invalidateFull(false);
+            ctx.compositor.invalidateFull(clean);
         }
     } else if (ev.type == core::EventType::kAction) {
         if (ev.data.action == core::Action::kBack) {
@@ -153,16 +156,15 @@ void ClockScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const core::Rect content{0, top, viewport.w, static_cast<int16_t>(viewport.h - top)};
     const bool large = (viewport.h >= 200);
     const int16_t marginX = viewport.w >= 360 ? 10 : 6;
-    const int16_t splitX = static_cast<int16_t>((viewport.w * 56) / 100);
+    const bool minimal = config_ && config_->clockMinimal;
+    const int16_t splitX = minimal ? viewport.w : static_cast<int16_t>((viewport.w * 56) / 100);
 
-    char timeStr[8] = "--:--";
-    if (state_ && state_->timeValid) {
-        const int16_t tzMin = config_ ? config_->utcOffsetMinutes : 0;
-        const uint32_t localSec = static_cast<uint32_t>(
-            static_cast<int64_t>(state_->utcSeconds) + static_cast<int64_t>(tzMin) * 60);
-        const telemetry::DateTime dt = telemetry::DateTime::fromSeconds(localSec);
-        std::snprintf(timeStr, sizeof(timeStr), "%02u:%02u",
-                      static_cast<unsigned>(dt.hour), static_cast<unsigned>(dt.minute));
+    char timeStr[9] = "--:--";
+    int16_t offset = config_ ? config_->utcOffsetMinutes : 0;
+    if (state_ && state_->timeValid && config_) {
+        services::formatTime(*config_, state_->utcSeconds, timeStr);
+        timeStr[5] = '\0'; // AM/PM is drawn using the small font below the digits.
+        offset = services::displayOffset(*config_, telemetry::DateTime::fromSeconds(state_->utcSeconds));
     }
 
     // Left hero clock zone: centered 44px numerals + dotted rule + UTC & Weather switch hint
@@ -181,16 +183,20 @@ void ClockScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     font.setTargetPixelSize(12);
     const int16_t footY = static_cast<int16_t>(leftRuleY + (large ? 12 : 7));
     char zone[16];
-    formatUtcZone(zone, sizeof(zone), config_ ? config_->utcOffsetMinutes : 0);
+    formatUtcZone(zone, sizeof(zone), offset);
     font.drawText(canvas, marginX, footY, zone, true);
 
-    const char* swHint = tr(lang, StrId::kClockToWeatherHint);
+    const char* swHint = timeStr[6] ? timeStr + 6 : tr(lang, StrId::kClockToWeatherHint);
     const uint16_t swW = font.measureText(swHint);
     const int16_t swX = static_cast<int16_t>(splitX - marginX - static_cast<int16_t>(swW));
     if (swX > marginX + 66) {
         font.drawText(canvas, swX, footY, swHint, true);
     }
 
+    if (minimal) {
+        font.setTargetPixelSize(prevPx);
+        return;
+    }
     // Crisp 1px vertical divider separating clock from indoor/outdoor telemetry (ADR-0022)
     canvas.drawVLine(splitX, static_cast<int16_t>(content.y + 6),
                      static_cast<int16_t>(content.h - 12), true);
@@ -527,6 +533,14 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const core::Rect qrArea{static_cast<int16_t>(divX + 2), content.y, qrSide, content.h};
 
     if (const runtime::TransferWorkspace* ws = workspace()) {
+        if (ws->staConnecting) {
+            const uint8_t prev = font.pixelSize();
+            font.setTargetPixelSize(12);
+            font.drawTextCentered(canvas, content.x, content.y + content.h / 2 - 6, content.w,
+                                  tr(lang, StrId::kTransferConnecting), true);
+            font.setTargetPixelSize(prev);
+            return;
+        }
         // Vertical 1px divider separating left info from right QR zone (ADR-0022).
         canvas.drawVLine(divX, static_cast<int16_t>(content.y + 4),
                          static_cast<int16_t>(content.h - 8), true);
@@ -621,6 +635,13 @@ struct SettingsGroupDef {
     const uint8_t* icon16;
     const SettingsScreen::SettingId* items;
     uint8_t count;
+
+    template <size_t N>
+    constexpr SettingsGroupDef(services::i18n::StrId title, const uint8_t* icon,
+                               const SettingsScreen::SettingId (&entries)[N])
+        : titleId(title), icon16(icon), items(entries), count(N) {
+        static_assert(N <= 255, "Too many settings in one group");
+    }
 };
 
 constexpr SettingsScreen::SettingId kGrpReadingItems[] = {
@@ -632,6 +653,7 @@ constexpr SettingsScreen::SettingId kGrpReadingItems[] = {
     SettingsScreen::SettingId::kKinsoku,
     SettingsScreen::SettingId::kWordWrap,
     SettingsScreen::SettingId::kAutoTurn,
+    SettingsScreen::SettingId::kTurnCustom,
 };
 constexpr SettingsScreen::SettingId kGrpDisplayItems[] = {
     SettingsScreen::SettingId::kFullCleanEvery,
@@ -639,6 +661,10 @@ constexpr SettingsScreen::SettingId kGrpDisplayItems[] = {
     SettingsScreen::SettingId::kBatteryDisplay,
     SettingsScreen::SettingId::kManualClean,
     SettingsScreen::SettingId::kStorageClear,
+    SettingsScreen::SettingId::kBarClock,
+    SettingsScreen::SettingId::kBarStorage,
+    SettingsScreen::SettingId::kBarNetwork,
+    SettingsScreen::SettingId::kBarBattery,
 };
 constexpr SettingsScreen::SettingId kGrpPowerItems[] = {
     SettingsScreen::SettingId::kStandbyMode,
@@ -652,6 +678,12 @@ constexpr SettingsScreen::SettingId kGrpHardwareItems[] = {
     SettingsScreen::SettingId::kRightKeyPin,
     SettingsScreen::SettingId::kRtcChip,
     SettingsScreen::SettingId::kBatteryCal,
+    SettingsScreen::SettingId::kClockFormat,
+    SettingsScreen::SettingId::kClockMinimal,
+    SettingsScreen::SettingId::kClockClean,
+    SettingsScreen::SettingId::kAutoSync,
+    SettingsScreen::SettingId::kRegion,
+    SettingsScreen::SettingId::kManualTime,
 };
 constexpr SettingsScreen::SettingId kGrpSystemItems[] = {
     SettingsScreen::SettingId::kLanguage,
@@ -662,11 +694,11 @@ constexpr SettingsScreen::SettingId kGrpSystemItems[] = {
 };
 
 constexpr SettingsGroupDef kSettingsGroups[5] = {
-    {services::i18n::StrId::kSettingsGrpReading, gfx::icons::kType16, kGrpReadingItems, 8u},
-    {services::i18n::StrId::kSettingsGrpDisplay, gfx::icons::kMoon16, kGrpDisplayItems, 5u},
-    {services::i18n::StrId::kSettingsGrpPower, gfx::icons::kPower16, kGrpPowerItems, 4u},
-    {services::i18n::StrId::kSettingsGrpHardware, gfx::icons::kClock16, kGrpHardwareItems, 5u},
-    {services::i18n::StrId::kSettingsGrpSystem, gfx::icons::kInfo16, kGrpSystemItems, 5u},
+    {services::i18n::StrId::kSettingsGrpReading, gfx::icons::kType16, kGrpReadingItems},
+    {services::i18n::StrId::kSettingsGrpDisplay, gfx::icons::kMoon16, kGrpDisplayItems},
+    {services::i18n::StrId::kSettingsGrpPower, gfx::icons::kPower16, kGrpPowerItems},
+    {services::i18n::StrId::kSettingsGrpHardware, gfx::icons::kClock16, kGrpHardwareItems},
+    {services::i18n::StrId::kSettingsGrpSystem, gfx::icons::kInfo16, kGrpSystemItems},
 };
 
 const char* settingsLayoutLabel(uint8_t layoutVal, services::i18n::Lang lang) {
@@ -792,6 +824,16 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
     using services::i18n::StrId;
     using services::i18n::tr;
 
+    auto save = [&]() {
+        if (!ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig))) {
+            ctx.compositor.showToast(tr(lang, StrId::kErrorSaveFailed), ctx.state.nowMs);
+        }
+    };
+    auto stepper = [&](uint16_t id, StrId label, int16_t value, int16_t lo, int16_t hi,
+                       int16_t step = 1, const char* unit = "") {
+        ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::StepperDialog>(
+            id, tr(lang, label), value, lo, hi, step, unit));
+    };
     if (ev.type == core::EventType::kDialogResult) {
         if (!ev.data.dialog.accepted) return;
         const int16_t v = ev.data.dialog.value;
@@ -875,13 +917,55 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
                 }
                 break;
-            case kDlgAutoTurn:
-                if (v >= 0 && static_cast<size_t>(v) < services::AutoTurnController::kPresetCount) {
-                    ctx.autoTurn.setIntervalSeconds(services::AutoTurnController::kPresets[v],
-                                                    ctx.state.nowMs);
-                    ctx.compositor.invalidate(ctx.compositor.contentRect());
+            case kDlgClockClean:
+                if (v >= 1 && v <= 120 && v != ctx.config.clockCleanMinutes) {
+                    ctx.config.clockCleanMinutes = static_cast<uint8_t>(v);
+                    save();
                 }
                 break;
+            case kDlgYear:
+                editUtc_.year = v;
+                stepper(kDlgMonth, StrId::kSettingsMonth, editUtc_.month, 1, 12);
+                break;
+            case kDlgMonth: {
+                editUtc_.month = v;
+                const auto day = editUtc_.day;
+                editUtc_.day = 31;
+                while (editUtc_.day > 28 && !editUtc_.valid()) --editUtc_.day;
+                const auto maxDay = editUtc_.day;
+                stepper(kDlgDay, StrId::kSettingsDay, day > maxDay ? maxDay : day, 1, maxDay);
+                break;
+            }
+            case kDlgDay:
+                editUtc_.day = v;
+                stepper(kDlgHour, StrId::kSettingsHour, editUtc_.hour, 0, 23);
+                break;
+            case kDlgHour:
+                editUtc_.hour = v;
+                stepper(kDlgMinute, StrId::kSettingsMinute, editUtc_.minute, 0, 59);
+                break;
+            case kDlgMinute: {
+                editUtc_.minute = v;
+                editUtc_.second = 0;
+                auto command = core::Command::simple(core::CommandType::kSetUtc);
+                if (editUtc_.valid()) command.utcSeconds = editUtc_.seconds();
+                if (!editUtc_.valid() || !ctx.commands.push(command)) {
+                    ctx.compositor.showToast(tr(lang, StrId::kSettingsSyncFailed), ctx.state.nowMs);
+                }
+                break;
+            }
+            case kDlgTurnCustom:
+            case kDlgAutoTurn: {
+                if (ev.data.dialog.requestId == kDlgAutoTurn &&
+                    (v < 0 || static_cast<size_t>(v) >= services::AutoTurnController::kPresetCount)) break;
+                const auto sec = ev.data.dialog.requestId == kDlgTurnCustom
+                                     ? v : services::AutoTurnController::kPresets[v];
+                if (sec != ctx.config.autoTurnSeconds && (sec == 0 || (sec >= 10 && sec <= 120 && sec % 5 == 0))) {
+                    ctx.config.autoTurnSeconds = static_cast<uint8_t>(sec);
+                    save();
+                }
+                break;
+            }
             case kDlgReset:
                 ctx.commands.push(core::Command::simple(core::CommandType::kResetConfig));
                 ctx.commands.push(core::Command::toast(tr(lang, StrId::kSettingsDefaultsRestored)));
@@ -1074,9 +1158,54 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                         ctx.config.batteryCalMv, -500, 500, 10, "mV",
                         uikit::StepperFormat::kSigned));
                     break;
+                case SettingId::kBarClock:
+                    ctx.config.showBarClock = !ctx.config.showBarClock;
+                    save();
+                    break;
+                case SettingId::kBarStorage:
+                    ctx.config.showBarStorage = !ctx.config.showBarStorage;
+                    save();
+                    break;
+                case SettingId::kBarNetwork:
+                    ctx.config.showBarNetwork = !ctx.config.showBarNetwork;
+                    save();
+                    break;
+                case SettingId::kBarBattery:
+                    ctx.config.showBarBattery = !ctx.config.showBarBattery;
+                    save();
+                    break;
+                case SettingId::kClockFormat:
+                    ctx.config.clock12Hour = !ctx.config.clock12Hour;
+                    save();
+                    break;
+                case SettingId::kClockMinimal:
+                    ctx.config.clockMinimal = !ctx.config.clockMinimal;
+                    save();
+                    break;
+                case SettingId::kAutoSync:
+                    ctx.config.autoSyncTime = !ctx.config.autoSyncTime;
+                    save();
+                    break;
+                case SettingId::kManualTime:
+                    editUtc_ = ctx.state.timeValid ? telemetry::DateTime::fromSeconds(ctx.state.utcSeconds)
+                                                    : telemetry::DateTime{2026, 1, 1};
+                    stepper(kDlgYear, StrId::kSettingsYear, editUtc_.year, 2020, 2099);
+                    break;
+                case SettingId::kTurnCustom:
+                    stepper(kDlgTurnCustom, StrId::kSettingsTurnCustom,
+                            ctx.config.autoTurnSeconds ? ctx.config.autoTurnSeconds : 15, 10, 120, 5, "s");
+                    break;
+                case SettingId::kClockClean:
+                    stepper(kDlgClockClean, StrId::kSettingsClockClean, ctx.config.clockCleanMinutes,
+                            1, 120, 1, "min");
+                    break;
+                case SettingId::kRegion:
+                    ctx.config.timeRegion = (ctx.config.timeRegion + 1u) % 3u;
+                    save();
+                    break;
                 case SettingId::kStartupScreen:
-                    ctx.config.startupScreen = ctx.config.startupScreen == 0u ? 1u : 0u;
-                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                    ctx.config.startupScreen = (ctx.config.startupScreen + 1u) % 3u;
+                    save();
                     ctx.compositor.invalidate(list_.rowRect(list_.selected()));
                     break;
                 case SettingId::kAutoTurn: {
@@ -1197,7 +1326,13 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                     break;
                 }
                 case 3:
-                    formatUtcZone(valBuf, sizeof(valBuf), cfg_ ? cfg_->utcOffsetMinutes : 0);
+                    if (cfg_ && cfg_->timeRegion != static_cast<uint8_t>(services::TimeRegion::kFixed)) {
+                        const bool shanghai = cfg_->timeRegion == static_cast<uint8_t>(services::TimeRegion::kShanghai);
+                        std::snprintf(valBuf, sizeof(valBuf), "%s",
+                                      tr(lang, shanghai ? StrId::kSettingsShanghai : StrId::kSettingsBerlin));
+                    } else {
+                        formatUtcZone(valBuf, sizeof(valBuf), cfg_ ? cfg_->utcOffsetMinutes : 0);
+                    }
                     break;
                 case 4:
                 default:
@@ -1320,9 +1455,45 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                 std::snprintf(valBuf, sizeof(valBuf), mv > 0 ? "+%d mV" : "%d mV", static_cast<int>(mv));
                 return {tr(lang, StrId::kSettingsBatteryCal), valBuf, gfx::icons::kPower16, mv != 0, true};
             }
+            case SettingId::kBarClock:
+                return {tr(lang, StrId::kSettingsBarClock), tr(lang, cfg_->showBarClock ? StrId::kCommonOn : StrId::kCommonOff),
+                        gfx::icons::kList16, false, false};
+            case SettingId::kBarStorage:
+                return {tr(lang, StrId::kSettingsBarStorage), tr(lang, cfg_->showBarStorage ? StrId::kCommonOn : StrId::kCommonOff),
+                        gfx::icons::kList16, false, false};
+            case SettingId::kBarNetwork:
+                return {tr(lang, StrId::kSettingsBarNetwork), tr(lang, cfg_->showBarNetwork ? StrId::kCommonOn : StrId::kCommonOff),
+                        gfx::icons::kList16, false, false};
+            case SettingId::kBarBattery:
+                return {tr(lang, StrId::kSettingsBarBattery), tr(lang, cfg_->showBarBattery ? StrId::kCommonOn : StrId::kCommonOff),
+                        gfx::icons::kList16, false, false};
+            case SettingId::kClockFormat:
+                return {tr(lang, StrId::kSettingsClockFormat), cfg_->clock12Hour ? "12h" : "24h",
+                        gfx::icons::kClock16, false, false};
+            case SettingId::kClockMinimal:
+                return {tr(lang, StrId::kSettingsClockMinimal), tr(lang, cfg_->clockMinimal ? StrId::kCommonOn : StrId::kCommonOff),
+                        gfx::icons::kClock16, false, false};
+            case SettingId::kAutoSync:
+                return {tr(lang, StrId::kSettingsAutoSync), tr(lang, cfg_->autoSyncTime ? StrId::kCommonOn : StrId::kCommonOff),
+                        gfx::icons::kClock16, false, false};
+            case SettingId::kManualTime:
+                return {tr(lang, StrId::kSettingsManualTime), nullptr, gfx::icons::kClock16, false, true};
+            case SettingId::kTurnCustom:
+                std::snprintf(valBuf, sizeof(valBuf), "%us", static_cast<unsigned>(cfg_->autoTurnSeconds));
+                return {tr(lang, StrId::kSettingsTurnCustom), cfg_->autoTurnSeconds ? valBuf : tr(lang, StrId::kCommonOff), gfx::icons::kClock16, false, true};
+            case SettingId::kClockClean:
+                std::snprintf(valBuf, sizeof(valBuf), tr(lang, StrId::kCommonMinutesFmt),
+                              static_cast<unsigned>(cfg_->clockCleanMinutes));
+                return {tr(lang, StrId::kSettingsClockClean), valBuf, gfx::icons::kClock16, false, true};
+            case SettingId::kRegion:
+                return {tr(lang, StrId::kSettingsRegion),
+                        tr(lang, cfg_->timeRegion == 1 ? StrId::kSettingsShanghai :
+                                 cfg_->timeRegion == 2 ? StrId::kSettingsBerlin : StrId::kSettingsFixed),
+                        gfx::icons::kClock16, false, false};
             case SettingId::kStartupScreen:
                 return {tr(lang, StrId::kSettingsStartupScreen),
-                        (cfg_ && cfg_->startupScreen == 1u)
+                        cfg_ && cfg_->startupScreen == 2u ? tr(lang, StrId::kSettingsStartupLast)
+                        : (cfg_ && cfg_->startupScreen == 1u)
                             ? tr(lang, StrId::kSettingsStartupReader)
                             : tr(lang, StrId::kSettingsStartupLauncher),
                         gfx::icons::kBookOpen16, false, false};

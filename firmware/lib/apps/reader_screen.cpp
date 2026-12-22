@@ -1,4 +1,5 @@
 #include "reader_screen.h"
+#include "display_time.h"
 #include "book_repository.h"
 #include "emergency_font.h"
 #include "fhs_paths.h"
@@ -92,12 +93,19 @@ void drawSubViewHeader(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
     font.setTargetPixelSize(prevPx);
 }
 
+constexpr int16_t kNoChapter = -1;
+constexpr int16_t kScanning = -2;
+constexpr int16_t kChapterLimit = -3;
+
 int16_t chapterAt(const reader::ChapterScanner& chapters, uint32_t offset) {
-    if (chapters.cursor() <= offset && !chapters.isComplete()) return -2;
+    if (chapters.cursor() <= offset) {
+        if (!chapters.isComplete()) return kScanning;
+        if (chapters.count() == reader::ChapterScanner::kMaxChapters) return kChapterLimit;
+    }
     for (uint16_t i = chapters.count(); i > 0; --i) {
         if (chapters.entry(i - 1).byteOffset <= offset) return static_cast<int16_t>(i - 1);
     }
-    return -1;
+    return kNoChapter;
 }
 
 int16_t summaryHeight(core::Rect vp) { return vp.w < 200 ? 64 : 34; }
@@ -162,7 +170,8 @@ void ReaderScreen::drawMenuSummary(gfx::Canvas& canvas, const gfx::FontRenderer&
     textFont.drawTextEllipsis(canvas, x, y, (narrow ? right : timeX - 8) - x, barTitle(), true);
     const int16_t idx = chapterAt(ws->chapters, currentOffset_);
     const auto* chapter = idx >= 0 ? ws->chapters.entry(idx).title
-                                   : tr(lang, idx == -2 ? StrId::kReaderScanning : StrId::kReaderNoChapter);
+                                   : tr(lang, idx == kChapterLimit ? StrId::kReaderLimit :
+                                              idx == kScanning ? StrId::kReaderScanning : StrId::kReaderNoChapter);
     textFont.drawTextEllipsis(canvas, x, y + 15, (narrow ? right : pageX - 8) - x, chapter, true);
     font.setTargetPixelSize(prevPx);
 }
@@ -331,20 +340,13 @@ const char* ReaderScreen::barTitle() const {
     return services::i18n::tr(activeLang(cfgRef_), services::i18n::StrId::kLauncherReader);
 }
 
-bool ReaderScreen::syncStatusTelemetry(const runtime::AppState& state, int16_t utcOffsetMinutes) {
+bool ReaderScreen::syncStatusTelemetry(const runtime::AppState& state) {
     const auto next = compositor::BatteryIndicator::from(state.batteryValid, state.batteryPct,
                                                          state.batteryVolts, cfgRef_->batteryDisplay);
     const bool changed = !(next == battery_);
     battery_ = next;
     char time[sizeof(clockText_)]{};
-    if (state.timeValid) {
-        const int64_t localSec = static_cast<int64_t>(state.utcSeconds) +
-                                 static_cast<int64_t>(utcOffsetMinutes) * 60;
-        const int64_t modDay = ((localSec % 86400) + 86400) % 86400;
-        const unsigned hh = static_cast<unsigned>(modDay / 3600);
-        const unsigned mm = static_cast<unsigned>((modDay % 3600) / 60);
-        std::snprintf(time, sizeof(time), "%02u:%02u", hh, mm);
-    }
+    if (state.timeValid) services::formatTime(*cfgRef_, state.utcSeconds, time);
     if (std::strcmp(time, clockText_) == 0) return changed;
     std::memcpy(clockText_, time, sizeof(time));
     return true;
@@ -377,7 +379,7 @@ void ReaderScreen::mountWorkspaceAndBook(runtime::ScreenContext& ctx, const char
     cfgRef_ = &ctx.config;
     readingRunRef_ = &ctx.readingRun;
     autoTurnRef_ = &ctx.autoTurn;
-    syncStatusTelemetry(ctx.state, ctx.config.utcOffsetMinutes);
+    syncStatusTelemetry(ctx.state);
     subView_ = SubView::kBody;
 
     runtime::ReaderWorkspace* ws = ctx.arena.acquireReader(core::AppId::kReader, &wsHandle_);
@@ -426,7 +428,9 @@ void ReaderScreen::mountWorkspaceAndBook(runtime::ScreenContext& ctx, const char
 
 void ReaderScreen::releaseWorkspace(runtime::ScreenContext& ctx) {
     ctx.readingRun.onLeaveReader(ctx.state.nowMs);
+    (void)ctx.autoTurn.poll(ctx.state.nowMs, false, false);
     freezeAfterDismiss_ = false;
+    jumpPage_ = 0;
     ctx.tasks.cancelTask(&chapterTask_);
     (void)ctx.arena.release(wsHandle_);
     arenaRef_ = nullptr;
@@ -559,21 +563,9 @@ void ReaderScreen::syncSubList(core::Rect viewport) {
 void ReaderScreen::enterSubView(SubView view, runtime::ScreenContext& ctx) {
     subView_ = view;
     syncSubList(ctx.compositor.viewport());
-    if (view == SubView::kToc) {
-        uint16_t activeChap = 0u;
-        if (const auto* ws = workspace()) {
-            for (uint16_t i = 0; i < ws->chapters.count(); ++i) {
-                if (ws->chapters.entry(i).byteOffset <= currentOffset_) {
-                    activeChap = i;
-                } else {
-                    break;
-                }
-            }
-        }
-        subList_.setSelected(activeChap);
-    } else {
-        subList_.setSelected(0u);
-    }
+    const auto* ws = workspace();
+    const auto idx = view == SubView::kToc && ws ? chapterAt(ws->chapters, currentOffset_) : kNoChapter;
+    subList_.setSelected(idx >= 0 ? static_cast<uint16_t>(idx) : 0u);
     ctx.compositor.invalidateFull(false);
 }
 
@@ -661,8 +653,8 @@ void ReaderScreen::handleSubViewAction(core::Action action, runtime::ScreenConte
                         ctx.compositor.invalidate(subList_.rowRect(sel));
                         break;
                     }
-                    case 4: {  // Auto Turn cycle
-                        size_t idx = 0u;
+                    case 4: {  // A custom interval cycles directly to Off.
+                        size_t idx = services::AutoTurnController::kPresetCount - 1u;
                         const uint16_t curSec = ctx.autoTurn.intervalSeconds();
                         for (size_t i = 0; i < services::AutoTurnController::kPresetCount; ++i) {
                             if (services::AutoTurnController::kPresets[i] == curSec) {
@@ -672,7 +664,10 @@ void ReaderScreen::handleSubViewAction(core::Action action, runtime::ScreenConte
                         }
                         idx = (idx + 1u) % services::AutoTurnController::kPresetCount;
                         const uint16_t nextSec = services::AutoTurnController::kPresets[idx];
-                        ctx.autoTurn.setIntervalSeconds(nextSec, ctx.state.nowMs);
+                        ctx.config.autoTurnSeconds = static_cast<uint8_t>(nextSec);
+                        if (!ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig))) {
+                            ctx.compositor.showToast(tr(lang, StrId::kErrorSaveFailed), ctx.state.nowMs);
+                        }
                         notifiedAutoTurnCap_ = false;
                         ctx.compositor.invalidate(subList_.rowRect(sel));
                         break;
@@ -722,20 +717,13 @@ void ReaderScreen::renderSubView(gfx::Canvas& canvas, const gfx::FontRenderer& f
 
     if (subView_ == SubView::kToc) {
         char countTag[16]{};
-        uint16_t activeChap = 0u;
-        bool hasActiveChap = false;
+        const auto activeChap = ws ? chapterAt(ws->chapters, currentOffset_) : kNoChapter;
         if (ws && ws->chapters.count() > 0u) {
-            std::snprintf(countTag, sizeof(countTag), "%u/%u",
+            const bool limited = ws->chapters.count() == reader::ChapterScanner::kMaxChapters &&
+                                 ws->chapters.cursor() < ws->doc.size();
+            std::snprintf(countTag, sizeof(countTag), "%u/%u%s",
                           static_cast<unsigned>(subList_.selected() + 1u),
-                          static_cast<unsigned>(ws->chapters.count()));
-            for (uint16_t i = 0; i < ws->chapters.count(); ++i) {
-                if (ws->chapters.entry(i).byteOffset <= currentOffset_) {
-                    activeChap = i;
-                    hasActiveChap = true;
-                } else {
-                    break;
-                }
-            }
+                          static_cast<unsigned>(ws->chapters.count()), limited ? "+" : "");
         }
         drawSubViewHeader(canvas, font, viewport, tr(lang, StrId::kReaderChaptersTitle), countTag);
         if (ws && ws->chapters.count() > 0u) {
@@ -748,7 +736,7 @@ void ReaderScreen::renderSubView(gfx::Canvas& canvas, const gfx::FontRenderer& f
                         (static_cast<uint64_t>(ch.byteOffset) * 100u) / ws->doc.size());
                     std::snprintf(pctBuf, sizeof(pctBuf), "%u%%", pct);
                 }
-                const bool isCurrent = hasActiveChap && (idx == activeChap);
+                const bool isCurrent = activeChap >= 0 && idx == activeChap;
                 return {ch.title, pctBuf[0] ? pctBuf : nullptr, nullptr, isCurrent, false};
             });
         }
@@ -885,6 +873,7 @@ void ReaderScreen::reflowCurrentPage(const gfx::FontRenderer& font, core::Rect v
         lastViewport_ != viewport) {
         openPageIndexForLayout(*ws, idxHash);
     }
+    if (ws->pageIndex.beforeWindow(currentOffset_)) ws->pageIndex.rewind(ws->doc.bomBytes());
     if (ws->doc.stream()) {
         currentOffset_ = reader::alignOffsetToCharBoundary(*ws->doc.stream(), ws->doc.encoding(),
                                                            currentOffset_, ws->doc.bomBytes());
@@ -900,11 +889,46 @@ void ReaderScreen::reflowCurrentPage(const gfx::FontRenderer& font, core::Rect v
     layoutDirty_ = false;
 }
 
+void ReaderScreen::advancePageJump(runtime::ScreenContext& ctx, runtime::ReaderWorkspace& ws, bool started) {
+    using services::i18n::StrId;
+    using services::i18n::tr;
+    const auto lang = activeLang(&ctx.config);
+    auto& index = ws.pageIndex;
+    uint32_t offset = 0;
+    char msg[48];
+    if (index.getPageOffset(jumpPage_ - 1u, offset)) {
+        currentOffset_ = offset;
+        currentPage_ = jumpPage_ - 1u;
+        progressDirty_ = layoutDirty_ = true;
+        ctx.readingRun.onPageTurn(ctx.state.nowMs, 1u);
+        ctx.compositor.invalidateFull(false);
+        std::snprintf(msg, sizeof(msg), tr(lang, StrId::kReaderJumpPageDoneFmt),
+                      static_cast<unsigned>(jumpPage_));
+        jumpPage_ = 0;
+        ctx.compositor.showToast(msg, ctx.state.nowMs);
+        return;
+    }
+    if (started && jumpPage_ <= index.indexedPages()) {
+        index.rewind(ws.doc.bomBytes());
+        ctx.compositor.invalidateFull(false);
+    }
+    if (index.isComplete()) {
+        jumpPage_ = 0;
+        if (index.beforeWindow(currentOffset_)) index.rewind(ws.doc.bomBytes());
+        ctx.compositor.showToast(tr(lang, StrId::kReaderJumpPastEnd), ctx.state.nowMs);
+    } else if (started || ctx.state.nowMs - jumpHintMs_ >= 2000u) {
+        jumpHintMs_ = ctx.state.nowMs;
+        std::snprintf(msg, sizeof(msg), tr(lang, StrId::kReaderJumpWaitFmt),
+                      static_cast<unsigned>(index.indexedPages()), static_cast<unsigned>(jumpPage_));
+        ctx.compositor.showToast(msg, ctx.state.nowMs, 3000u);
+    }
+}
+
 void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
     cfgRef_ = &ctx.config;
     readingRunRef_ = &ctx.readingRun;
     autoTurnRef_ = &ctx.autoTurn;
-    const bool statusChanged = syncStatusTelemetry(ctx.state, ctx.config.utcOffsetMinutes);
+    const bool statusChanged = syncStatusTelemetry(ctx.state);
     runtime::ReaderWorkspace* ws = workspace();
     if (!ws) return;
 
@@ -923,7 +947,8 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
         }
     };
     const int16_t chapter = chapterAt(ws->chapters, currentOffset_);
-    if (statusChanged || chapter != lastChapter_) invalidateStatus();
+    const bool chapterChanged = chapter != lastChapter_;
+    if (statusChanged || chapterChanged) invalidateStatus();
     lastChapter_ = chapter;
     auto sleepNow = [&]() {
         if (!ctx.commands.push(core::Command::sleep(core::SleepReason::kManual))) {
@@ -931,6 +956,13 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
         }
     };
 
+    if (jumpPage_ && ev.type == core::EventType::kAction) {
+        jumpPage_ = 0;
+        if (ws->pageIndex.beforeWindow(currentOffset_)) ws->pageIndex.rewind(ws->doc.bomBytes());
+        ctx.compositor.dismissToast();
+        invalidateStatus();
+        return;
+    }
     if (freezeAfterDismiss_) {
         if (ev.type == core::EventType::kTick) {
             if (!ctx.compositor.lastFlushStatus().ok()) {
@@ -948,21 +980,30 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
 
     if (ev.type == core::EventType::kTick) {
         if (ws->doc.isOpen()) {
+            if (subView_ == SubView::kToc && (chapterChanged || subList_.count() != ws->chapters.count())) {
+                syncSubList(vp);
+                ctx.compositor.invalidateFull(false);
+            }
             ctx.readingRun.tick(ev.timestampMs);
-            const bool inReaderBody = (subView_ == SubView::kBody) && !layoutDirty_ && !page_.readError &&
+            const bool inReaderBody = !jumpPage_ && (subView_ == SubView::kBody) && !layoutDirty_ && !page_.readError &&
                                       ctx.compositor.activeOverlay() == nullptr;
             const bool atEof = page_.reachedEof || page_.nextOffset >= ws->doc.size();
             const bool wasCap = ctx.autoTurn.stoppedByCap();
+            const bool wasEof = ctx.autoTurn.stoppedByEof();
             if (ctx.autoTurn.poll(ev.timestampMs, inReaderBody, atEof)) {
                 (void)advanceToNextPage(ctx, false);
             } else if (!wasCap && ctx.autoTurn.stoppedByCap() && !notifiedAutoTurnCap_) {
                 notifiedAutoTurnCap_ = true;
                 ctx.commands.push(core::Command::toast(tr(lang, StrId::kReaderAutoTurnCapReached)));
+                invalidateStatus();
+            } else if (!wasEof && ctx.autoTurn.stoppedByEof()) {
+                ctx.commands.push(core::Command::toast(tr(lang, StrId::kReaderAutoTurnStopped)));
+                invalidateStatus();
             }
         }
 
         if (layoutDirty_ || !ws->doc.isOpen() || page_.readError || ws->pageIndex.isComplete() ||
-            ws->pageIndex.nextOffset() > currentOffset_) return;
+            (!jumpPage_ && ws->pageIndex.nextOffset() > currentOffset_)) return;
         gfx::EmergencyFont fallback;
         gfx::FontRenderer font(ws->externalFont.isOpen()
                                    ? static_cast<const gfx::IFontSource*>(&ws->externalFont)
@@ -972,8 +1013,18 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
         reader::TextPaginator paginator(font, buildLayoutConfig(lastViewport_, ctx.config, ws->fontId));
         paginator.setEncoding(ws->doc.encoding());
         if (!ws->pageIndex.stepIndex(*ws->doc.stream(), paginator, 1u)) {
+            if (jumpPage_) {
+                jumpPage_ = 0;
+                if (ws->pageIndex.beforeWindow(currentOffset_)) ws->pageIndex.rewind(ws->doc.bomBytes());
+                ctx.compositor.showToast(tr(lang, StrId::kErrorReadError), ctx.state.nowMs);
+                invalidateStatus();
+                return;
+            }
             page_.readError = true;
             if (subView_ == SubView::kBody) ctx.compositor.invalidateFull(false);
+        } else if (jumpPage_) {
+            advancePageJump(ctx, *ws, false);
+            if (!jumpPage_) invalidateStatus();
         } else if (ws->pageIndex.nextOffset() > currentOffset_ || ws->pageIndex.isComplete()) {
             currentPage_ = ws->pageIndex.locatePageByOffset(*ws->doc.stream(), paginator, currentOffset_);
             invalidateStatus();
@@ -1007,18 +1058,22 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
                     break;
                 }
                 case 1: {  // Jump (Percent / Page / Bookmarks)
-                    const char* items[3] = {
+                    const char* items[5] = {
                         tr(lang, StrId::kReaderJumpPercent),
                         tr(lang, StrId::kReaderJumpPage),
                         tr(lang, StrId::kReaderBookmarksTitle),
+                        tr(lang, StrId::kReaderPrevChapter),
+                        tr(lang, StrId::kReaderNextChapter),
                     };
-                    const uint8_t* icons[3] = {
+                    const uint8_t* icons[5] = {
                         gfx::icons::kJump16,
                         gfx::icons::kList16,
                         gfx::icons::kBookmark16,
+                        gfx::icons::kList16,
+                        gfx::icons::kList16,
                     };
                     auto* sheet = ctx.overlaySlot.emplace<uikit::ActionSheet>(
-                        kDlgJumpMenu, tr(lang, StrId::kReaderJump), items, 3u, 0u,
+                        kDlgJumpMenu, tr(lang, StrId::kReaderJump), items, 5u, 0u,
                         gfx::icons::kJump16, icons, nullptr);
                     ctx.compositor.setOverlay(sheet);
                     break;
@@ -1071,17 +1126,35 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
                     kDlgJumpPercent, tr(lang, StrId::kReaderJumpPercent), snapped, 0, 100, 5, "%");
                 ctx.compositor.setOverlay(dlg);
             } else if (val == 1) {
-                const uint32_t maxP = ws->pageIndex.indexedPages() > (currentPage_ + 1u)
-                                          ? ws->pageIndex.indexedPages()
-                                          : (currentPage_ + 1u);
+                const uint32_t maxP = ws->pageIndex.isComplete() ? ws->pageIndex.indexedPages() : 32000u;
                 const int16_t cappedMax = maxP > 32000u ? 32000 : static_cast<int16_t>(maxP);
                 const int16_t curP = (currentPage_ + 1u) > static_cast<uint32_t>(cappedMax)
                                          ? cappedMax
                                          : static_cast<int16_t>(currentPage_ + 1u);
-                const int16_t step = cappedMax > 300 ? 10 : (cappedMax > 50 ? 5 : 1);
                 auto* dlg = ctx.overlaySlot.emplace<uikit::StepperDialog>(
-                    kDlgJumpPage, tr(lang, StrId::kReaderJumpPage), curP, 1, cappedMax, step, "");
+                    kDlgJumpPage, tr(lang, StrId::kReaderJumpPage), curP, 1, cappedMax, 1, "",
+                    uikit::StepperFormat::kPageNumber);
                 ctx.compositor.setOverlay(dlg);
+            } else if (val == 3 || val == 4) {
+                const auto& chapters = ws->chapters;
+                const int16_t current = chapterAt(chapters, currentOffset_);
+                const int16_t target = current + (val == 3 ? -1 : 1);
+                if (target >= 0 && target < chapters.count()) {
+                    currentOffset_ = chapters.entry(target).byteOffset;
+                    progressDirty_ = layoutDirty_ = true;
+                    ctx.readingRun.onPageTurn(ctx.state.nowMs, 1u);
+                    ctx.compositor.invalidateFull(false);
+                } else {
+                    const bool limited = chapters.count() == reader::ChapterScanner::kMaxChapters &&
+                                         chapters.cursor() < ws->doc.size();
+                    auto reason = StrId::kReaderNoAdjacent;
+                    if (current == kScanning || (val == 4 && !chapters.isComplete())) {
+                        reason = StrId::kReaderScanning;
+                    } else if (limited && (val == 4 || current == kChapterLimit)) {
+                        reason = StrId::kReaderLimit;
+                    }
+                    ctx.compositor.showToast(tr(lang, reason), ctx.state.nowMs);
+                }
             } else if (val == 2) {
                 const uint8_t cnt = ws->state.bookmarkCount();
                 if (cnt == 0u) {
@@ -1142,19 +1215,9 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
                           static_cast<unsigned>(pct));
             ctx.commands.push(core::Command::toast(msg));
         } else if (ev.data.dialog.requestId == kDlgJumpPage) {
-            const uint32_t targetPage = val > 1 ? static_cast<uint32_t>(val - 1) : 0u;
-            uint32_t targetOff = ws->doc.bomBytes();
-            if (ws->pageIndex.getPageOffset(targetPage, targetOff)) {
-                currentOffset_ = targetOff;
-                currentPage_ = targetPage;
-                progressDirty_ = true;
-                layoutDirty_ = true;
-                ctx.readingRun.onPageTurn(ctx.state.nowMs, 1u);
-                ctx.compositor.invalidateFull(false);
-                char msg[40];
-                std::snprintf(msg, sizeof(msg), tr(lang, StrId::kReaderJumpPageDoneFmt),
-                              static_cast<unsigned>(targetPage + 1u));
-                ctx.commands.push(core::Command::toast(msg));
+            if (val > 0 && !page_.readError) {
+                jumpPage_ = static_cast<uint16_t>(val);
+                advancePageJump(ctx, *ws, true);
             }
         } else if (ev.data.dialog.requestId == kDlgBookmarks) {
             if (val >= 0 && static_cast<uint8_t>(val) < ws->state.bookmarkCount()) {
@@ -1213,7 +1276,8 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
                     }
                     ctx.compositor.invalidateFull(false);
                 } else {
-                    openPageIndexForLayout(*ws, ws->pageIndex.layoutHash());
+                    ws->pageIndex.rewind(ws->doc.bomBytes());
+                    invalidateStatus();
                     ctx.commands.push(core::Command::toast(tr(lang, StrId::kReaderRebuildingPrev)));
                 }
             } else {
@@ -1308,7 +1372,8 @@ void ReaderScreen::drawReaderStatusBar(runtime::ReaderWorkspace& ws, gfx::Canvas
         canvas.drawBitmap1BppProgmem(leftX, textY, gfx::icons::kBookmark12, 12, 12, true);
         leftX = static_cast<int16_t>(leftX + 14);
     }
-    if (autoTurnRef_ && autoTurnRef_->intervalSeconds() > 0u) {
+    if (autoTurnRef_ && autoTurnRef_->intervalSeconds() > 0u && !autoTurnRef_->stoppedByEof() &&
+        !autoTurnRef_->stoppedByCap()) {
         canvas.drawBitmap1BppProgmem(leftX, textY, gfx::icons::kPlay12, 12, 12, true);
         leftX = static_cast<int16_t>(leftX + 14);
     }

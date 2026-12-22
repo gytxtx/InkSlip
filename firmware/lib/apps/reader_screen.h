@@ -72,7 +72,7 @@ private:
     void drawMenuSummary(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect box) const;
     unsigned progressPercent(const runtime::ReaderWorkspace& ws) const;
     void formatPage(const runtime::ReaderWorkspace& ws, char* out, size_t size) const;
-    bool syncStatusTelemetry(const runtime::AppState& state, int16_t utcOffsetMinutes);
+    bool syncStatusTelemetry(const runtime::AppState& state);
     void enterSubView(SubView view, runtime::ScreenContext& ctx);
     void syncSubList(core::Rect viewport);
     void handleSubViewAction(core::Action action, runtime::ScreenContext& ctx);
@@ -87,6 +87,7 @@ private:
     void openPageIndexForLayout(runtime::ReaderWorkspace& ws, uint32_t idxHash);
     void reflowCurrentPage(const gfx::FontRenderer& font, core::Rect viewport);
     bool persistProgress(runtime::ScreenContext& ctx);
+    void advancePageJump(runtime::ScreenContext& ctx, runtime::ReaderWorkspace& ws, bool started);
     bool advanceToNextPage(runtime::ScreenContext& ctx, bool showEofToast);
     void applyEncodingPreference(runtime::ScreenContext& ctx, runtime::ReaderWorkspace& ws,
                                  reader::EncodingPreference pref);
@@ -125,7 +126,7 @@ private:
     const services::AutoTurnController* autoTurnRef_ = nullptr;
     reader::BookIdentity identity_{};
     char bookPath_[128]{};
-    char clockText_[8]{};
+    char clockText_[9]{};
     compositor::BatteryIndicator battery_{};
     bool freezeAfterDismiss_ = false;
     bool showStatusBar_ = true;
@@ -136,6 +137,8 @@ private:
     uint32_t currentOffset_ = 0u;
     uint32_t currentPage_ = 0u;
     int16_t lastChapter_ = -1;
+    uint16_t jumpPage_ = 0; // one-based; zero cancels
+    uint32_t jumpHintMs_ = 0;
     uint8_t unsavedTurns_ = 0u;
     core::Rect lastViewport_{};
     reader::PageLayout page_{};

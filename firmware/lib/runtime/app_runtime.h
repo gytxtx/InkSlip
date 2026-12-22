@@ -104,6 +104,7 @@ public:
 private:
     ScreenContext makeContext();
     bool persistTop();
+    bool saveLastApp();
     bool prepareShutdown(core::SleepReason reason, bool clearScreen);
     bool pushScreen(IScreen* screen, bool allowReenter = false);
     bool popScreen();
@@ -143,6 +144,10 @@ private:
     uint32_t lastErrorMs_ = 0;
     uint32_t lastInteractionMs_ = 0;
     uint32_t lastTickMs_ = 0;
+    uint32_t lastAppChangedMs_ = 0;
+    uint8_t pendingApp_ = 0;
+    bool lastAppRetry_ = false;
+    bool lastInverted_ = false;
     bool loadedConfig_ = false;
     bool sleepRequested_ = false;
     core::SleepReason sleepReason_ = core::SleepReason::kManual;

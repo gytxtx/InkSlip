@@ -110,6 +110,15 @@ bool PageIndex::open(vfs::MountTable* vfs, const char* cachePath,
     return true;
 }
 
+void PageIndex::rewind(uint32_t startOffset) {
+    header_.flags = 0;
+    header_.indexedPages = 0;
+    header_.nextOffset = startOffset;
+    basePage_ = 0;
+    dirty_ = false;
+    loadedFromCache_ = false;
+}
+
 void PageIndex::close() {
     vfs_ = nullptr;
     cachePath_[0] = '\0';
@@ -187,14 +196,8 @@ bool PageIndex::getPageOffset(uint32_t pageIndex, uint32_t& outOffset) const {
         outOffset = offsets_[pageIndex - basePage_];
         return true;
     }
-    if (vfs_ && cachePath_[0]) {
-        const uint32_t fileOff = sizeof(Header) + pageIndex * sizeof(uint32_t);
-        uint32_t val = 0u;
-        if (vfs_->readAt(cachePath_, fileOff, reinterpret_cast<uint8_t*>(&val), sizeof(val)) == sizeof(val)) {
-            outOffset = val;
-            return true;
-        }
-    }
+    // The disk format never holds more than one window. Never use offsets from
+    // an older, unverified file after this window slides forward.
     return false;
 }
 

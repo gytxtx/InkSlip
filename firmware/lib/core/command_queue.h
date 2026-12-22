@@ -26,6 +26,7 @@ enum class CommandType : uint8_t {
     kFullRefresh = 14,
     kReboot = 15,
     kReplaceApp = 16,
+    kSetUtc = 17,
 };
 
 struct Command {
@@ -35,7 +36,10 @@ struct Command {
     AppId appId;
     SleepReason sleepReason;
     uint16_t arg16;
-    char text[kTextCap];
+    union {
+        char text[kTextCap];
+        uint32_t utcSeconds;
+    };
 
     static Command simple(CommandType t) {
         Command cmd{};
@@ -84,6 +88,7 @@ struct Command {
 // Critical state transitions may evict droppable UI hints rather than being silently lost.
 constexpr bool isCriticalCommand(CommandType t) {
     switch (t) {
+        case CommandType::kSetUtc:
         case CommandType::kSleep:
         case CommandType::kExitTransfer:
         case CommandType::kGoHome:

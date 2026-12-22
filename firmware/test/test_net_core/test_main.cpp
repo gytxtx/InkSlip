@@ -407,6 +407,7 @@ void test_config_json_omits_write_only_and_internal() {
     TEST_ASSERT_NULL(std::strstr(gOut, "Secret123"));
     TEST_ASSERT_NULL(std::strstr(gOut, "lastBookPath"));
     TEST_ASSERT_NULL(std::strstr(gOut, "lastBookOffset"));
+    TEST_ASSERT_NULL(std::strstr(gOut, "lastApp"));
 }
 
 void test_config_patch_validates_types_access_and_ranges() {
@@ -423,6 +424,16 @@ void test_config_patch_validates_types_access_and_ranges() {
     TEST_ASSERT_EQUAL_INT16(-300, scratch.utcOffsetMinutes);
     TEST_ASSERT_EQUAL_STRING("MyAP", scratch.wifiSsid);
     TEST_ASSERT_EQUAL_STRING("p@ss", scratch.wifiPass);
+
+    TEST_ASSERT_TRUE(applyConfigPatchJson(
+        R"({"autoTurnSeconds":25,"timeRegion":"Europe/Berlin","startupScreen":"last","autoSyncTime":true})",
+        scratch));
+    TEST_ASSERT_EQUAL_UINT8(25u, scratch.autoTurnSeconds);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(TimeRegion::kBerlin), scratch.timeRegion);
+    TEST_ASSERT_TRUE(scratch.autoSyncTime);
+    TEST_ASSERT_FALSE(applyConfigPatchJson(R"({"lastApp":3})", scratch));
+    TEST_ASSERT_FALSE(applyConfigPatchJson(R"({"autoTurnSeconds":11})", scratch));
+    TEST_ASSERT_FALSE(applyConfigPatchJson(R"({"clockCleanMinutes":0})", scratch));
 
     // Empty patch is valid
     TEST_ASSERT_TRUE(applyConfigPatchJson("{}", scratch));
@@ -498,6 +509,9 @@ void test_weather_json_parse_valid_and_invalid() {
 
 void test_system_time_unix_epoch_and_calendar_limits() {
     uint32_t seconds = 123;
+    TEST_ASSERT_FALSE(runtimeUtcSeconds(-1, seconds));
+    TEST_ASSERT_FALSE(runtimeUtcSeconds(1577836800LL + (1LL << 32), seconds));
+    TEST_ASSERT_EQUAL_UINT32(123, seconds);
     TEST_ASSERT_TRUE(parseSystemTimeJson(R"({"utcSeconds":1577836800})", seconds));
     TEST_ASSERT_EQUAL_UINT32(0, seconds);
     TEST_ASSERT_TRUE(parseSystemTimeJson(R"({"utcSeconds":1709164800})", seconds));

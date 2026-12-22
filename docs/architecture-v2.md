@@ -1,6 +1,6 @@
 # InkSlip v2 架构蓝图
 
-[项目首页](../README.md) | [术语表](../GLOSSARY.md) | [ADR-0001 至 ADR-0022](adr/README.md) | [开发与验证](development.md) | [实机记录](hardware-validation.md)
+[项目首页](../README.md) | [术语表](../GLOSSARY.md) | [ADR-0001 至 ADR-0023](adr/README.md) | [开发与验证](development.md) | [实机记录](hardware-validation.md)
 
 本文描述 v2 的模块边界、运行时约束和当前实现。设计依据保存在 ADR 中，构建目标以 [platformio.ini](../firmware/platformio.ini) 为准。已选定的设计可能分阶段落地，文末列出尚待交付或验证的部分。
 
@@ -72,7 +72,7 @@ ESP8266 是基线目标。共享逻辑使用纯 C++17，在 `firmware/lib/` 内�
 
 通用对话框包括 `ConfirmDialog`、`ActionSheet`、`OptionPicker`、`StepperDialog` 和 `MessageBox`。界面焦点移动和浮层消失需同时考虑旧、新边界。合成器合并脏区，在裁剪区内自底向上重绘相交图层。相同状态和时间下，局部重绘须与完整重绘逐字节一致。视觉与交互约定见 [ADR-0022](adr/0022-eink-ui-design-system-and-interaction.md)。
 
-`RefreshScheduler` 选择 `kPartialRect`、`kPartialFull` 或 `kFullClean`。`IPanel::flush()` 成功表示接受提交。IL3820 发出激活命令后释放 SPI，面板忙时缓冲仍由本次传输占用。即使没有新增脏区，合成器也要调用 `pollComplete()` 以完成第二 RAM 同步或接收超时。提交失败或异步失败要恢复待刷区域和调度状态。[面板驱动](../firmware/src/panels/panel_il3820.cpp)负责旋转、物理窗口 8 px 对齐、边框波形 `0x3C=0x33` 和双 RAM 同步。见 [ADR-0003](adr/0003-in-house-mit-panel-drivers.md)、[ADR-0006](adr/0006-single-frame-viewport-canvas.md)、[ADR-0008](adr/0008-zero-buffer-zorder-compositor.md)。
+`RefreshScheduler` 选择 `kPartialRect`、`kPartialFull` 或 `kFullClean`。`IPanel::flush()` 成功表示接受提交。IL3820 发出激活命令后释放 SPI，面板忙时缓冲仍由本次传输占用。即使没有新增脏区，合成器也要调用 `pollComplete()` 以完成第二 RAM 同步或接收超时。提交失败或异步失败要恢复待刷区域和调度状态。[面板驱动](../firmware/src/panels/panel_il3820.cpp)负责旋转、物理窗口 8 px 对齐、边框波形（寄存器 `0x3C`，浅色 `0x33`、深色 `0x30`，待实测）和双 RAM 同步。每次提交锁定反色状态，变更极性时全刷。见 [ADR-0003](adr/0003-in-house-mit-panel-drivers.md)、[ADR-0006](adr/0006-single-frame-viewport-canvas.md)、[ADR-0008](adr/0008-zero-buffer-zorder-compositor.md)。
 
 ## 存储与阅读
 
@@ -98,7 +98,7 @@ FileBrowser 和通用文件接口只暴露最后两行的用户区。`/etc`、`/
 2. `BookIdentity` 结合长度与头、尾和可选中段样本。每段最多 256 B，分 64 B 读取，总采样最多 768 B。短读拒绝建立身份。文件移动后可按内容键查找，旧路径键回退仍需校验身份。未采样变更和散列碰撞可能漏检。
 3. BookState 与 PageIndex 当前为 v4，文件名分别为 `c<contentKey>_<fileSize>.state` 和对应的 `.ridx`。进度按源文件字节偏移保存。恢复时对齐 UTF-8 首字节或 UTF-16 码元与代理对边界。v3 格式未迁移。见 [ADR-0017](adr/0017-book-identity-and-cache-invalidation.md) 及修订 [ADR-0021](adr/0021-book-middle-sample.md)。
 4. `TextPaginator` 根据视口、方向、字号、行距、边距、标点禁则和英文换行设置排版。缓存校验书籍身份、编码、字体、布局输入、排版规则与版本、索引版本和偏移内容。当前字体标识取路径散列，同路径换字库后可手动清除索引。
-5. 章节扫描每个任务片最多 512 B，最多保留 64 个章节。PageIndex 在 RAM 中保留 128 个偏移的窗口。深处续读时按页补建索引。书签和进度由 BookState 保存，清理索引不删除它们。
+5. 章节扫描每个任务片最多 512 B，最多保留 64 个章节。PageIndex 在 RAM 中保留 128 个偏移的窗口。达到章节上限后提示截断。深处续读和跳页按 Tick 补建一页，目标早于窗口时从头重建。命中目标页前保留原阅读位置，允许取消。书签和进度由 BookState 保存，清理索引不删除它们。
 
 ### 字体与资源
 
@@ -106,7 +106,9 @@ Emergency Font 随固件提供可打印 ASCII 和界面所需字符。正文先�
 
 ## 传书与配置
 
-[Schema](../schema/) 和 [locales](../locales/) 生成 C++ 与 TypeScript 绑定，[开发指南](development.md#生成文件和契约)说明更新步骤。`ConfigStore` 负责文件持久化，`api_codecs.h` 负责 HTTP 数据转换。API 时间使用 UTC Unix 秒，内部 RTC 与软件时钟按 UTC 计算，仅在显示时应用 `utcOffsetMinutes`。
+[Schema](../schema/) 和 [locales](../locales/) 生成 C++ 与 TypeScript 绑定，[开发指南](development.md#生成文件和契约)说明更新步骤。`ConfigStore` 负责文件持久化，`api_codecs.h` 负责 HTTP 数据转换。API 时间使用 UTC Unix 秒，内部 RTC 与软件时钟按 UTC 计算，仅显示时应用固定偏移或精简区域规则。手调 UTC 走命令队列。TransferServer 只在 STA 连通且用户启用时发起 SNTP，单次传书会话最多一次，20 秒超时，退出前停止。HTTP 与 SNTP 共用时间范围检查和 UTC 写入钩子。
+
+AppRuntime 按 [ADR-0023](adr/0023-clock-and-resume.md) 延迟保存上次功能，启动时先进入首页再按能力和资源恢复。自动翻页只持久化间隔，运行计时与停止状态留在内存。ClockScreen 按 UTC 分钟调度全刷，离开时恢复常规刷新策略。
 
 传书会话由 `src/net/` 管理。STA 超时后回退到 AP。六位 Pairing PIN 换取 AuthToken，退出时停止服务并清理会话。请求策略、文件路径限制、离线资源安装和当前 OTA 平台差异见 [API 指南](api.md)。管理台目标是自包含的 Preact 单文件应用，gzip 小于 60 KB，不嵌入完整字库，不加载外部脚本或样式，设备请求经 `enqueue()` 串行发送。
 

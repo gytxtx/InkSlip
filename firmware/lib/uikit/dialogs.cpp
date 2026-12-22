@@ -427,7 +427,11 @@ core::Rect StepperDialog::bounds(core::Rect viewport) const {
 
 void StepperDialog::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                            core::Rect viewport, core::Rect /*damage*/) {
-    const core::Rect frame = drawDialogFrame(canvas, font, bounds(viewport), title_);
+    char stepLabel[8]{};
+    if (format_ == StepperFormat::kPageNumber) {
+        std::snprintf(stepLabel, sizeof(stepLabel), "x%d", static_cast<int>(step_));
+    }
+    const core::Rect frame = drawDialogFrame(canvas, font, bounds(viewport), title_, nullptr, stepLabel);
     const bool large = viewport.h >= 200;
 
     char numBuf[16];
@@ -490,6 +494,10 @@ void StepperDialog::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 bool StepperDialog::onAction(core::Action action, core::DialogResultData& outResult, bool& outDismissed) {
     outDismissed = false;
     switch (action) {
+        case core::Action::kQuickHold:
+            if (format_ != StepperFormat::kPageNumber) return false;
+            step_ = step_ >= 1000 || step_ * 10 > max_ ? 1 : static_cast<int16_t>(step_ * 10);
+            return true;
         case core::Action::kPrev: {
             const int32_t next = static_cast<int32_t>(value_) - step_;
             const int16_t clamped = next < min_ ? min_ : static_cast<int16_t>(next);

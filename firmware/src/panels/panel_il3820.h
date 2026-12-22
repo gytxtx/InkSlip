@@ -6,7 +6,7 @@
 namespace panels {
 
 // Pure MIT in-house IL3820 / SSD1608 e-paper driver for 2.9" 128x296 panels (ADR-0003).
-// Encapsulates LUT waveforms, 0x3C=0x33 border clear, rotation, 8px window alignment, and dual-RAM sync.
+// Encapsulates LUT waveforms, polarity-aware 0x3C border, rotation, 8px window alignment, and dual-RAM sync.
 class PanelIl3820 final : public core::IPanel {
 public:
     explicit PanelIl3820(drivers::BusManager& bus) : bus_(bus) {}
@@ -22,7 +22,7 @@ public:
     bool pollComplete() override;
     bool consumeCompleteError() override;
     bool waitIdle(uint32_t timeoutMs = 4500u);
-    void setInverted(bool inverted) override { inverted_ = inverted; }
+    void setInverted(bool inverted) override { requestedInverted_ = inverted; }
     void powerOff() override;
     core::Status hibernate() override;
 
@@ -56,7 +56,8 @@ private:
     bool pending_ = false;
     bool completeError_ = false;
     bool initialized_ = false;
-    bool inverted_ = false;
+    bool requestedInverted_ = false;
+    bool inverted_ = false; // Latched until pollComplete mirrors the submitted pixels.
     bool lastPartial_ = false;
 };
 

@@ -1,5 +1,8 @@
 #include <cassert>
 #include <cstdio>
+#include <cstring>
+#include "ESP8266WiFi.h"
+#include "net/wifi_manager.h"
 #include "SPI.h"
 #include "Wire.h"
 #include "SDFS.h"
@@ -11,6 +14,8 @@
 #include "platform/platform_hal.h"
 
 namespace platform {
+void stopNetwork() { WiFi.disconnect(false); }
+uint32_t randomU32() { return 42; }
 uint32_t millisNow() { return now; }
 void delayMs(uint32_t ms) { delay(ms); }
 void yieldCpu() {}
@@ -114,6 +119,17 @@ void testPanel() {
             }
         }
     }
+    assert(SPI.border == 0x33);
+    canvas.clear(true);
+    panel.setInverted(true);
+    assert(panel.flush(fb, 296, 128, false, core::RefreshMode::kPartialRect, {0,0,8,8}));
+    assert(SPI.border == 0x30 && SPI.ram == std::vector<uint8_t>(4736, 0));
+    panel.setInverted(false);
+    SPI.ram.clear();
+    assert(panel.pollComplete() && SPI.ram == std::vector<uint8_t>(4736, 0));
+    assert(panel.flush(fb, 296, 128, false, core::RefreshMode::kPartialRect, {0,0,8,8}));
+    assert(SPI.border == 0x33 && SPI.ram == std::vector<uint8_t>(4736, 0xff));
+    assert(panel.pollComplete());
     held[0] = true;
     assert(!bus.waitSharedKeysReleased(50));
     assert(panel.hibernate().code == core::ErrorCode::kBusy && SPI.command != 0x10);
@@ -194,10 +210,37 @@ void testStorage() {
     assert(sd.begin() && sd.end());
 }
 
+void testStaDisconnect() {
+    using Mode = net::WifiManager::Mode;
+    net::WifiManager manager;
+    constexpr uint32_t start = UINT32_MAX - 100;
+    manager.start("test", "", start);
+    WiFi.connected = true;
+    assert(manager.tick(start) && manager.mode() == Mode::kSta);
+    assert(std::strcmp(manager.ip(), "192.168.1.42") == 0);
+    WiFi.connected = false;
+    assert(manager.tick(start + 1) && manager.mode() == Mode::kStaConnecting);
+    assert(!manager.ip()[0]);
+    WiFi.connected = true;
+    assert(manager.tick(start + 2) && manager.mode() == Mode::kSta);
+    WiFi.connected = false;
+    assert(manager.tick(start + 3));
+    const uint32_t deadline = start + 3 + net::WifiManager::kStaTimeoutMs;
+    assert(!manager.tick(deadline - 1));
+    assert(manager.tick(deadline) && manager.mode() == Mode::kAp);
+    assert(std::strcmp(manager.ip(), "192.168.4.1") == 0);
+    manager.stop();
+    assert(manager.mode() == Mode::kOff && !manager.ip()[0]);
+    WiFi.apAvailable = false;
+    manager.start("test", "", 0);
+    assert(manager.tick(net::WifiManager::kStaTimeoutMs) && manager.mode() == Mode::kOff);
+}
+
 int main() {
+    testStaDisconnect();
     testKeys();
     testRtc();
     testPanel();
     testStorage();
-    std::puts("PASS keys, RTC, panel, SD");
+    std::puts("PASS keys, RTC, panel, SD, Wi-Fi");
 }

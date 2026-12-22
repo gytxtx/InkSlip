@@ -50,7 +50,7 @@ bool SystemBar::setState(const SystemBarState& next) {
         std::strcmp(state_.clockText, next.clockText) == 0 &&
         state_.battery == next.battery &&
         state_.sdMounted == next.sdMounted &&
-        state_.transferActive == next.transferActive) {
+        state_.network == next.network) {
         return false;
     }
     state_ = next;
@@ -105,7 +105,12 @@ void SystemBar::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         }
     };
     if (state_.sdMounted) drawBadge("SD", false);
-    if (state_.transferActive) drawBadge("AP", true);
+    switch (state_.network) {
+        case NetworkStatus::kConnecting: drawBadge("STA...", false); break;
+        case NetworkStatus::kSta: drawBadge("STA", true); break;
+        case NetworkStatus::kAp: drawBadge("AP", true); break;
+        case NetworkStatus::kOff: break;
+    }
 
     if (state_.title[0]) {
         const int16_t maxTitleW = static_cast<int16_t>(rightEdge - marginX);

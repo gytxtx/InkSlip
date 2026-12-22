@@ -1,5 +1,6 @@
 #include "app_runtime.h"
 #include "config_store.h"
+#include "display_time.h"
 #include "fhs_paths.h"
 #include "i18n_generated.h"
 #include "record_store.h"
@@ -53,6 +54,11 @@ void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeH
         (void)services::WeatherStore::load(weatherStore, state_.weather);
         state_.sdMounted = vfs_->isMounted(vfs::kSdMountPoint);
     }
+    pendingApp_ = config_.lastApp;
+    lastAppRetry_ = false;
+    lastAppChangedMs_ = 0;
+    lastInverted_ = config_.invertDisplay;
+    autoTurn_.setIntervalSeconds(config_.autoTurnSeconds, 0);
     compositor_.scheduler().setFullCleanInterval(config_.fullCleanEveryPages);
 }
 
@@ -102,16 +108,39 @@ void AppRuntime::start(core::Rect viewport, uint32_t nowMs) {
         (void)pushScreen(launcher->screen);
     }
 
-    // Boot directly to Reader if configured and last book still exists in VFS.
-    if (config_.startupScreen == static_cast<uint8_t>(services::StartupScreen::kReader) &&
-        config_.lastBookPath[0] != '\0' && vfs_ && vfs_->exists(config_.lastBookPath)) {
-        if (const auto* rdr = registry_.find(core::AppId::kReader)) {
-            std::snprintf(state_.pendingBookPath, sizeof(state_.pendingBookPath), "%s",
-                          config_.lastBookPath);
-            (void)pushScreen(rdr->screen);
-        }
+    const auto mode = static_cast<services::StartupScreen>(config_.startupScreen);
+    core::AppId target = core::AppId::kLauncher;
+    if (mode == services::StartupScreen::kReader) target = core::AppId::kReader;
+    if (mode == services::StartupScreen::kLast) target = static_cast<core::AppId>(config_.lastApp);
+    const auto* mod = registry_.find(target);
+    if (!mod || (mod->requiredCaps & state_.boardCaps) != mod->requiredCaps) return;
+    switch (target) {
+        case core::AppId::kReader:
+            if (!vfs_ || !config_.lastBookPath[0] || !vfs_->exists(config_.lastBookPath)) break;
+            std::snprintf(state_.pendingBookPath, sizeof(state_.pendingBookPath), "%s", config_.lastBookPath);
+            if (pushScreen(mod->screen) && (!arena_.reader() || !arena_.reader()->doc.isOpen())) {
+                (void)popScreen();
+            }
+            break;
+        case core::AppId::kClock:
+        case core::AppId::kWeather:
+        case core::AppId::kFiles:
+            (void)pushScreen(mod->screen);
+            break;
+        default: break;
     }
     syncSystemBar();
+}
+
+bool AppRuntime::saveLastApp() {
+    if (config_.startupScreen != static_cast<uint8_t>(services::StartupScreen::kLast) ||
+        pendingApp_ == config_.lastApp) return true;
+    const auto previous = config_.lastApp;
+    config_.lastApp = pendingApp_;
+    if (vfs_ && services::ConfigStore::save(*vfs_, config_)) return true;
+    config_.lastApp = previous;
+    lastAppRetry_ = true; // Retry on sleep or the next change, never every tick.
+    return false;
 }
 
 bool AppRuntime::persistTop() {
@@ -261,6 +290,18 @@ void AppRuntime::goHome() {
 void AppRuntime::syncScreenChrome(bool fullClean) {
     IScreen* top = topScreen();
     if (!top) return;
+    const auto id = top->appId();
+    if (config_.startupScreen == static_cast<uint8_t>(services::StartupScreen::kLast) &&
+        (id == core::AppId::kClock || id == core::AppId::kWeather || id == core::AppId::kFiles ||
+         (id == core::AppId::kReader && arena_.reader() && arena_.reader()->doc.isOpen())) &&
+        pendingApp_ != static_cast<uint8_t>(id)) {
+        pendingApp_ = static_cast<uint8_t>(id);
+        lastAppChangedMs_ = state_.nowMs;
+        lastAppRetry_ = false;
+    }
+    // ClockScreen schedules by elapsed minutes, independent of battery-only redraws.
+    compositor_.scheduler().setFullCleanInterval(id == core::AppId::kClock ? UINT16_MAX
+                                                                          : config_.fullCleanEveryPages);
     compositor_.setSystemBarEnabled(top->wantsSystemBar());
     compositor_.setScreen(top, fullClean);
     syncSystemBar();
@@ -268,19 +309,20 @@ void AppRuntime::syncScreenChrome(bool fullClean) {
 
 void AppRuntime::syncSystemBar() {
     IScreen* top = topScreen();
+    if (top && !top->wantsSystemBar()) return;
     compositor::SystemBarState bar{};
     std::snprintf(bar.title, sizeof(bar.title), "%s", top ? top->barTitle() : "InkSlip");
-    bar.battery = compositor::BatteryIndicator::from(state_.batteryValid, state_.batteryPct,
-                                                      state_.batteryVolts, config_.batteryDisplay);
-    bar.sdMounted = state_.sdMounted;
-    bar.transferActive = state_.transferActive;
-    if (state_.timeValid && (!top || top->wantsSystemBarClock())) {
-        const uint32_t localSec = static_cast<uint32_t>(
-            static_cast<int64_t>(state_.utcSeconds) +
-            static_cast<int64_t>(config_.utcOffsetMinutes) * 60);
-        const telemetry::DateTime dt = telemetry::DateTime::fromSeconds(localSec);
-        std::snprintf(bar.clockText, sizeof(bar.clockText), "%02u:%02u",
-                      static_cast<unsigned>(dt.hour), static_cast<unsigned>(dt.minute));
+    bar.battery = compositor::BatteryIndicator::from(config_.showBarBattery && state_.batteryValid,
+                                                      state_.batteryPct, state_.batteryVolts, config_.batteryDisplay);
+    bar.sdMounted = config_.showBarStorage && state_.sdMounted;
+    if (config_.showBarNetwork && state_.transferActive) {
+        const auto* ws = arena_.transfer();
+        using compositor::NetworkStatus;
+        bar.network = !ws || ws->staConnecting ? NetworkStatus::kConnecting
+                       : ws->isApMode ? NetworkStatus::kAp : NetworkStatus::kSta;
+    }
+    if (config_.showBarClock && state_.timeValid && (!top || top->wantsSystemBarClock())) {
+        services::formatTime(config_, state_.utcSeconds, bar.clockText);
     }
     compositor_.updateSystemBar(bar);
 }
@@ -426,8 +468,38 @@ void AppRuntime::processCommands() {
             case core::CommandType::kDismissOverlay:
                 dismissActiveOverlay();
                 break;
+            case core::CommandType::kSetUtc: {
+                const bool ok = syncUtcSeconds(cmd.utcSeconds);
+                if (ok) {
+                    state_.timeValid = true;
+                    state_.utcSeconds = cmd.utcSeconds;
+                    syncSystemBar();
+                } else {
+                    recordError(core::Status::Fail(core::ErrorCode::kIoError));
+                }
+                using namespace services::i18n;
+                compositor_.showToast(tr(langFromConfig(config_.locale),
+                                         ok ? StrId::kSettingsSynced : StrId::kSettingsSyncFailed),
+                                      state_.nowMs, 2200u);
+                break;
+            }
             case core::CommandType::kSaveConfig:
-                compositor_.scheduler().setFullCleanInterval(config_.fullCleanEveryPages);
+                if (autoTurn_.intervalSeconds() != config_.autoTurnSeconds) {
+                    autoTurn_.setIntervalSeconds(config_.autoTurnSeconds, state_.nowMs);
+                    using namespace services::i18n;
+                    const auto lang = langFromConfig(config_.locale);
+                    char hint[40];
+                    if (config_.autoTurnSeconds) {
+                        std::snprintf(hint, sizeof(hint), tr(lang, StrId::kReaderTurnFmt),
+                                      static_cast<unsigned>(config_.autoTurnSeconds));
+                    } else {
+                        std::snprintf(hint, sizeof(hint), "%s", tr(lang, StrId::kReaderAutoTurnStopped));
+                    }
+                    compositor_.showToast(hint, state_.nowMs, 1500u);
+                }
+                if (config_.startupScreen != static_cast<uint8_t>(services::StartupScreen::kLast)) {
+                    pendingApp_ = config_.lastApp;
+                }
                 if (vfs_ && !services::ConfigStore::save(*vfs_, config_)) {
                     recordError(core::Status::Fail(core::ErrorCode::kIoError));
                     compositor_.showToast(
@@ -440,7 +512,8 @@ void AppRuntime::processCommands() {
                 break;
             case core::CommandType::kResetConfig:
                 services::ConfigStore::resetDefaults(config_, true);
-                compositor_.scheduler().setFullCleanInterval(config_.fullCleanEveryPages);
+                autoTurn_.reset();
+                pendingApp_ = config_.lastApp;
                 if (vfs_ && !services::ConfigStore::save(*vfs_, config_)) {
                     recordError(core::Status::Fail(core::ErrorCode::kIoError));
                     compositor_.showToast(
@@ -509,7 +582,12 @@ void AppRuntime::tick(uint32_t nowMs) {
     state_.nowMs = nowMs;
 
     compositor_.tick(nowMs);
-    syncSystemBar();
+    if (!lastAppRetry_ && !state_.transferActive && nowMs - lastAppChangedMs_ >= 5000u &&
+        !saveLastApp()) {
+        recordError(core::Status::Fail(core::ErrorCode::kIoError));
+        compositor_.showToast(services::i18n::tr(services::i18n::langFromConfig(config_.locale),
+                                                services::i18n::StrId::kErrorSaveFailed), nowMs, 2200u);
+    }
 
     for (size_t i = 0; i < registry_.count(); ++i) {
         const auto& mod = registry_.at(i);
@@ -536,6 +614,7 @@ void AppRuntime::tick(uint32_t nowMs) {
         syncOverlayOwner();
         processCommands();
 
+        syncSystemBar();
         state_.autoTurnSeconds = autoTurn_.intervalSeconds();
         state_.autoTurnActive = autoTurn_.isRunning();
         state_.readingRunSeconds = readingRun_.activeSeconds();
@@ -563,6 +642,10 @@ core::RefreshMode AppRuntime::render(gfx::Canvas& canvas, const gfx::FontRendere
         canvas.setPortrait(wantPortrait);
         compositor_.setViewport(canvas.bounds());
     }
+    if (lastInverted_ != config_.invertDisplay) {
+        lastInverted_ = config_.invertDisplay;
+        compositor_.invalidateFull(true);
+    }
     panel.setInverted(config_.invertDisplay);
     const core::RefreshMode mode = compositor_.commit(canvas, font, panel, wantPortrait);
     if (!compositor_.lastFlushStatus().ok()) {
@@ -587,7 +670,8 @@ bool AppRuntime::prepareShutdown(core::SleepReason reason, bool clearScreen) {
     powerState_ = services::PowerState::kPreparingSleep;
     if (IScreen* top = topScreen()) {
         ScreenContext ctx = makeContext();
-        const bool saved = top->persistBeforeModeChange(ctx);
+        const bool saved = top->persistBeforeModeChange(ctx) &&
+                           (reason == core::SleepReason::kLowBattery || saveLastApp());
         if (!saved && reason != core::SleepReason::kLowBattery) {
             ++transitionFailures_;
             recordError(core::Status::Fail(core::ErrorCode::kIoError));

@@ -56,7 +56,16 @@ Invoke-RestMethod -Uri "$base/api/fs/file?path=$path" -Headers $headers -OutFile
 | `POST /api/config/reset` | 当前实现重置设置，保留 Wi-Fi 名称、密码、最近书籍路径和偏移 |
 | `GET /api/wifi/scan` | 扫描结果 `networks` 最多 12 项 |
 
-配置 PATCH 使用 JSON 布尔值、整数和字符串，枚举使用 Schema 的 `name`。`wifiPass` 只写，`lastBookPath`、`lastBookOffset` 属于内部字段。未知键、内部字段或非法值会使该次解析失败。`utcOffsetMinutes` 仅用于显示。内部日历以 2020 年为起点，系统接口在边界转换为 Unix 秒。
+配置 PATCH 使用 JSON 布尔值、整数和字符串，枚举使用 Schema 的 `name`。`wifiPass` 只写，`lastBookPath`、`lastBookOffset`、`lastApp` 属于内部字段。未知键、内部字段或非法值会使该次解析失败。`utcOffsetMinutes` 仅用于显示。内部日历以 2020 年为起点，系统接口在边界转换为 Unix 秒。
+
+| 配置 | 取值与行为 |
+| --- | --- |
+| `startupScreen` | `launcher`、`reader`、`last`。上次功能仅记录阅读、文件、时钟、天气 |
+| `autoTurnSeconds` | 0 关闭，或 10 至 120 之间的 5 的倍数 |
+| `clock12Hour`、`clockMinimal`、`clockCleanMinutes` | 两个开关默认关闭。时钟全刷间隔 1 至 120 分钟，默认 10 |
+| `timeRegion` | `fixed`（默认，使用 `utcOffsetMinutes`）、`Asia/Shanghai` 或 `Europe/Berlin`。仅影响显示 |
+| `autoSyncTime`、`ntpServer` | 默认关闭。开启后每次传书会话仅在 STA 连通时尝试一次，服务器留空使用 `pool.ntp.org`。有效的手动校时请求优先于该次自动校时 |
+| `showBarClock`、`showBarStorage`、`showBarNetwork`、`showBarBattery` | 顶栏时间、SD、网络、电量开关，默认均开启 |
 
 ### 文件、书籍与字库
 

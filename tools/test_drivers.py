@@ -15,7 +15,7 @@ class DriverTests(unittest.TestCase):
         sources = [
             "src/drivers/bus_manager.cpp", "src/drivers/input_driver.cpp",
             "src/drivers/sensor_driver.cpp", "src/drivers/vfs_sd.cpp",
-            "src/panels/panel_il3820.cpp", "lib/services/telemetry.cpp",
+            "src/net/wifi_manager.cpp", "src/panels/panel_il3820.cpp", "lib/services/telemetry.cpp",
             "lib/input/key_state_machine.cpp", "lib/input/keymap.cpp", "lib/gfx/canvas.cpp",
         ]
         with tempfile.TemporaryDirectory() as out:

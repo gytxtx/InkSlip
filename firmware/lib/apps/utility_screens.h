@@ -13,6 +13,7 @@ public:
     const char* barTitle() const override;
 
     void onEnter(runtime::ScreenContext& ctx) override;
+    void onResume(runtime::ScreenContext& ctx) override { onEnter(ctx); }
     void onEvent(const core::Event& ev, runtime::ScreenContext& ctx) override;
     void render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                 core::Rect viewport, core::Rect damage) override;
@@ -22,7 +23,9 @@ private:
 
     const runtime::AppState* state_ = nullptr;
     const services::Config* config_ = nullptr;
-    uint32_t lastMinute_ = 0xFFFFFFFFu;
+    uint32_t lastMinute_ = 0;
+    uint32_t lastCleanMinute_ = 0;
+    bool validTime_ = false;
     char headerTitle_[48]{};
 };
 
@@ -76,6 +79,17 @@ public:
         kKinsoku,
         kWordWrap,
         kAutoTurn,
+        kTurnCustom,
+        kBarClock,
+        kBarStorage,
+        kBarNetwork,
+        kBarBattery,
+        kClockFormat,
+        kClockMinimal,
+        kClockClean,
+        kAutoSync,
+        kRegion,
+        kManualTime,
         kFullCleanEvery,
         kInvertDisplay,
         kBatteryDisplay,
@@ -125,6 +139,15 @@ private:
     static constexpr uint16_t kDlgBatteryCal = 413u;
 
     static constexpr uint16_t kDlgBatteryDisplay = 414u;
+
+    static constexpr uint16_t kDlgClockClean = 415u;
+    static constexpr uint16_t kDlgTurnCustom = 416u;
+    static constexpr uint16_t kDlgYear = 417u;
+    static constexpr uint16_t kDlgMonth = 418u;
+    static constexpr uint16_t kDlgDay = 419u;
+    static constexpr uint16_t kDlgHour = 420u;
+    static constexpr uint16_t kDlgMinute = 421u;
+    telemetry::DateTime editUtc_{};
 
     uint16_t activeItemCount() const;
     SettingId settingAt(uint16_t index) const;

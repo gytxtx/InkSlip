@@ -116,7 +116,8 @@
       "default": "launcher",
       "choices": [
         { "name": "launcher", "cppName": "kLauncher", "value": 0 },
-        { "name": "reader", "cppName": "kReader", "value": 1 }
+        { "name": "reader", "cppName": "kReader", "value": 1 },
+        { "name": "last", "cppName": "kLast", "value": 2 }
       ],
       "description": "Initial Screen presented after cold boot."
     },
@@ -226,6 +227,107 @@
       "min": -720,
       "max": 840,
       "description": "Display timezone offset from UTC in minutes (all stored timestamps remain UTC)."
+    },
+    {
+      "id": "autoTurnSeconds",
+      "type": "u8",
+      "access": "public",
+      "group": "reading",
+      "default": 0,
+      "min": 0,
+      "max": 120,
+      "allowedValues": [0, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120],
+      "description": "Automatic turn interval, zero disables."
+    },
+    {
+      "id": "clock12Hour",
+      "type": "bool",
+      "access": "public",
+      "group": "time",
+      "default": false,
+      "description": "Use 12-hour display with AM or PM."
+    },
+    {
+      "id": "clockCleanMinutes",
+      "type": "u8",
+      "access": "public",
+      "group": "time",
+      "default": 10,
+      "min": 1,
+      "max": 120,
+      "description": "Clock full refresh interval in minutes."
+    },
+    {
+      "id": "clockMinimal",
+      "type": "bool",
+      "access": "public",
+      "group": "time",
+      "default": false,
+      "description": "Center the clock and hide the sensor columns."
+    },
+    {
+      "id": "autoSyncTime",
+      "type": "bool",
+      "access": "public",
+      "group": "time",
+      "default": false,
+      "description": "Sync UTC once when TransferMode connects as STA."
+    },
+    {
+      "id": "timeRegion",
+      "type": "choice",
+      "access": "public",
+      "group": "time",
+      "default": "fixed",
+      "enumName": "TimeRegion",
+      "choices": [
+        { "name": "fixed", "cppName": "kFixed", "value": 0 },
+        { "name": "Asia/Shanghai", "cppName": "kShanghai", "value": 1 },
+        { "name": "Europe/Berlin", "cppName": "kBerlin", "value": 2 }
+      ],
+      "description": "Display region or fixed utcOffsetMinutes."
+    },
+    {
+      "id": "showBarClock",
+      "type": "bool",
+      "access": "public",
+      "group": "display",
+      "default": true,
+      "description": "Show the time in SystemBar."
+    },
+    {
+      "id": "showBarStorage",
+      "type": "bool",
+      "access": "public",
+      "group": "display",
+      "default": true,
+      "description": "Show mounted SD in SystemBar."
+    },
+    {
+      "id": "showBarNetwork",
+      "type": "bool",
+      "access": "public",
+      "group": "display",
+      "default": true,
+      "description": "Show AP, STA or connection progress in SystemBar."
+    },
+    {
+      "id": "showBarBattery",
+      "type": "bool",
+      "access": "public",
+      "group": "display",
+      "default": true,
+      "description": "Show battery in SystemBar."
+    },
+    {
+      "id": "lastApp",
+      "type": "u8",
+      "access": "internal",
+      "group": "internal",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "description": "Last restorable AppId for startupScreen=last."
     },
     {
       "id": "ntpServer",

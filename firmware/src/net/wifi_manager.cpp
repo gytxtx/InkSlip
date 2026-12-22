@@ -43,6 +43,12 @@ void WifiManager::start(const char* ssid, const char* pass, uint32_t nowMs) {
 }
 
 bool WifiManager::tick(uint32_t nowMs) {
+    if (mode_ == Mode::kSta && WiFi.status() != WL_CONNECTED) {
+        ip_[0] = '\0';
+        deadlineMs_ = nowMs + kStaTimeoutMs;
+        mode_ = Mode::kStaConnecting;
+        return true;
+    }
     if (mode_ != Mode::kStaConnecting) return false;
     if (WiFi.status() == WL_CONNECTED) {
         formatIp(WiFi.localIP(), ip_, sizeof(ip_));

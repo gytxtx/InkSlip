@@ -8,9 +8,12 @@
 
 #if defined(FIRMWARE_TARGET_ESP8266)
 #include <ESP8266WebServer.h>
+#include <coredecls.h>
+#include <lwip/apps/sntp.h>
 using HttpServer = ESP8266WebServer;
 #else
 #include <WebServer.h>
+#include <esp_sntp.h>
 using HttpServer = WebServer;
 #endif
 
@@ -25,6 +28,7 @@ using HttpServer = WebServer;
 #include "book_repository.h"
 #include "fhs_paths.h"
 #include "json_extract.h"
+#include "i18n_generated.h"
 #include "net/wifi_manager.h"
 #include "platform/platform_hal.h"
 #include "request_policy.h"
@@ -38,6 +42,11 @@ namespace {
 const char kPlaceholderPage[] PROGMEM =
     "<!doctype html><meta charset=utf-8><title>InkSlip</title>"
     "<p>InkSlip Web Console is not installed in this firmware.</p>";
+
+#if defined(FIRMWARE_TARGET_ESP8266)
+// The core dispatches this callback on the loop. It never borrows a TransferServer.
+uint32_t sntpGeneration = 0;
+#endif
 
 constexpr size_t kMaxAuthBodyBytes = 64u;
 using JsonWriter = services::ChunkedJsonWriter<128>;
@@ -133,9 +142,11 @@ public:
         }
         publishWorkspace();
         server_.handleClient();
+        pollTimeSync(nowMs);
     }
 
     void shutdown() {
+        stopTimeSync();
         server_.stop();
         wifi_.stop();
         auth_.end();
@@ -302,6 +313,52 @@ private:
         }
     }
 
+    void stopTimeSync() {
+        if (!syncPending_) return;
+#if defined(FIRMWARE_TARGET_ESP8266)
+        sntp_stop();
+#else
+        esp_sntp_stop();
+#endif
+        syncPending_ = false;
+    }
+
+    void pollTimeSync(uint32_t nowMs) {
+        const auto& cfg = rt_.config();
+        if (!cfg.autoSyncTime || wifi_.mode() != WifiManager::Mode::kSta) {
+            stopTimeSync();
+            return;
+        }
+        if (!syncAttempted_) {
+            syncAttempted_ = true;
+            syncPending_ = true;
+            syncStart_ = nowMs;
+#if defined(FIRMWARE_TARGET_ESP8266)
+            syncGeneration_ = sntpGeneration;
+            settimeofday_cb([](bool fromSntp) { if (fromSntp) ++sntpGeneration; });
+#else
+            sntp_set_sync_status(SNTP_SYNC_STATUS_RESET);
+#endif
+            // Both server strings outlive this transfer, including any pending DNS resolution.
+            configTime(0, 0, cfg.ntpServer[0] ? cfg.ntpServer : "pool.ntp.org");
+            return;
+        }
+        if (!syncPending_) return;
+#if defined(FIRMWARE_TARGET_ESP8266)
+        const bool ready = syncGeneration_ != sntpGeneration;
+#else
+        const bool ready = sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED;
+#endif
+        if (!ready && nowMs - syncStart_ < 20000u) return;
+        stopTimeSync();
+        uint32_t utc;
+        const bool ok = ready && services::runtimeUtcSeconds(time(nullptr), utc) && rt_.syncUtcSeconds(utc);
+        using namespace services::i18n;
+        rt_.compositor().showToast(tr(langFromConfig(cfg.locale),
+                                      ok ? StrId::kSettingsSynced : StrId::kSettingsSyncFailed),
+                                   nowMs, 2200u);
+    }
+
     void handleSystemTime() {
         if (!authorize(services::AuthLevel::kToken, true)) return;
         String body = server_.arg(String(F("plain")));
@@ -310,6 +367,8 @@ private:
             sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
             return;
         }
+        syncAttempted_ = true;
+        stopTimeSync();
         if (!rt_.syncUtcSeconds(parsed)) {
             sendError(api::kErrInternal, api::kErrInternalStatus);
             return;
@@ -1052,6 +1111,12 @@ private:
     bool otaFailed_ = false;
     bool otaFinished_ = false;
     uint32_t otaBytes_ = 0u;
+    bool syncAttempted_ = false;
+    bool syncPending_ = false;
+    uint32_t syncStart_ = 0;
+#if defined(FIRMWARE_TARGET_ESP8266)
+    uint32_t syncGeneration_ = 0;
+#endif
     bool publishPending_ = false;
     bool failureReported_ = false;
 };

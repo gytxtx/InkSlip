@@ -21,12 +21,14 @@ struct BatteryIndicator {
                  int16_t right, int16_t textY) const;
 };
 
+enum class NetworkStatus : uint8_t { kOff, kConnecting, kSta, kAp };
+
 struct SystemBarState {
     char title[32]{};
-    char clockText[8]{};     // e.g. "21:10"
+    char clockText[9]{};     // e.g. "21:10"
     BatteryIndicator battery{};
     bool sdMounted = false;
-    bool transferActive = false;
+    NetworkStatus network{};
 };
 
 // L1 global SystemBar managed by Compositor (GLOSSARY: SystemBar).

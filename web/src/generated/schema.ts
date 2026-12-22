@@ -10,12 +10,13 @@ export type ConfigFieldType = 'text' | 'choice' | 'bool' | 'u8' | 'u16' | 'i16' 
 export type LayoutPreset = "standard" | "compact" | "comfort" | "large";
 export type Orientation = "landscape" | "portrait";
 export type BatteryDisplay = "icon_percent" | "icon" | "percent" | "voltage";
-export type StartupScreen = "launcher" | "reader";
+export type StartupScreen = "launcher" | "reader" | "last";
 export type StandbyMode = "progress_card" | "freeze_page" | "memo_slip" | "wallpaper";
 export type QuickHoldAction = "sleep" | "transfer" | "full_clean";
 export type RtcChip = "bl8025t" | "rx8025t";
 export type RightKeyPin = "auto" | "gpio3" | "gpio5";
 export type LocaleId = "zh-CN" | "en";
+export type TimeRegion = "fixed" | "Asia/Shanghai" | "Europe/Berlin";
 
 export interface PublicConfig {
   fontPixelSize: number;
@@ -38,6 +39,16 @@ export interface PublicConfig {
   batteryCalMv: number;
   locale: LocaleId;
   utcOffsetMinutes: number;
+  autoTurnSeconds: number;
+  clock12Hour: boolean;
+  clockCleanMinutes: number;
+  clockMinimal: boolean;
+  autoSyncTime: boolean;
+  timeRegion: TimeRegion;
+  showBarClock: boolean;
+  showBarStorage: boolean;
+  showBarNetwork: boolean;
+  showBarBattery: boolean;
   ntpServer: string;
   wifiSsid: string;
 }
@@ -63,6 +74,16 @@ export interface ConfigPatch {
   batteryCalMv?: number;
   locale?: LocaleId;
   utcOffsetMinutes?: number;
+  autoTurnSeconds?: number;
+  clock12Hour?: boolean;
+  clockCleanMinutes?: number;
+  clockMinimal?: boolean;
+  autoSyncTime?: boolean;
+  timeRegion?: TimeRegion;
+  showBarClock?: boolean;
+  showBarStorage?: boolean;
+  showBarNetwork?: boolean;
+  showBarBattery?: boolean;
   ntpServer?: string;
   wifiSsid?: string;
   wifiPass?: string;
@@ -89,6 +110,16 @@ export const PUBLIC_CONFIG_DEFAULTS: PublicConfig = {
   batteryCalMv: 0,
   locale: "zh-CN",
   utcOffsetMinutes: 0,
+  autoTurnSeconds: 0,
+  clock12Hour: false,
+  clockCleanMinutes: 10,
+  clockMinimal: false,
+  autoSyncTime: false,
+  timeRegion: "fixed",
+  showBarClock: true,
+  showBarStorage: true,
+  showBarNetwork: true,
+  showBarBattery: true,
   ntpServer: "",
   wifiSsid: "",
 };
@@ -118,7 +149,7 @@ export const CONFIG_FIELD_SPECS: readonly ConfigFieldSpec[] = [
   { id: "fullCleanEveryPages", type: "u16", access: "public", group: "display", defaultValue: 10, min: 1, max: 100 },
   { id: "invertDisplay", type: "bool", access: "public", group: "display", defaultValue: false },
   { id: "batteryDisplay", type: "choice", access: "public", group: "display", defaultValue: "icon_percent", choices: ["icon_percent", "icon", "percent", "voltage"] },
-  { id: "startupScreen", type: "choice", access: "public", group: "system", defaultValue: "launcher", choices: ["launcher", "reader"] },
+  { id: "startupScreen", type: "choice", access: "public", group: "system", defaultValue: "launcher", choices: ["launcher", "reader", "last"] },
   { id: "standbyMode", type: "choice", access: "public", group: "power", defaultValue: "progress_card", choices: ["progress_card", "freeze_page", "memo_slip", "wallpaper"] },
   { id: "autoSleepMinutes", type: "u16", access: "public", group: "power", defaultValue: 10, min: 0, max: 120 },
   { id: "lowPowerIdle", type: "bool", access: "public", group: "power", defaultValue: true },
@@ -128,6 +159,17 @@ export const CONFIG_FIELD_SPECS: readonly ConfigFieldSpec[] = [
   { id: "batteryCalMv", type: "i16", access: "public", group: "hardware", defaultValue: 0, min: -500, max: 500 },
   { id: "locale", type: "choice", access: "public", group: "system", defaultValue: "zh-CN", choices: ["zh-CN", "en"] },
   { id: "utcOffsetMinutes", type: "i16", access: "public", group: "time", defaultValue: 0, min: -720, max: 840 },
+  { id: "autoTurnSeconds", type: "u8", access: "public", group: "reading", defaultValue: 0, min: 0, max: 120, allowedValues: [0, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120] },
+  { id: "clock12Hour", type: "bool", access: "public", group: "time", defaultValue: false },
+  { id: "clockCleanMinutes", type: "u8", access: "public", group: "time", defaultValue: 10, min: 1, max: 120 },
+  { id: "clockMinimal", type: "bool", access: "public", group: "time", defaultValue: false },
+  { id: "autoSyncTime", type: "bool", access: "public", group: "time", defaultValue: false },
+  { id: "timeRegion", type: "choice", access: "public", group: "time", defaultValue: "fixed", choices: ["fixed", "Asia/Shanghai", "Europe/Berlin"] },
+  { id: "showBarClock", type: "bool", access: "public", group: "display", defaultValue: true },
+  { id: "showBarStorage", type: "bool", access: "public", group: "display", defaultValue: true },
+  { id: "showBarNetwork", type: "bool", access: "public", group: "display", defaultValue: true },
+  { id: "showBarBattery", type: "bool", access: "public", group: "display", defaultValue: true },
+  { id: "lastApp", type: "u8", access: "internal", group: "internal", defaultValue: 0, min: 0, max: 4 },
   { id: "ntpServer", type: "text", access: "public", group: "time", defaultValue: "", maxLength: 47 },
   { id: "wifiSsid", type: "text", access: "public", group: "network", defaultValue: "", maxLength: 32, preserveOnReset: true },
   { id: "wifiPass", type: "text", access: "write_only", group: "network", defaultValue: "", maxLength: 64, preserveOnReset: true },

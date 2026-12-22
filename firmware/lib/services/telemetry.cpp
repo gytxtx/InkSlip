@@ -75,7 +75,7 @@ bool parseDateTime(const char* const fields[6], DateTime& out) {
 }
 
 DateTime shifted(DateTime date, int minutes) {
-    if (!date.valid() || !validOffset(minutes)) return {};
+    if (!date.valid() || minutes < kMinOffset || minutes > kMaxOffset) return {};
     int t = date.hour * 60 + date.minute + minutes;
     if (t < 0) {
         t += 1440;
@@ -166,7 +166,9 @@ bool matchesWrite(const DateTime& expected, const RtcSample& actual) {
 }
 
 void Clock::advance(uint32_t nowMs) {
-    if (!valid_) return;
+    // A manual sync may finish after the current loop sampled nowMs. Ignore
+    // that stale tick while still accepting a real millis() rollover.
+    if (!valid_ || static_cast<int32_t>(nowMs - tickMs_) < 0) return;
     const uint32_t delta = (nowMs - tickMs_) / 1000u;
     tickMs_ += delta * 1000u; // Keep fractional seconds across ticks and millis() rollover.
     seconds_ += delta;

@@ -37,6 +37,10 @@ public:
     bool open(vfs::MountTable* vfs, const char* cachePath,
               const BookIdentity& identity, uint32_t layoutHash, uint32_t startOffset = 0u);
     void close();
+    void rewind(uint32_t startOffset);
+    bool beforeWindow(uint32_t offset) const {
+        return basePage_ != 0 && offset < offsets_[0];
+    }
 
     uint16_t stepIndex(const core::IReadStream& stream, const TextPaginator& paginator,
                        uint16_t maxPages = 8u);

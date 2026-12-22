@@ -150,6 +150,15 @@ inline void writeKeyPgm(ChunkedJsonWriter<N>& w, const char* pgmKey) {
 inline constexpr uint32_t kUnix2020 = 1577836800u;
 inline uint32_t systemUnixSeconds(uint32_t seconds) { return kUnix2020 + seconds; }
 
+// Check the full platform timestamp before narrowing a 64-bit SNTP result.
+inline bool runtimeUtcSeconds(int64_t unixTime, uint32_t& seconds) {
+    if (unixTime < kUnix2020 || unixTime > UINT32_MAX) return false;
+    const auto utc = static_cast<uint32_t>(unixTime) - kUnix2020;
+    if (!telemetry::DateTime::fromSeconds(utc).valid()) return false;
+    seconds = utc;
+    return true;
+}
+
 inline bool parseSystemTimeJson(const char* json, uint32_t& seconds) {
     if (!json) return false;
     json_detail::Cursor cur(json);
@@ -157,12 +166,10 @@ inline bool parseSystemTimeJson(const char* json, uint32_t& seconds) {
     uint32_t unixTime;
     if (!cur.consume('{') || !cur.readString(key, sizeof(key)) ||
         INKSLIP_PGM_STRCMP(key, api::kModelSystemTimeRequestUtcSeconds) != 0 ||
-        !cur.consume(':') || !cur.readUint32(unixTime) || !cur.consume('}') || !cur.atEnd() ||
-        unixTime < kUnix2020 || !telemetry::DateTime::fromSeconds(unixTime - kUnix2020).valid()) {
+        !cur.consume(':') || !cur.readUint32(unixTime) || !cur.consume('}') || !cur.atEnd()) {
         return false;
     }
-    seconds = unixTime - kUnix2020;
-    return true;
+    return runtimeUtcSeconds(unixTime, seconds);
 }
 
 // Serializes all ConfigAccess::kPublic fields into a JSON object.

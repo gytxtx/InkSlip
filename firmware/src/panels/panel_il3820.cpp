@@ -91,6 +91,7 @@ void PanelIl3820::loadLut(bool partial) {
 }
 
 bool PanelIl3820::initController(bool partial) {
+    const bool updateBorder = !initialized_ || inverted_ != requestedInverted_;
     if (!initialized_) {
         if (!resetHardware()) return false;
         sendCommand(0x01u);  // Driver output control: 296 gates
@@ -114,16 +115,16 @@ bool PanelIl3820::initController(bool partial) {
 
         sendCommand(0x11u);  // Data entry mode: X inc, Y inc
         sendData(0x03u);
-
-        // Border Waveform Control: 0x33 clears the GDEM029A01 gray border artifact.
+    }
+    if (updateBorder) {
+        // IL3820 3Ch, bits 1:0 select GS0->GS0 (dark) or GS1->GS1 (light).
+        inverted_ = requestedInverted_;
         sendCommand(0x3Cu);
-        sendData(0x33u);
-
+        sendData(inverted_ ? 0x30u : 0x33u);
+    }
+    if (!initialized_ || lastPartial_ != partial) {
         loadLut(partial);
         initialized_ = true;
-        lastPartial_ = partial;
-    } else if (lastPartial_ != partial) {
-        loadLut(partial);
         lastPartial_ = partial;
     }
     return true;
@@ -210,12 +211,13 @@ bool PanelIl3820::flush(const uint8_t* framebuffer, uint16_t width, uint16_t hei
     if (!guard.acquired()) return false;
 
     const uint32_t start = platform::millisNow();
-    const bool partial = (mode != core::RefreshMode::kFullClean);
+    const bool partial = mode != core::RefreshMode::kFullClean && initialized_ &&
+                         inverted_ == requestedInverted_;
     if (!initController(partial)) return false;
 
     // Map logical dirty rect to 8px-aligned physical panel window (128x296).
     uint16_t px = 0, py = 0, pw = board::kPanelPhysicalWidth, ph = board::kPanelPhysicalHeight;
-    if (mode == core::RefreshMode::kPartialRect && !dirty.empty() && !portrait) {
+    if (partial && mode == core::RefreshMode::kPartialRect && !dirty.empty() && !portrait) {
         const int16_t x0 = static_cast<int16_t>(dirty.y & ~7);
         const int16_t x1 = static_cast<int16_t>((dirty.bottom() + 7) & ~7);
         const int16_t y0 = static_cast<int16_t>(width - dirty.right());

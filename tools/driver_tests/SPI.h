@@ -7,6 +7,7 @@ struct SPISettings { SPISettings(int, int, int) {} };
 inline struct FakeSpi {
     bool present = true;
     uint8_t command = 0;
+    uint8_t border = 0;
     std::vector<uint8_t> data;
     std::vector<uint8_t> ram;
     void beginTransaction(SPISettings) {}
@@ -20,6 +21,7 @@ inline struct FakeSpi {
         } else if (command == 0x24) {
             ram.push_back(b);
         } else {
+            if (command == 0x3C) border = b;
             data.push_back(b);
         }
         return 0;

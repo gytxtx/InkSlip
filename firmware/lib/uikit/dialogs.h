@@ -82,6 +82,7 @@ enum class StepperFormat : uint8_t {
     kInteger = 0,
     kSigned,
     kUtcOffset,
+    kPageNumber,
 };
 
 // 4. StepperDialog: numeric value editor with min/max/step and optional unit suffix.

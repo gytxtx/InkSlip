@@ -35,6 +35,7 @@ enum class BatteryDisplay : uint8_t {
 enum class StartupScreen : uint8_t {
     kLauncher = 0u,
     kReader = 1u,
+    kLast = 2u,
 };
 
 enum class StandbyMode : uint8_t {
@@ -66,6 +67,12 @@ enum class LocaleId : uint8_t {
     kEn = 1u,
 };
 
+enum class TimeRegion : uint8_t {
+    kFixed = 0u,
+    kShanghai = 1u,
+    kBerlin = 2u,
+};
+
 // Zero-initializable runtime configuration struct.
 // Keep all members zero-initialized so static instances reside in .bss (ADR-0011).
 // Call configInitDefaults(cfg) to populate schema default values without stack copies.
@@ -90,6 +97,17 @@ struct Config {
     int16_t batteryCalMv;
     uint8_t locale;  // LocaleId
     int16_t utcOffsetMinutes;
+    uint8_t autoTurnSeconds;
+    bool clock12Hour;
+    uint8_t clockCleanMinutes;
+    bool clockMinimal;
+    bool autoSyncTime;
+    uint8_t timeRegion;  // TimeRegion
+    bool showBarClock;
+    bool showBarStorage;
+    bool showBarNetwork;
+    bool showBarBattery;
+    uint8_t lastApp;
     char ntpServer[48];
     char wifiSsid[33];
     char wifiPass[65];
@@ -123,7 +141,7 @@ struct ConfigFieldMeta {
     bool isString() const { return type == ConfigType::kText || type == ConfigType::kChoice; }
 };
 
-inline constexpr size_t kConfigFieldCount = 25u;
+inline constexpr size_t kConfigFieldCount = 36u;
 
 size_t configFieldCount();
 ConfigFieldMeta configFieldAt(size_t index);
