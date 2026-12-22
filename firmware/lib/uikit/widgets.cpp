@@ -287,11 +287,6 @@ void drawProgressBar(gfx::Canvas& canvas, core::Rect rect, uint32_t current, uin
     canvas.drawRect(rect, black);
     const core::Rect inner = rect.inset(1);
     if (inner.empty()) return;
-    if (black) {
-        canvas.fillHalftone(inner, 4);
-    } else {
-        canvas.fillRect(inner, true);
-    }
     if (total > 0u && current > 0u) {
         const uint32_t clamped = current > total ? total : current;
         const int16_t fillW = static_cast<int16_t>((static_cast<uint64_t>(inner.w) * clamped) / total);

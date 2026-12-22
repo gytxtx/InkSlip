@@ -468,7 +468,7 @@ void StepperDialog::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                       arrowY, ">", true);
     }
 
-    // Min/max labels flanking the halftone progress bar.
+    // Min/max labels flanking the progress bar.
     char minStr[12];
     char maxStr[12];
     formatStepperValue(minStr, sizeof(minStr), min_, format_, false);

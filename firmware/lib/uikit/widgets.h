@@ -115,7 +115,7 @@ void drawModeTile(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect
 uint16_t drawDegreeC(gfx::Canvas& canvas, const gfx::FontRenderer& font, int16_t x, int16_t y,
                      bool black = true);
 
-// 0px square-corner 4x4 Bayer halftone progress bar.
+// 0px square-corner crisp 1-bit progress bar.
 void drawProgressBar(gfx::Canvas& canvas, core::Rect rect, uint32_t current, uint32_t total,
                      bool black = true);
 
