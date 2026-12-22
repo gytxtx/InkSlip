@@ -29,6 +29,7 @@ using HttpServer = WebServer;
 #include "fhs_paths.h"
 #include "json_extract.h"
 #include "i18n_generated.h"
+#include "net/web_ui_html.h"
 #include "net/wifi_manager.h"
 #include "platform/platform_hal.h"
 #include "request_policy.h"
@@ -37,11 +38,6 @@ using HttpServer = WebServer;
 namespace net {
 
 namespace {
-
-// Placeholder until the Web Console is generated into web_ui_html.h (M3 stage 3).
-const char kPlaceholderPage[] PROGMEM =
-    "<!doctype html><meta charset=utf-8><title>InkSlip</title>"
-    "<p>InkSlip Web Console is not installed in this firmware.</p>";
 
 #if defined(FIRMWARE_TARGET_ESP8266)
 // The core dispatches this callback on the loop. It never borrows a TransferServer.
@@ -122,7 +118,7 @@ public:
         server_.on(api::kPathMemoPut, HTTP_PUT, []() { self().handleMemoPut(); });
         server_.on(api::kPathSystemCacheClear, HTTP_POST, []() { self().handleCacheClear(); });
         server_.on(api::kPathSystemAction, HTTP_POST, []() { self().handleSystemAction(); });
-        server_.on("/", HTTP_GET, []() { self().handlePlaceholder(); });
+        server_.on("/", HTTP_GET, []() { self().handleRoot(); });
         server_.onNotFound([]() { self().sendError(api::kErrNotFound, api::kErrNotFoundStatus); });
         server_.begin();
         publishPending_ = true;
@@ -268,9 +264,11 @@ private:
 
     // ---- handlers ----
 
-    void handlePlaceholder() {
+    void handleRoot() {
         server_.sendHeader(String(F("Cache-Control")), api::kHeaderCacheControl);
-        server_.send_P(200, PSTR("text/html"), kPlaceholderPage);
+        server_.sendHeader(String(F("Content-Encoding")), String(F("gzip")));
+        server_.send_P(200, PSTR("text/html; charset=utf-8"),
+                       reinterpret_cast<const char*>(kWebUiHtmlGzip), kWebUiHtmlGzipLen);
     }
 
     void handleAuth() {

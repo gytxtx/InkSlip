@@ -42,6 +42,8 @@ export interface Messages {
     readonly pinTitle: string;
     readonly pinBadge: string;
     readonly pinDesc: string;
+    readonly pinNote: string;
+    readonly pinPlaceholder: string;
     readonly pinSubmit: string;
     readonly pinVerifying: string;
     readonly pinWrong: string;
@@ -60,9 +62,19 @@ export interface Messages {
     readonly modeLan: string;
     readonly modeAp: string;
     readonly syncTime: string;
+    readonly syncTimeHint: string;
     readonly timeSynced: string;
     readonly timeFail: string;
     readonly softClockOnly: string;
+    readonly online: string;
+    readonly transferMode: string;
+    readonly offline: string;
+    readonly clock: string;
+    readonly board: string;
+    readonly display: string;
+    readonly wifiMode: string;
+    readonly maxFreeBlock: string;
+    readonly uptime: string;
     readonly battery: string;
     readonly sdCard: string;
     readonly sdMounted: string;
@@ -87,6 +99,8 @@ export interface Messages {
     readonly exportPng: string;
     readonly unavailable: string;
     readonly savedPng: string;
+    readonly hint: string;
+    readonly empty: string;
   };
   readonly actions: {
     readonly fullClean: string;
@@ -94,6 +108,10 @@ export interface Messages {
     readonly sleep: string;
     readonly storageClear: string;
     readonly reboot: string;
+    readonly clearCache: string;
+    readonly cfmClearCacheTitle: string;
+    readonly cfmClearCacheMsg: string;
+    readonly clearCacheOk: string;
     readonly sent: string;
     readonly disconnectNote: string;
     readonly fail: string;
@@ -119,8 +137,11 @@ export interface Messages {
     readonly lblCond: string;
     readonly phCond: string;
     readonly lblTemp: string;
+    readonly lblMin: string;
+    readonly lblMax: string;
     readonly lblRange: string;
     readonly lblHumi: string;
+    readonly hint: string;
     readonly autoBtn: string;
     readonly fetching: string;
     readonly autoOk: string;
@@ -187,6 +208,13 @@ export interface Messages {
     readonly title: string;
     readonly storageSd: string;
     readonly storageFlash: string;
+    readonly rootBooks: string;
+    readonly rootFonts: string;
+    readonly rootSd: string;
+    readonly sdUnavailable: string;
+    readonly bookProgress: string;
+    readonly bookNoState: string;
+    readonly mkdirHint: string;
     readonly uploadHere: string;
     readonly newFolder: string;
     readonly up: string;
@@ -248,6 +276,11 @@ export interface Messages {
     readonly uploadOk: string;
     readonly defaultName: string;
     readonly badgeDefault: string;
+    readonly badgeInvalid: string;
+    readonly installSystem: string;
+    readonly cfmInstallSystemTitle: string;
+    readonly cfmInstallSystemMsg: string;
+    readonly installSystemOk: string;
     readonly defaultDesc: string;
     readonly active: string;
     readonly use: string;
@@ -270,6 +303,9 @@ export interface Messages {
     readonly memoSaveBtn: string;
     readonly memoSaved: string;
     readonly memoSaveFail: string;
+    readonly memoHint: string;
+    readonly memoOverLimit: string;
+    readonly byteCount: (used:number, max:number) => string;
     readonly memoHasData: string;
     readonly wallPickBtn: string;
     readonly wallDitherLbl: string;
@@ -285,6 +321,10 @@ export interface Messages {
     readonly wallCleared: string;
     readonly wallHasData: string;
     readonly wallEmptyHint: string;
+    readonly cfmWallClearTitle: string;
+    readonly cfmWallClearMsg: string;
+    readonly wallHint: (w:number, h:number, bytes:number) => string;
+    readonly wallEmpty: (w:number, h:number) => string;
   };
   readonly settings: {
     readonly title: string;
@@ -305,6 +345,11 @@ export interface Messages {
     readonly unsavedHint: (count:number) => string;
     readonly secReading: string;
     readonly lblLang: string;
+    readonly fontSizeOption: (size:number) => string;
+    readonly autoTurnOption: (seconds:number) => string;
+    readonly regionShanghai: string;
+    readonly regionBerlin: string;
+    readonly channel: (channel:number) => string;
     readonly lblOrientation: string;
     readonly optLand: string;
     readonly optPort: string;
@@ -338,6 +383,26 @@ export interface Messages {
     readonly lblStartupScreen: string;
     readonly optStartupLauncher: string;
     readonly optStartupReader: string;
+    readonly optStartupLast: string;
+    readonly lblAutoTurn: string;
+    readonly lblBatteryDisplay: string;
+    readonly optBatIconPercent: string;
+    readonly optBatIcon: string;
+    readonly optBatPercent: string;
+    readonly optBatVoltage: string;
+    readonly lblClockClean: string;
+    readonly lblClock12Hour: string;
+    readonly lblClockMinimal: string;
+    readonly lblBarClock: string;
+    readonly lblBarStorage: string;
+    readonly lblBarNetwork: string;
+    readonly lblBarBattery: string;
+    readonly lblTimeRegion: string;
+    readonly optRegionFixed: string;
+    readonly lblAutoSntp: string;
+    readonly hiddenSsid: string;
+    readonly networkHint: string;
+    readonly wifiSelected: (ssid:string) => string;
     readonly lblZone: string;
     readonly lblRtcChip: string;
     readonly optRtcBl: string;
@@ -365,6 +430,7 @@ export interface Messages {
   readonly ota: {
     readonly title: string;
     readonly desc: string;
+    readonly unsupportedEsp8266: string;
     readonly pickBtn: string;
     readonly startBtn: string;
     readonly cfmTitle: string;
@@ -411,6 +477,8 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["auth", "pinTitle"],
   ["auth", "pinBadge"],
   ["auth", "pinDesc"],
+  ["auth", "pinNote"],
+  ["auth", "pinPlaceholder"],
   ["auth", "pinSubmit"],
   ["auth", "pinVerifying"],
   ["auth", "pinWrong"],
@@ -424,9 +492,19 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["overview", "modeLan"],
   ["overview", "modeAp"],
   ["overview", "syncTime"],
+  ["overview", "syncTimeHint"],
   ["overview", "timeSynced"],
   ["overview", "timeFail"],
   ["overview", "softClockOnly"],
+  ["overview", "online"],
+  ["overview", "transferMode"],
+  ["overview", "offline"],
+  ["overview", "clock"],
+  ["overview", "board"],
+  ["overview", "display"],
+  ["overview", "wifiMode"],
+  ["overview", "maxFreeBlock"],
+  ["overview", "uptime"],
   ["overview", "battery"],
   ["overview", "sdCard"],
   ["overview", "sdMounted"],
@@ -446,11 +524,17 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["screen", "exportPng"],
   ["screen", "unavailable"],
   ["screen", "savedPng"],
+  ["screen", "hint"],
+  ["screen", "empty"],
   ["actions", "fullClean"],
   ["actions", "exitTransfer"],
   ["actions", "sleep"],
   ["actions", "storageClear"],
   ["actions", "reboot"],
+  ["actions", "clearCache"],
+  ["actions", "cfmClearCacheTitle"],
+  ["actions", "cfmClearCacheMsg"],
+  ["actions", "clearCacheOk"],
   ["actions", "sent"],
   ["actions", "disconnectNote"],
   ["actions", "fail"],
@@ -472,8 +556,11 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["weather", "lblCond"],
   ["weather", "phCond"],
   ["weather", "lblTemp"],
+  ["weather", "lblMin"],
+  ["weather", "lblMax"],
   ["weather", "lblRange"],
   ["weather", "lblHumi"],
+  ["weather", "hint"],
   ["weather", "autoBtn"],
   ["weather", "fetching"],
   ["weather", "autoOk"],
@@ -527,6 +614,13 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["files", "title"],
   ["files", "storageSd"],
   ["files", "storageFlash"],
+  ["files", "rootBooks"],
+  ["files", "rootFonts"],
+  ["files", "rootSd"],
+  ["files", "sdUnavailable"],
+  ["files", "bookProgress"],
+  ["files", "bookNoState"],
+  ["files", "mkdirHint"],
   ["files", "uploadHere"],
   ["files", "newFolder"],
   ["files", "up"],
@@ -580,6 +674,11 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["fonts", "uploadOk"],
   ["fonts", "defaultName"],
   ["fonts", "badgeDefault"],
+  ["fonts", "badgeInvalid"],
+  ["fonts", "installSystem"],
+  ["fonts", "cfmInstallSystemTitle"],
+  ["fonts", "cfmInstallSystemMsg"],
+  ["fonts", "installSystemOk"],
   ["fonts", "defaultDesc"],
   ["fonts", "active"],
   ["fonts", "use"],
@@ -599,6 +698,8 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["standby", "memoSaveBtn"],
   ["standby", "memoSaved"],
   ["standby", "memoSaveFail"],
+  ["standby", "memoHint"],
+  ["standby", "memoOverLimit"],
   ["standby", "memoHasData"],
   ["standby", "wallPickBtn"],
   ["standby", "wallDitherLbl"],
@@ -614,6 +715,8 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["standby", "wallCleared"],
   ["standby", "wallHasData"],
   ["standby", "wallEmptyHint"],
+  ["standby", "cfmWallClearTitle"],
+  ["standby", "cfmWallClearMsg"],
   ["settings", "title"],
   ["settings", "tabReading"],
   ["settings", "tabHardware"],
@@ -631,6 +734,8 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["settings", "resetFail"],
   ["settings", "secReading"],
   ["settings", "lblLang"],
+  ["settings", "regionShanghai"],
+  ["settings", "regionBerlin"],
   ["settings", "lblOrientation"],
   ["settings", "optLand"],
   ["settings", "optPort"],
@@ -664,6 +769,25 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["settings", "lblStartupScreen"],
   ["settings", "optStartupLauncher"],
   ["settings", "optStartupReader"],
+  ["settings", "optStartupLast"],
+  ["settings", "lblAutoTurn"],
+  ["settings", "lblBatteryDisplay"],
+  ["settings", "optBatIconPercent"],
+  ["settings", "optBatIcon"],
+  ["settings", "optBatPercent"],
+  ["settings", "optBatVoltage"],
+  ["settings", "lblClockClean"],
+  ["settings", "lblClock12Hour"],
+  ["settings", "lblClockMinimal"],
+  ["settings", "lblBarClock"],
+  ["settings", "lblBarStorage"],
+  ["settings", "lblBarNetwork"],
+  ["settings", "lblBarBattery"],
+  ["settings", "lblTimeRegion"],
+  ["settings", "optRegionFixed"],
+  ["settings", "lblAutoSntp"],
+  ["settings", "hiddenSsid"],
+  ["settings", "networkHint"],
   ["settings", "lblZone"],
   ["settings", "lblRtcChip"],
   ["settings", "optRtcBl"],
@@ -689,6 +813,7 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["settings", "themeDark"],
   ["ota", "title"],
   ["ota", "desc"],
+  ["ota", "unsupportedEsp8266"],
   ["ota", "pickBtn"],
   ["ota", "startBtn"],
   ["ota", "cfmTitle"],
@@ -748,9 +873,11 @@ export const I18N: Record<LocaleCode, Messages> = {
       "加载中...",
       "无法连接设备，请检查 Wi-Fi 状态",
       "操作失败，请稍后重试",
-      "配对码验证",
+      "配对连接",
       "6 位数字",
-      "请输入设备传书模式界面上显示的 6 位配对码。",
+      "请输入设备传书界面显示的 6 位配对码（保留前导 0）。",
+      "仅限局域网或设备热点使用，会话令牌仅保存在当前页面内存中。",
+      "6 位配对码",
       "验证并连接",
       "正在验证...",
       "配对码错误，请核对设备屏幕后重试。",
@@ -764,9 +891,19 @@ export const I18N: Record<LocaleCode, Messages> = {
       "局域网",
       "设备热点",
       "同步时间",
+      "将浏览器当前 UTC 时间写入设备时钟",
       "时间已同步",
       "时间同步失败，请重试",
       "仅软件时钟已同步，外部 RTC 写入未确认。",
+      "已连接",
+      "传书模式",
+      "连接断开",
+      "设备时钟",
+      "设备型号",
+      "屏幕分辨率",
+      "网络模式",
+      "最大连续块",
+      "运行时间",
       "电量",
       "SD 卡",
       "已挂载",
@@ -786,11 +923,17 @@ export const I18N: Record<LocaleCode, Messages> = {
       "导出 PNG",
       "暂未获取到帧缓冲画面",
       "已导出屏幕截图 PNG",
+      "读取当前 1-bit 墨水屏帧缓冲画面，支持导出 PNG。",
+      "点击「刷新画面」获取设备当前屏幕快照",
       "立即全刷",
       "退出传书",
       "进入待机",
       "收纳清屏",
       "重启设备",
+      "清理分页缓存",
+      "清理分页索引缓存",
+      "将清理 /var/cache/idx 下的分页索引缓存，不会删除书籍与阅读进度。确定继续？",
+      "已提交分页缓存清理任务",
       "指令已发送至设备",
       "设备正在执行指令，Wi-Fi 连接即将断开。",
       "指令发送失败，请检查设备连接",
@@ -811,9 +954,12 @@ export const I18N: Record<LocaleCode, Messages> = {
       "例如：上海",
       "天气状况",
       "例如：晴",
-      "当前温度 (°C)",
-      "最低 / 最高 (°C)",
-      "湿度 (% ，可选)",
+      "当前温度 (C)",
+      "最低温 (C)",
+      "最高温 (C)",
+      "最低 / 最高 (C)",
+      "相对湿度 (%)",
+      "提交后立即同步到设备天气页与待机信息。",
       "自动获取",
       "正在获取...",
       "已获取实况与 3 日预报",
@@ -867,6 +1013,13 @@ export const I18N: Record<LocaleCode, Messages> = {
       "文件浏览",
       "SD 卡 (/mnt/sd)",
       "内置存储 (/)",
+      "书籍",
+      "字库",
+      "SD 卡",
+      "未检测到 SD 卡",
+      "阅读进度",
+      "该书籍暂无阅读进度或书签记录",
+      "输入新目录名称（不能包含 / 或 \\）",
       "上传到此目录",
       "新建目录",
       "上级目录",
@@ -920,6 +1073,11 @@ export const I18N: Record<LocaleCode, Messages> = {
       "字库已上传至 /fonts/",
       "系统默认字库",
       "默认",
+      "校验失败",
+      "恢复系统字库",
+      "恢复系统默认字库",
+      "将从 /mnt/sd/fonts/fusion12.rfnt 或 /fonts/fusion12.rfnt 校验并安装到 /usr/fonts/。确定继续？",
+      "系统默认字库已安装并校验通过",
       "位于 /usr/fonts/，缺失时回退至应急字库",
       "使用中",
       "启用",
@@ -939,6 +1097,8 @@ export const I18N: Record<LocaleCode, Messages> = {
       "保存纸条",
       "电子纸条已保存",
       "电子纸条保存失败",
+      "在设置中将待机画面选为「电子纸条」后，设备休眠时会展示以下内容。",
+      "部分字段超出 UTF-8 字节上限，请精简后再保存",
       "已存纸条",
       "选择本地图片（离线 1-bit 抖动转换）",
       "抖动算法",
@@ -954,6 +1114,8 @@ export const I18N: Record<LocaleCode, Messages> = {
       "已移除自定义待机壁纸",
       "已存壁纸",
       "选择本地图片，在浏览器内离线抖动为 1-bit 黑白位图后上传。",
+      "清除自定义壁纸",
+      "将删除设备中已保存的待机壁纸文件。确定继续？",
       "设备设置",
       "阅读与排版",
       "硬件与电源",
@@ -971,6 +1133,8 @@ export const I18N: Record<LocaleCode, Messages> = {
       "重置失败，请重试",
       "阅读与排版",
       "界面语言 / Language",
+      "上海",
+      "柏林",
       "阅读方向",
       "横屏",
       "竖屏",
@@ -1004,6 +1168,25 @@ export const I18N: Record<LocaleCode, Messages> = {
       "开机默认界面",
       "主界面",
       "继续阅读",
+      "恢复上次功能",
+      "自动翻页 (秒)",
+      "顶栏电量样式",
+      "图标 + 百分比",
+      "仅图标",
+      "仅百分比",
+      "电压 (V)",
+      "时钟全刷间隔 (分钟)",
+      "12 小时制时钟",
+      "极简时钟样式",
+      "顶栏显示时间",
+      "顶栏显示 SD 状态",
+      "顶栏显示网络状态",
+      "顶栏显示电量",
+      "时区规则",
+      "固定 UTC 偏移",
+      "连网时自动 SNTP 校时",
+      "(隐藏网络)",
+      "保存 Wi-Fi 凭据后，下次进入传书模式将优先尝试加入该局域网，超时自动回退为设备热点。",
       "显示时区（固定 UTC 偏移）",
       "外部 RTC 芯片",
       "BL8025T（默认）",
@@ -1029,6 +1212,7 @@ export const I18N: Record<LocaleCode, Messages> = {
       "墨黑",
       "无线固件升级 (OTA)",
       "上传适配当前设备的 .bin 固件文件。升级期间请保持供电稳定，完成后将自动重启并保留配置与书库。",
+      "ESP8266 平台不支持网页 OTA 升级，请使用 USB 串口烧录固件。",
       "选择 .bin 固件",
       "开始升级",
       "确认刷入固件",
@@ -1080,8 +1264,17 @@ export const I18N: Record<LocaleCode, Messages> = {
       fonts: {
         meta: (px:number, glyphs:number) => `${px} px | ${glyphs.toLocaleString()} 字形`,
       },
+      standby: {
+        byteCount: (used:number, max:number) => `${used} / ${max} 字节`,
+        wallHint: (w:number, h:number, bytes:number) => `图片将自动居中裁切并抖动为 ${w} x ${h} 单色位图（${bytes} B），待机画面设为「自定义 1-bit 壁纸」时生效。`,
+        wallEmpty: (w:number, h:number) => `点击下方「选择本地图片」预览 ${w} x ${h} 墨水屏效果`,
+      },
       settings: {
         unsavedHint: (count:number) => `有 ${count} 项未保存更改`,
+        fontSizeOption: (size:number) => `${size} px`,
+        autoTurnOption: (seconds:number) => `${seconds} 秒`,
+        channel: (channel:number) => `信道 ${channel}`,
+        wifiSelected: (ssid:string) => `已填入 Wi-Fi 名称: ${ssid}`,
       },
       ota: {
         uploading: (pct:number) => `正在写入固件 ${pct}%...`,
@@ -1109,9 +1302,11 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Loading...",
       "Cannot reach device. Check Wi-Fi connection.",
       "Action failed. Please try again.",
-      "Pairing PIN Verification",
+      "Pair Device",
       "6-Digit",
-      "Enter the 6-digit Pairing PIN shown on the device Transfer Mode screen.",
+      "Enter the 6-digit Pairing PIN shown on the device TransferMode screen (keep leading zeros).",
+      "Local LAN or device hotspot only. AuthToken is kept in page memory for this session.",
+      "6-digit PIN",
       "Unlock Console",
       "Verifying...",
       "Incorrect Pairing PIN. Check the device screen and retry.",
@@ -1125,9 +1320,19 @@ export const I18N: Record<LocaleCode, Messages> = {
       "LAN",
       "Hotspot",
       "Sync Time",
+      "Write browser UTC time to the device clock",
       "Time synced",
       "Time sync failed. Please retry.",
       "Software clock synced. External RTC write unverified.",
+      "Connected",
+      "TransferMode",
+      "Disconnected",
+      "Device Clock",
+      "Board",
+      "Display",
+      "Wi-Fi Mode",
+      "Max Free Block",
+      "Uptime",
       "Battery",
       "SD Card",
       "Mounted",
@@ -1147,11 +1352,17 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Export PNG",
       "Framebuffer unavailable",
       "Saved screen screenshot PNG",
+      "Captures the live 1-bit framebuffer from the device with PNG export.",
+      "Click Refresh Screen to capture the current device display",
       "Full Clean Now",
       "Exit Transfer",
       "Enter Standby",
       "Storage Clear",
       "Reboot Device",
+      "Clear PageIndex",
+      "Clear PageIndex Cache",
+      "Clears cached pagination indexes in /var/cache/idx. Books and reading progress are kept. Continue?",
+      "Cache clear queued on device",
       "Command sent to device",
       "Device executing command. Wi-Fi will disconnect shortly.",
       "Failed to send command. Check connection.",
@@ -1172,9 +1383,12 @@ export const I18N: Record<LocaleCode, Messages> = {
       "e.g. Shanghai",
       "Condition",
       "e.g. Clear",
-      "Temperature (°C)",
-      "Low / High (°C)",
-      "Humidity (%, optional)",
+      "Temperature (C)",
+      "Low (C)",
+      "High (C)",
+      "Low / High (C)",
+      "Humidity (%)",
+      "Pushes weather data immediately to the device weather view.",
       "Auto Fetch",
       "Fetching...",
       "Fetched current weather and 3-day forecast",
@@ -1228,6 +1442,13 @@ export const I18N: Record<LocaleCode, Messages> = {
       "File Browser",
       "SD Card (/mnt/sd)",
       "Internal Storage (/)",
+      "Books",
+      "Fonts",
+      "SD Card",
+      "SD card not mounted",
+      "Reading Progress",
+      "No reading progress or bookmarks recorded for this book yet",
+      "Enter new folder name (no / or \\)",
       "Upload Here",
       "New Folder",
       "Up",
@@ -1281,6 +1502,11 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Font uploaded to /fonts/",
       "System Default Font",
       "Default",
+      "Invalid",
+      "Restore System Font",
+      "Restore System Default Font",
+      "Validates and installs fusion12.rfnt from /mnt/sd/fonts/ or /fonts/ into /usr/fonts/. Continue?",
+      "System default font installed and verified",
       "Located in /usr/fonts/ (falls back to Emergency Font)",
       "Active",
       "Use",
@@ -1300,6 +1526,8 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Save Memo Slip",
       "Memo slip saved to device",
       "Failed to save memo slip",
+      "Shown on sleep when Standby Screen is set to Memo Slip in Settings.",
+      "One or more fields exceed the UTF-8 byte limit",
       "Slip Saved",
       "Pick Image (Offline 1-Bit Dither)",
       "Dither",
@@ -1315,6 +1543,8 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Custom standby wallpaper removed",
       "Wallpaper Saved",
       "Pick a local image to dither offline to 1-bit monochrome and upload.",
+      "Clear Custom Wallpaper",
+      "Deletes the saved standby wallpaper from the device. Continue?",
       "Device Settings",
       "Reading",
       "Hardware",
@@ -1332,6 +1562,8 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Reset failed. Please retry.",
       "Reading & Typography",
       "Language / 界面语言",
+      "Shanghai",
+      "Berlin",
       "Reading Orientation",
       "Landscape",
       "Portrait",
@@ -1365,6 +1597,25 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Startup Screen",
       "Launcher",
       "Resume Reading",
+      "Resume Last Screen",
+      "Auto Turn (sec)",
+      "Battery Display",
+      "Icon + %",
+      "Icon Only",
+      "Percent Only",
+      "Voltage (V)",
+      "Clock Full Clean (min)",
+      "12-Hour Clock",
+      "Minimal Clock Layout",
+      "System Bar - Clock",
+      "System Bar - SD",
+      "System Bar - Network",
+      "System Bar - Battery",
+      "Time Region",
+      "Fixed UTC Offset",
+      "Auto SNTP on STA Connect",
+      "(hidden network)",
+      "Saved Wi-Fi credentials are tried first on the next TransferMode session, falling back to AP mode on timeout.",
       "Display Time Zone (fixed UTC offset)",
       "External RTC Chip",
       "BL8025T (Default)",
@@ -1390,6 +1641,7 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Ink Black",
       "Wireless Firmware Update (OTA)",
       "Upload a compiled .bin firmware image for this device. Keep power steady; reboots automatically preserving settings and library.",
+      "Web OTA is disabled on ESP8266. Please flash firmware over USB serial.",
       "Choose .bin Firmware",
       "Flash Firmware",
       "Confirm Firmware Flash",
@@ -1441,8 +1693,17 @@ export const I18N: Record<LocaleCode, Messages> = {
       fonts: {
         meta: (px:number, glyphs:number) => `${px} px | ${glyphs.toLocaleString()} glyphs`,
       },
+      standby: {
+        byteCount: (used:number, max:number) => `${used} / ${max} B`,
+        wallHint: (w:number, h:number, bytes:number) => `Image is center-cropped and dithered to ${w} x ${h} 1-bit bitmap (${bytes} B). Active when Standby Screen is Custom 1-Bit Wallpaper.`,
+        wallEmpty: (w:number, h:number) => `Pick a local image below to preview ${w} x ${h} e-ink output`,
+      },
       settings: {
         unsavedHint: (count:number) => (count === 1 ? `${count} unsaved change` : `${count} unsaved changes`),
+        fontSizeOption: (size:number) => `${size} px`,
+        autoTurnOption: (seconds:number) => `${seconds}s`,
+        channel: (channel:number) => `Channel ${channel}`,
+        wifiSelected: (ssid:string) => `Selected Wi-Fi SSID: ${ssid}`,
       },
       ota: {
         uploading: (pct:number) => `Flashing firmware ${pct}%...`,

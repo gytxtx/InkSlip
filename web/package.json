@@ -4,7 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/run_tests.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "build:fw": "vite build && node scripts/build_fw_header.mjs"
   },
   "dependencies": {
     "lucide-preact": "^1.94.0",
