@@ -625,12 +625,16 @@ struct SettingsGroupDef {
 
 constexpr SettingsScreen::SettingId kGrpReadingItems[] = {
     SettingsScreen::SettingId::kFontSize,
+    SettingsScreen::SettingId::kExternalFont,
     SettingsScreen::SettingId::kLayout,
     SettingsScreen::SettingId::kOrientation,
     SettingsScreen::SettingId::kSystemBar,
+    SettingsScreen::SettingId::kKinsoku,
+    SettingsScreen::SettingId::kWordWrap,
     SettingsScreen::SettingId::kAutoTurn,
 };
 constexpr SettingsScreen::SettingId kGrpDisplayItems[] = {
+    SettingsScreen::SettingId::kFullCleanEvery,
     SettingsScreen::SettingId::kInvertDisplay,
     SettingsScreen::SettingId::kManualClean,
     SettingsScreen::SettingId::kStorageClear,
@@ -638,19 +642,29 @@ constexpr SettingsScreen::SettingId kGrpDisplayItems[] = {
 constexpr SettingsScreen::SettingId kGrpPowerItems[] = {
     SettingsScreen::SettingId::kStandbyMode,
     SettingsScreen::SettingId::kAutoSleep,
+    SettingsScreen::SettingId::kLowPowerIdle,
+};
+constexpr SettingsScreen::SettingId kGrpHardwareItems[] = {
+    SettingsScreen::SettingId::kTimeZone,
+    SettingsScreen::SettingId::kQuickHold,
+    SettingsScreen::SettingId::kRightKeyPin,
+    SettingsScreen::SettingId::kRtcChip,
+    SettingsScreen::SettingId::kBatteryCal,
 };
 constexpr SettingsScreen::SettingId kGrpSystemItems[] = {
     SettingsScreen::SettingId::kLanguage,
+    SettingsScreen::SettingId::kStartupScreen,
     SettingsScreen::SettingId::kClearCache,
     SettingsScreen::SettingId::kDeviceInfo,
     SettingsScreen::SettingId::kResetDefaults,
 };
 
-constexpr SettingsGroupDef kSettingsGroups[4] = {
-    {services::i18n::StrId::kSettingsGrpReading, gfx::icons::kType16, kGrpReadingItems, 5u},
-    {services::i18n::StrId::kSettingsGrpDisplay, gfx::icons::kMoon16, kGrpDisplayItems, 3u},
-    {services::i18n::StrId::kSettingsGrpPower, gfx::icons::kPower16, kGrpPowerItems, 2u},
-    {services::i18n::StrId::kSettingsGrpSystem, gfx::icons::kInfo16, kGrpSystemItems, 4u},
+constexpr SettingsGroupDef kSettingsGroups[5] = {
+    {services::i18n::StrId::kSettingsGrpReading, gfx::icons::kType16, kGrpReadingItems, 8u},
+    {services::i18n::StrId::kSettingsGrpDisplay, gfx::icons::kMoon16, kGrpDisplayItems, 4u},
+    {services::i18n::StrId::kSettingsGrpPower, gfx::icons::kPower16, kGrpPowerItems, 3u},
+    {services::i18n::StrId::kSettingsGrpHardware, gfx::icons::kClock16, kGrpHardwareItems, 5u},
+    {services::i18n::StrId::kSettingsGrpSystem, gfx::icons::kInfo16, kGrpSystemItems, 5u},
 };
 
 const char* settingsLayoutLabel(uint8_t layoutVal, services::i18n::Lang lang) {
@@ -662,6 +676,52 @@ const char* settingsLayoutLabel(uint8_t layoutVal, services::i18n::Lang lang) {
         case services::LayoutPreset::kLarge: return tr(lang, StrId::kSettingsLayoutLrg);
         case services::LayoutPreset::kStandard:
         default: return tr(lang, StrId::kSettingsLayoutStd);
+    }
+}
+
+const char* settingsQuickHoldLabel(uint8_t val, services::i18n::Lang lang) {
+    using services::i18n::StrId;
+    using services::i18n::tr;
+    switch (static_cast<services::QuickHoldAction>(val)) {
+        case services::QuickHoldAction::kTransfer: return tr(lang, StrId::kSettingsQuickTransfer);
+        case services::QuickHoldAction::kFullClean: return tr(lang, StrId::kSettingsQuickClean);
+        case services::QuickHoldAction::kSleep:
+        default: return tr(lang, StrId::kSettingsQuickSleep);
+    }
+}
+
+const char* settingsRightKeyPinLabel(uint8_t val, services::i18n::Lang lang) {
+    switch (static_cast<services::RightKeyPin>(val)) {
+        case services::RightKeyPin::kGpio3: return "GPIO3";
+        case services::RightKeyPin::kGpio5: return "GPIO5";
+        case services::RightKeyPin::kAuto:
+        default: return services::i18n::tr(lang, services::i18n::StrId::kCommonAuto);
+    }
+}
+
+// Deterministic bounded scan of user/SD external font files (each local buffer <= 256 B).
+// Visits (index 1..maxOpts-1, fullPath) for each discovered .rfnt file plus activeFontPath if custom.
+template <typename Visitor>
+void visitExternalFontCandidates(const vfs::MountTable& vfs, const char* activeFontPath, Visitor&& visit) {
+    const char* dirs[2] = {vfs::kFontsDir, vfs::kSdFontsDir};
+    uint8_t idx = 1u;
+    bool activeSeen = (!activeFontPath || activeFontPath[0] == '\0');
+    core::VfsDirEntry entries[3]{};  // 3 * ~72 B = 216 B (< 256 B stack limit)
+    char fullPath[96]{};
+
+    for (const char* dir : dirs) {
+        if (idx >= uikit::OptionPicker::kMaxOptions) break;
+        const size_t n = vfs.listDir(dir, entries, 3u);
+        for (size_t i = 0; i < n && idx < uikit::OptionPicker::kMaxOptions; ++i) {
+            if (entries[i].isDir || !vfs::hasExtensionIgnoreCase(entries[i].name, ".rfnt")) continue;
+            if (!vfs::joinPath(dir, entries[i].name, fullPath, sizeof(fullPath))) continue;
+            if (!activeSeen && std::strcmp(activeFontPath, fullPath) == 0) activeSeen = true;
+            visit(idx, fullPath);
+            ++idx;
+        }
+    }
+    if (!activeSeen && idx < uikit::OptionPicker::kMaxOptions) {
+        visit(idx, activeFontPath);
     }
 }
 }  // namespace
@@ -735,6 +795,31 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
                 }
                 break;
+            case kDlgExternalFont:
+                if (v == 0) {
+                    ctx.config.activeFontPath[0] = '\0';
+                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                } else if (v > 0) {
+                    char picked[sizeof(ctx.config.activeFontPath)]{};
+                    visitExternalFontCandidates(ctx.vfs, ctx.config.activeFontPath,
+                                                [&](uint8_t idx, const char* path) {
+                                                    if (static_cast<int16_t>(idx) == v) {
+                                                        std::snprintf(picked, sizeof(picked), "%s", path);
+                                                    }
+                                                });
+                    if (picked[0] != '\0') {
+                        std::snprintf(ctx.config.activeFontPath, sizeof(ctx.config.activeFontPath),
+                                      "%s", picked);
+                        ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                    }
+                }
+                break;
+            case kDlgFullCleanEvery:
+                if (v >= 1 && v <= 100) {
+                    ctx.config.fullCleanEveryPages = static_cast<uint16_t>(v);
+                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                }
+                break;
             case kDlgStandby:
                 if (v >= 0 && v <= 3) {
                     ctx.config.standbyMode = static_cast<uint8_t>(v);
@@ -744,6 +829,30 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
             case kDlgAutoSleep:
                 ctx.config.autoSleepMinutes = static_cast<uint16_t>(v >= 0 ? v : 0);
                 ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                break;
+            case kDlgTimeZone:
+                if (v >= -720 && v <= 840) {
+                    ctx.config.utcOffsetMinutes = v;
+                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                }
+                break;
+            case kDlgQuickHold:
+                if (v >= 0 && v <= 2) {
+                    ctx.config.quickHoldAction = static_cast<uint8_t>(v);
+                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                }
+                break;
+            case kDlgRightKeyPin:
+                if (v >= 0 && v <= 2) {
+                    ctx.config.rightKeyPin = static_cast<uint8_t>(v);
+                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                }
+                break;
+            case kDlgBatteryCal:
+                if (v >= -500 && v <= 500) {
+                    ctx.config.batteryCalMv = v;
+                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                }
                 break;
             case kDlgAutoTurn:
                 if (v >= 0 && static_cast<size_t>(v) < services::AutoTurnController::kPresetCount) {
@@ -808,6 +917,31 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                         kDlgFontSize, tr(lang, StrId::kSettingsFontSize), sizes, 6u, cur));
                     break;
                 }
+                case SettingId::kExternalFont: {
+                    char optBuf[uikit::OptionPicker::kMaxOptions][20]{};
+                    const char* opts[uikit::OptionPicker::kMaxOptions]{};
+                    std::snprintf(optBuf[0], sizeof(optBuf[0]), "%s",
+                                  tr(lang, StrId::kSettingsFontDefault));
+                    opts[0] = optBuf[0];
+                    uint8_t count = 1u;
+                    uint8_t cur = 0u;
+                    visitExternalFontCandidates(ctx.vfs, ctx.config.activeFontPath,
+                                                [&](uint8_t idx, const char* path) {
+                                                    if (idx < uikit::OptionPicker::kMaxOptions) {
+                                                        std::snprintf(optBuf[idx], sizeof(optBuf[idx]),
+                                                                      "%s", vfs::baseName(path));
+                                                        opts[idx] = optBuf[idx];
+                                                        if (ctx.config.activeFontPath[0] != '\0' &&
+                                                            std::strcmp(ctx.config.activeFontPath, path) == 0) {
+                                                            cur = idx;
+                                                        }
+                                                        if (idx + 1u > count) count = static_cast<uint8_t>(idx + 1u);
+                                                    }
+                                                });
+                    ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::OptionPicker>(
+                        kDlgExternalFont, tr(lang, StrId::kSettingsFont), opts, count, cur));
+                    break;
+                }
                 case SettingId::kLayout:
                     ctx.config.layout = static_cast<uint8_t>((ctx.config.layout + 1u) % 4u);
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
@@ -822,6 +956,21 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     ctx.config.showSystemBar = !ctx.config.showSystemBar;
                     ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
                     ctx.compositor.invalidate(list_.rowRect(list_.selected()));
+                    break;
+                case SettingId::kKinsoku:
+                    ctx.config.enableKinsoku = !ctx.config.enableKinsoku;
+                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
+                    break;
+                case SettingId::kWordWrap:
+                    ctx.config.wrapAsciiWords = !ctx.config.wrapAsciiWords;
+                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
+                    break;
+                case SettingId::kFullCleanEvery:
+                    ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::StepperDialog>(
+                        kDlgFullCleanEvery, tr(lang, StrId::kSettingsFullClean),
+                        static_cast<int16_t>(ctx.config.fullCleanEveryPages), 1, 100, 5, "p"));
                     break;
                 case SettingId::kInvertDisplay:
                     ctx.config.invertDisplay = !ctx.config.invertDisplay;
@@ -846,6 +995,55 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::StepperDialog>(
                         kDlgAutoSleep, tr(lang, StrId::kSettingsAutoSleep),
                         static_cast<int16_t>(ctx.config.autoSleepMinutes), 0, 120, 5, "min"));
+                    break;
+                case SettingId::kLowPowerIdle:
+                    ctx.config.lowPowerIdle = !ctx.config.lowPowerIdle;
+                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
+                    break;
+                case SettingId::kTimeZone:
+                    ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::StepperDialog>(
+                        kDlgTimeZone, tr(lang, StrId::kSettingsTimeZone),
+                        ctx.config.utcOffsetMinutes, -720, 840, 30, "",
+                        uikit::StepperFormat::kUtcOffset));
+                    break;
+                case SettingId::kQuickHold: {
+                    const char* actions[] = {
+                        tr(lang, StrId::kSettingsQuickSleep),
+                        tr(lang, StrId::kSettingsQuickTransfer),
+                        tr(lang, StrId::kSettingsQuickClean),
+                    };
+                    ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::OptionPicker>(
+                        kDlgQuickHold, tr(lang, StrId::kSettingsQuickHold), actions, 3u,
+                        ctx.config.quickHoldAction < 3u ? ctx.config.quickHoldAction : 0u));
+                    break;
+                }
+                case SettingId::kRightKeyPin: {
+                    const char* pins[] = {
+                        tr(lang, StrId::kCommonAuto),
+                        "GPIO3",
+                        "GPIO5",
+                    };
+                    ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::OptionPicker>(
+                        kDlgRightKeyPin, tr(lang, StrId::kSettingsRightKeyPin), pins, 3u,
+                        ctx.config.rightKeyPin < 3u ? ctx.config.rightKeyPin : 0u));
+                    break;
+                }
+                case SettingId::kRtcChip:
+                    ctx.config.rtcChip = ctx.config.rtcChip == 0u ? 1u : 0u;
+                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
+                    break;
+                case SettingId::kBatteryCal:
+                    ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::StepperDialog>(
+                        kDlgBatteryCal, tr(lang, StrId::kSettingsBatteryCal),
+                        ctx.config.batteryCalMv, -500, 500, 10, "mV",
+                        uikit::StepperFormat::kSigned));
+                    break;
+                case SettingId::kStartupScreen:
+                    ctx.config.startupScreen = ctx.config.startupScreen == 0u ? 1u : 0u;
+                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
                     break;
                 case SettingId::kAutoTurn: {
                     char optBuf[services::AutoTurnController::kPresetCount][16]{};
@@ -945,12 +1143,15 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                                   static_cast<unsigned>(cfg_ ? cfg_->fontPixelSize : 12u),
                                   settingsLayoutLabel(cfg_ ? cfg_->layout : 0u, lang));
                     break;
-                case 1:
-                    std::snprintf(valBuf, sizeof(valBuf), "%s: %s",
-                                  tr(lang, StrId::kSettingsInvertDisplay),
+                case 1: {
+                    char cleanBuf[16]{};
+                    std::snprintf(cleanBuf, sizeof(cleanBuf), tr(lang, StrId::kCommonPagesFmt),
+                                  static_cast<unsigned>(cfg_ ? cfg_->fullCleanEveryPages : 10u));
+                    std::snprintf(valBuf, sizeof(valBuf), "%s / %s", cleanBuf,
                                   (cfg_ && cfg_->invertDisplay) ? tr(lang, StrId::kCommonOn)
                                                                 : tr(lang, StrId::kCommonOff));
                     break;
+                }
                 case 2: {
                     const uint16_t mins = cfg_ ? cfg_->autoSleepMinutes : 10u;
                     if (mins == 0u) {
@@ -962,6 +1163,9 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                     break;
                 }
                 case 3:
+                    formatUtcZone(valBuf, sizeof(valBuf), cfg_ ? cfg_->utcOffsetMinutes : 0);
+                    break;
+                case 4:
                 default:
                     std::snprintf(valBuf, sizeof(valBuf), "%s", services::i18n::localeNativeName(lang));
                     break;
@@ -981,6 +1185,14 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                 std::snprintf(valBuf, sizeof(valBuf), tr(lang, StrId::kCommonFontSizeFmt),
                               static_cast<unsigned>(cfg_ ? cfg_->fontPixelSize : 12u));
                 return {tr(lang, StrId::kSettingsFontSize), valBuf, gfx::icons::kType16, false, true};
+            case SettingId::kExternalFont:
+                if (cfg_ && cfg_->activeFontPath[0] != '\0') {
+                    std::snprintf(valBuf, sizeof(valBuf), "%.20s", vfs::baseName(cfg_->activeFontPath));
+                } else {
+                    std::snprintf(valBuf, sizeof(valBuf), "%s", tr(lang, StrId::kSettingsFontDefault));
+                }
+                return {tr(lang, StrId::kSettingsFont), valBuf, gfx::icons::kType16,
+                        cfg_ && cfg_->activeFontPath[0] != '\0', true};
             case SettingId::kLayout:
                 return {tr(lang, StrId::kSettingsLayout),
                         settingsLayoutLabel(cfg_ ? cfg_->layout : 0u, lang),
@@ -996,6 +1208,23 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                         on ? tr(lang, StrId::kCommonOn) : tr(lang, StrId::kCommonOff),
                         gfx::icons::kList16, on, false};
             }
+            case SettingId::kKinsoku: {
+                const bool on = cfg_ && cfg_->enableKinsoku;
+                return {tr(lang, StrId::kSettingsKinsoku),
+                        on ? tr(lang, StrId::kCommonOn) : tr(lang, StrId::kCommonOff),
+                        gfx::icons::kType16, on, false};
+            }
+            case SettingId::kWordWrap: {
+                const bool keep = cfg_ && cfg_->wrapAsciiWords;
+                return {tr(lang, StrId::kSettingsWordWrap),
+                        keep ? tr(lang, StrId::kSettingsWordKeep)
+                             : tr(lang, StrId::kSettingsWordSplit),
+                        gfx::icons::kType16, keep, false};
+            }
+            case SettingId::kFullCleanEvery:
+                std::snprintf(valBuf, sizeof(valBuf), tr(lang, StrId::kCommonPagesFmt),
+                              static_cast<unsigned>(cfg_ ? cfg_->fullCleanEveryPages : 10u));
+                return {tr(lang, StrId::kSettingsFullClean), valBuf, gfx::icons::kRotateCcw16, false, true};
             case SettingId::kInvertDisplay: {
                 const bool on = cfg_ && cfg_->invertDisplay;
                 return {tr(lang, StrId::kSettingsInvertDisplay),
@@ -1024,6 +1253,38 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                               static_cast<unsigned>(mins));
                 return {tr(lang, StrId::kSettingsAutoSleep), valBuf, gfx::icons::kClock16, false, true};
             }
+            case SettingId::kLowPowerIdle: {
+                const bool on = cfg_ && cfg_->lowPowerIdle;
+                return {tr(lang, StrId::kSettingsLowPowerIdle),
+                        on ? tr(lang, StrId::kCommonOn) : tr(lang, StrId::kCommonOff),
+                        gfx::icons::kPower16, on, false};
+            }
+            case SettingId::kTimeZone:
+                formatUtcZone(valBuf, sizeof(valBuf), cfg_ ? cfg_->utcOffsetMinutes : 0);
+                return {tr(lang, StrId::kSettingsTimeZone), valBuf, gfx::icons::kClock16, false, true};
+            case SettingId::kQuickHold:
+                return {tr(lang, StrId::kSettingsQuickHold),
+                        settingsQuickHoldLabel(cfg_ ? cfg_->quickHoldAction : 0u, lang),
+                        gfx::icons::kPower16, false, true};
+            case SettingId::kRightKeyPin:
+                return {tr(lang, StrId::kSettingsRightKeyPin),
+                        settingsRightKeyPinLabel(cfg_ ? cfg_->rightKeyPin : 0u, lang),
+                        gfx::icons::kInfo16, false, true};
+            case SettingId::kRtcChip:
+                return {tr(lang, StrId::kSettingsRtcChip),
+                        (cfg_ && cfg_->rtcChip == 1u) ? "RX8025T" : "BL8025T",
+                        gfx::icons::kClock16, false, false};
+            case SettingId::kBatteryCal: {
+                const int16_t mv = cfg_ ? cfg_->batteryCalMv : 0;
+                std::snprintf(valBuf, sizeof(valBuf), mv > 0 ? "+%d mV" : "%d mV", static_cast<int>(mv));
+                return {tr(lang, StrId::kSettingsBatteryCal), valBuf, gfx::icons::kPower16, mv != 0, true};
+            }
+            case SettingId::kStartupScreen:
+                return {tr(lang, StrId::kSettingsStartupScreen),
+                        (cfg_ && cfg_->startupScreen == 1u)
+                            ? tr(lang, StrId::kSettingsStartupReader)
+                            : tr(lang, StrId::kSettingsStartupLauncher),
+                        gfx::icons::kBookOpen16, false, false};
             case SettingId::kAutoTurn: {
                 const uint16_t sec = autoTurn_ ? autoTurn_->intervalSeconds() : 0u;
                 if (sec == 0u) {

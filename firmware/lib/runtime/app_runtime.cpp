@@ -435,6 +435,7 @@ void AppRuntime::processCommands() {
                                            services::i18n::StrId::kErrorSaveFailed),
                         state_.nowMs, 2200u);
                 }
+                if (hooks_.onConfigChanged) hooks_.onConfigChanged(hooks_.userData);
                 syncScreenChrome(false);
                 break;
             case core::CommandType::kResetConfig:
@@ -447,6 +448,7 @@ void AppRuntime::processCommands() {
                                            services::i18n::StrId::kErrorSaveFailed),
                         state_.nowMs, 2200u);
                 }
+                if (hooks_.onConfigChanged) hooks_.onConfigChanged(hooks_.userData);
                 syncScreenChrome(true);
                 break;
             case core::CommandType::kClearCache:

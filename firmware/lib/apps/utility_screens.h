@@ -69,16 +69,27 @@ class SettingsScreen final : public runtime::IScreen {
 public:
     enum class SettingId : uint8_t {
         kFontSize = 0,
+        kExternalFont,
         kLayout,
         kOrientation,
         kSystemBar,
+        kKinsoku,
+        kWordWrap,
         kAutoTurn,
+        kFullCleanEvery,
         kInvertDisplay,
         kManualClean,
         kStorageClear,
         kStandbyMode,
         kAutoSleep,
+        kLowPowerIdle,
+        kTimeZone,
+        kQuickHold,
+        kRightKeyPin,
+        kRtcChip,
+        kBatteryCal,
         kLanguage,
+        kStartupScreen,
         kClearCache,
         kDeviceInfo,
         kResetDefaults,
@@ -95,7 +106,7 @@ public:
                 core::Rect viewport, core::Rect damage) override;
 
 private:
-    static constexpr uint8_t kGroupCount = 4u;
+    static constexpr uint8_t kGroupCount = 5u;
     static constexpr uint16_t kDlgLanguage = 400u;
     static constexpr uint16_t kDlgFontSize = 401u;
     static constexpr uint16_t kDlgStandby = 402u;
@@ -104,6 +115,12 @@ private:
     static constexpr uint16_t kDlgStorageClear = 405u;
     static constexpr uint16_t kDlgAutoTurn = 406u;
     static constexpr uint16_t kDlgDeviceInfo = 407u;
+    static constexpr uint16_t kDlgExternalFont = 408u;
+    static constexpr uint16_t kDlgFullCleanEvery = 409u;
+    static constexpr uint16_t kDlgTimeZone = 410u;
+    static constexpr uint16_t kDlgQuickHold = 411u;
+    static constexpr uint16_t kDlgRightKeyPin = 412u;
+    static constexpr uint16_t kDlgBatteryCal = 413u;
 
     uint16_t activeItemCount() const;
     SettingId settingAt(uint16_t index) const;

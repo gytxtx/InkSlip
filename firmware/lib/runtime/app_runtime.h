@@ -29,6 +29,7 @@ struct RuntimeHooks {
     bool (*onSyncUtcSeconds)(void* userData, uint32_t utcSeconds) = nullptr;
     bool (*onScreenSnapshot)(void* userData, const uint8_t*& data, size_t& bytes,
                              uint16_t& width, uint16_t& height) = nullptr;
+    void (*onConfigChanged)(void* userData) = nullptr;
 };
 
 // Unified zero-heap ScreenStack + Event/Command runtime shared identically by embedded & native_sim (ADR-0004).

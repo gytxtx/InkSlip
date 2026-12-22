@@ -388,14 +388,33 @@ bool OptionPicker::onAction(core::Action action, core::DialogResultData& outResu
 }
 
 // --- 4. StepperDialog ---
+namespace {
+void formatStepperValue(char* out, size_t cap, int16_t v, StepperFormat fmt, bool utcPrefix) {
+    if (fmt == StepperFormat::kUtcOffset) {
+        const unsigned mag = v < 0 ? static_cast<unsigned>(-v) : static_cast<unsigned>(v);
+        const char sign = v < 0 ? '-' : '+';
+        if (utcPrefix) {
+            std::snprintf(out, cap, "UTC%c%02u:%02u", sign, mag / 60u, mag % 60u);
+        } else {
+            std::snprintf(out, cap, "%c%02u:%02u", sign, mag / 60u, mag % 60u);
+        }
+    } else if (fmt == StepperFormat::kSigned && v > 0) {
+        std::snprintf(out, cap, "+%d", static_cast<int>(v));
+    } else {
+        std::snprintf(out, cap, "%d", static_cast<int>(v));
+    }
+}
+}  // namespace
+
 StepperDialog::StepperDialog(uint16_t requestId, const char* title,
                              int16_t initialValue, int16_t minVal, int16_t maxVal,
-                             int16_t step, const char* unit)
+                             int16_t step, const char* unit, StepperFormat format)
     : requestId_(requestId),
       value_(initialValue),
       min_(minVal),
       max_(maxVal >= minVal ? maxVal : minVal),
-      step_(step > 0 ? step : 1) {
+      step_(step > 0 ? step : 1),
+      format_(format) {
     if (value_ < min_) value_ = min_;
     if (value_ > max_) value_ = max_;
     std::snprintf(title_, sizeof(title_), "%s", title ? title : "");
@@ -412,7 +431,7 @@ void StepperDialog::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const bool large = viewport.h >= 200;
 
     char numBuf[16];
-    std::snprintf(numBuf, sizeof(numBuf), "%d", static_cast<int>(value_));
+    formatStepperValue(numBuf, sizeof(numBuf), value_, format_, true);
 
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
@@ -448,8 +467,8 @@ void StepperDialog::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     // Min/max labels flanking the halftone progress bar.
     char minStr[12];
     char maxStr[12];
-    std::snprintf(minStr, sizeof(minStr), "%d", static_cast<int>(min_));
-    std::snprintf(maxStr, sizeof(maxStr), "%d", static_cast<int>(max_));
+    formatStepperValue(minStr, sizeof(minStr), min_, format_, false);
+    formatStepperValue(maxStr, sizeof(maxStr), max_, format_, false);
     const uint16_t minW = font.measureText(minStr);
     const uint16_t maxW = font.measureText(maxStr);
     const int16_t labelY = static_cast<int16_t>(barY - 2);

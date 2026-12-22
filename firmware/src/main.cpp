@@ -468,6 +468,10 @@ core::Status handleSleep(void*, core::SleepReason reason, bool clearScreen) {
 
 void handleReboot(void*) { platform::reboot(); }
 
+void handleConfigChanged(void*) {
+    gInput.setRightKeyMode(gRuntime.config().rightKeyPin);
+}
+
 }  // namespace
 
 void setup() {
@@ -493,6 +497,7 @@ void setup() {
     hooks.onSyncUtcSeconds = syncUtcSeconds;
     hooks.onScreenSnapshot = screenSnapshot;
     hooks.onReboot = handleReboot;
+    hooks.onConfigChanged = handleConfigChanged;
 
     gRuntime.init(&gVfs, board::kBoardCaps, hooks);
     gRuntime.setTelemetry(&gTelemetry);

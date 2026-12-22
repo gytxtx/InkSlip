@@ -7,6 +7,7 @@
 #include "apps_registry.h"
 #include "book_repository.h"
 #include "canvas.h"
+#include "config_store.h"
 #include "emergency_font.h"
 #include "fhs_paths.h"
 #include "font_renderer.h"
@@ -279,11 +280,11 @@ void test_i18n_ui_switching_and_reader_experience_features() {
 
     rt.start(canvas.bounds(), 1000u);
 
-    // 1. Switch locale in SettingsScreen (default zh-CN -> en) via System group (group 3, item 0 = Language)
+    // 1. Switch locale in SettingsScreen (default zh-CN -> en) via System group (group 4, item 0 = Language)
     rt.commands().push(core::Command::pushApp(core::AppId::kSettings));
     rt.processCommands();
     TEST_ASSERT_EQUAL_STRING("设置", rt.topScreen()->barTitle());
-    rt.dispatchEvent(core::Event::makeAction(core::Action::kPrev, 1050u));     // wrap 0 -> 3 (System)
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kPrev, 1050u));     // wrap 0 -> 4 (System)
     rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1080u));  // enter System group
     TEST_ASSERT_EQUAL_STRING("系统", rt.topScreen()->barTitle());
     // Item 0 in System group is Language -> Confirm opens OptionPicker -> Next selects English -> Confirm saves
@@ -396,9 +397,144 @@ void test_i18n_ui_switching_and_reader_experience_features() {
                             static_cast<uint8_t>(checkDoc.encoding()));
 }
 
+void test_settings_screen_exposes_all_configurable_options() {
+    SimBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    TEST_ASSERT_TRUE(vfs.mkdir("/fonts"));
+    const uint8_t dummyFont[16]{};
+    TEST_ASSERT_TRUE(vfs.writeAll("/fonts/custom12.rfnt", dummyFont, sizeof(dummyFont)));
+
+    int configChangedCalls = 0;
+    runtime::RuntimeHooks hooks{};
+    hooks.userData = &configChangedCalls;
+    hooks.onConfigChanged = [](void* ud) { ++(*static_cast<int*>(ud)); };
+
+    runtime::AppRuntime rt;
+    rt.init(&vfs, core::kCapWifi | core::kCapRtc | core::kCapTempHumi, hooks);
+    apps::registerAllApps(rt);
+
+    static gfx::StaticFramebuffer<296, 128> fb;
+    gfx::Canvas canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    NullPanel panel;
+
+    rt.start(canvas.bounds(), 1000u);
+    rt.commands().push(core::Command::pushApp(core::AppId::kSettings));
+    rt.processCommands();
+    rt.render(canvas, font, panel);
+
+    uint32_t t = 1100u;
+    auto act = [&](core::Action a) {
+        t += 50u;
+        rt.dispatchEvent(core::Event::makeAction(a, t));
+        rt.render(canvas, font, panel);
+    };
+
+    // Group 0: Reading & Type
+    act(core::Action::kConfirm);  // Enter Reading group (item 0 = FontSize)
+    act(core::Action::kNext);     // item 1 = ExternalFont
+    act(core::Action::kConfirm);  // Open OptionPicker (0=Default, 1=custom12.rfnt)
+    act(core::Action::kNext);     // Select custom12.rfnt
+    act(core::Action::kConfirm);  // Apply
+    TEST_ASSERT_EQUAL_STRING("/fonts/custom12.rfnt", rt.config().activeFontPath);
+    // Skip Layout(2), Orientation(3), SystemBar(4) -> Kinsoku(5)
+    act(core::Action::kNext);
+    act(core::Action::kNext);
+    act(core::Action::kNext);
+    act(core::Action::kNext);
+    act(core::Action::kConfirm);  // Toggle enableKinsoku true -> false
+    TEST_ASSERT_FALSE(rt.config().enableKinsoku);
+    act(core::Action::kNext);     // item 6 = WordWrap
+    act(core::Action::kConfirm);  // Toggle wrapAsciiWords true -> false
+    TEST_ASSERT_FALSE(rt.config().wrapAsciiWords);
+    act(core::Action::kBack);     // Back to root (selected = 0)
+
+    // Group 1: Display
+    act(core::Action::kNext);     // Select Display group (1)
+    act(core::Action::kConfirm);  // Enter Display group (item 0 = FullCleanEvery)
+    act(core::Action::kConfirm);  // Open StepperDialog (default 10, step 5)
+    act(core::Action::kNext);     // 10 -> 15
+    act(core::Action::kConfirm);  // Save
+    TEST_ASSERT_EQUAL_UINT16(15u, rt.config().fullCleanEveryPages);
+    act(core::Action::kBack);     // Back to root (selected = 1)
+
+    // Group 2: Power & Standby
+    act(core::Action::kNext);     // Select Power group (2)
+    act(core::Action::kConfirm);  // Enter Power group (item 0 = StandbyMode)
+    act(core::Action::kNext);     // item 1 = AutoSleep
+    act(core::Action::kNext);     // item 2 = LowPowerIdle
+    act(core::Action::kConfirm);  // Toggle lowPowerIdle true -> false
+    TEST_ASSERT_FALSE(rt.config().lowPowerIdle);
+    act(core::Action::kBack);     // Back to root (selected = 2)
+
+    // Group 3: Time & Hardware
+    act(core::Action::kNext);     // Select Time & Hardware group (3)
+    act(core::Action::kConfirm);  // Enter Time & Hardware (item 0 = TimeZone)
+    act(core::Action::kConfirm);  // Open StepperDialog (default 0, step 30, kUtcOffset)
+    act(core::Action::kNext);     // 0 -> +30
+    act(core::Action::kNext);     // +30 -> +60
+    act(core::Action::kConfirm);  // Save UTC+01:00
+    TEST_ASSERT_EQUAL_INT16(60, rt.config().utcOffsetMinutes);
+
+    act(core::Action::kNext);     // item 1 = QuickHold
+    act(core::Action::kConfirm);  // Open OptionPicker (0=Sleep, 1=Transfer, 2=FullClean)
+    act(core::Action::kNext);     // Transfer
+    act(core::Action::kConfirm);  // Save
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::QuickHoldAction::kTransfer),
+                            rt.config().quickHoldAction);
+
+    act(core::Action::kNext);     // item 2 = RightKeyPin
+    act(core::Action::kConfirm);  // Open OptionPicker (0=Auto, 1=GPIO3, 2=GPIO5)
+    act(core::Action::kNext);     // GPIO3
+    act(core::Action::kConfirm);  // Save
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::RightKeyPin::kGpio3),
+                            rt.config().rightKeyPin);
+
+    act(core::Action::kNext);     // item 3 = RtcChip
+    act(core::Action::kConfirm);  // Toggle BL8025T -> RX8025T
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::RtcChip::kRx8025t),
+                            rt.config().rtcChip);
+
+    act(core::Action::kNext);     // item 4 = BatteryCal
+    act(core::Action::kConfirm);  // Open StepperDialog (default 0, step 10, kSigned)
+    act(core::Action::kPrev);     // 0 -> -10
+    act(core::Action::kConfirm);  // Save
+    TEST_ASSERT_EQUAL_INT16(-10, rt.config().batteryCalMv);
+    act(core::Action::kBack);     // Back to root (selected = 3)
+
+    // Group 4: System
+    act(core::Action::kNext);     // Select System group (4)
+    act(core::Action::kConfirm);  // Enter System group (item 0 = Language)
+    act(core::Action::kNext);     // item 1 = StartupScreen
+    act(core::Action::kConfirm);  // Toggle Launcher -> Reader
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::StartupScreen::kReader),
+                            rt.config().startupScreen);
+
+    TEST_ASSERT_GREATER_OR_EQUAL_INT(10, configChangedCalls);
+
+    // Verify all changes persisted to /etc/config.cfg
+    services::Config loaded{};
+    services::configInitDefaults(loaded);
+    TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, loaded));
+    TEST_ASSERT_EQUAL_STRING("/fonts/custom12.rfnt", loaded.activeFontPath);
+    TEST_ASSERT_FALSE(loaded.enableKinsoku);
+    TEST_ASSERT_FALSE(loaded.wrapAsciiWords);
+    TEST_ASSERT_EQUAL_UINT16(15u, loaded.fullCleanEveryPages);
+    TEST_ASSERT_FALSE(loaded.lowPowerIdle);
+    TEST_ASSERT_EQUAL_INT16(60, loaded.utcOffsetMinutes);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::QuickHoldAction::kTransfer), loaded.quickHoldAction);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::RightKeyPin::kGpio3), loaded.rightKeyPin);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::RtcChip::kRx8025t), loaded.rtcChip);
+    TEST_ASSERT_EQUAL_INT16(-10, loaded.batteryCalMv);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::StartupScreen::kReader), loaded.startupScreen);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_all_7_apps_navigation_and_standby_on_dual_viewports);
     RUN_TEST(test_i18n_ui_switching_and_reader_experience_features);
+    RUN_TEST(test_settings_screen_exposes_all_configurable_options);
     return UNITY_END();
 }

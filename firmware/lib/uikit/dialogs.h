@@ -78,12 +78,19 @@ private:
     char options_[kMaxOptions][20]{};
 };
 
+enum class StepperFormat : uint8_t {
+    kInteger = 0,
+    kSigned,
+    kUtcOffset,
+};
+
 // 4. StepperDialog: numeric value editor with min/max/step and optional unit suffix.
 class StepperDialog final : public compositor::IOverlay {
 public:
     StepperDialog(uint16_t requestId, const char* title,
                   int16_t initialValue, int16_t minVal, int16_t maxVal,
-                  int16_t step = 1, const char* unit = "");
+                  int16_t step = 1, const char* unit = "",
+                  StepperFormat format = StepperFormat::kInteger);
 
     core::Rect bounds(core::Rect viewport) const override;
     void render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
@@ -96,6 +103,7 @@ private:
     int16_t min_ = 0;
     int16_t max_ = 100;
     int16_t step_ = 1;
+    StepperFormat format_ = StepperFormat::kInteger;
     char title_[32]{};
     char unit_[12]{};
 };
