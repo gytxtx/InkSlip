@@ -542,7 +542,7 @@ void setup() {
     const uint32_t sdStart = millis();
     applySdConfiguration();
     const uint32_t sdMs = millis() - sdStart;
-    (void)gRuntime.reloadUiFont(true, true);  // pick up UI font stored on SD
+    (void)gRuntime.reloadUiFont(true);  // pick up a UI font stored on SD if initial open failed
     const bool fresh = gLittleFs.isMounted() && !gVfs.exists(vfs::kConfigPath) &&
                        !gVfs.exists(vfs::kConfigBackupPath);
     const bool configOk = fresh ? services::ConfigStore::save(gVfs, gRuntime.config())

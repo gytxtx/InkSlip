@@ -26,8 +26,9 @@ bool loadSingleFile(const vfs::MountTable& vfs, const char* path, Config* out, u
 
     if (out) configInitDefaults(*out, false);
 
-    // Stack-safe streaming parser: 64 B chunk buffer + 160 B line buffer (<= 224 B total).
-    uint8_t chunk[64];
+    // Stack-safe streaming parser: 128 B chunk buffer + 160 B line buffer (<= 288 B total).
+    // Larger chunks halve LittleFS open/seek/read cycles compared with 64 B reads.
+    uint8_t chunk[128];
     char line[160];
     size_t lineLen = 0;
     bool lineOverflow = false;
