@@ -108,19 +108,23 @@ void test_config_parse_format_and_validation() {
     TEST_ASSERT_FALSE(services::configParseField(cfg, ssidIdx, "bad\rline"));
     TEST_ASSERT_FALSE(services::configParseField(cfg, ssidIdx, "012345678901234567890123456789012"));  // 33 chars
 
-    // Preserve network & last book on reset
+    // Preserve locale, network credentials and last book on reset
+    const size_t localeIdx = services::findConfigField("locale");
     const size_t bookIdx = services::findConfigField("lastBookPath");
     const size_t offIdx = services::findConfigField("lastBookOffset");
+    TEST_ASSERT_TRUE(services::configParseField(cfg, localeIdx, "en"));
     TEST_ASSERT_TRUE(services::configParseField(cfg, bookIdx, "/mnt/sd/books/demo.txt"));
     TEST_ASSERT_TRUE(services::configParseField(cfg, offIdx, "4096"));
     services::configInitDefaults(cfg, true);
     TEST_ASSERT_EQUAL_UINT8(12u, cfg.fontPixelSize);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LocaleId::kEn), cfg.locale);
     TEST_ASSERT_EQUAL_STRING("InkSlip-AP", cfg.wifiSsid);
     TEST_ASSERT_EQUAL_STRING("/mnt/sd/books/demo.txt", cfg.lastBookPath);
     TEST_ASSERT_EQUAL_UINT32(4096u, cfg.lastBookOffset);
 
     // Full reset clears preserved fields too
     services::configInitDefaults(cfg, false);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::LocaleId::kZhCn), cfg.locale);
     TEST_ASSERT_EQUAL_STRING("", cfg.wifiSsid);
     TEST_ASSERT_EQUAL_STRING("", cfg.lastBookPath);
     TEST_ASSERT_EQUAL_UINT32(0u, cfg.lastBookOffset);

@@ -96,7 +96,7 @@ static const ConfigFieldMeta kFieldMeta[] INKSLIP_PROGMEM = {
     {"rtcChip", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, rtcChip)), 0, 2u, kChoices_rtcChip, nullptr, 0u},
     {"rightKeyPin", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, rightKeyPin)), 0, 3u, kChoices_rightKeyPin, nullptr, 0u},
     {"batteryCalMv", ConfigAccess::kPublic, ConfigType::kI16, 0u, static_cast<uint16_t>(offsetof(Config, batteryCalMv)), -500, 500u, nullptr, nullptr, 0u},
-    {"locale", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, locale)), 0, 2u, kChoices_locale, nullptr, 0u},
+    {"locale", ConfigAccess::kPublic, ConfigType::kChoice, 1u, static_cast<uint16_t>(offsetof(Config, locale)), 0, 2u, kChoices_locale, nullptr, 0u},
     {"utcOffsetMinutes", ConfigAccess::kPublic, ConfigType::kI16, 0u, static_cast<uint16_t>(offsetof(Config, utcOffsetMinutes)), -720, 840u, nullptr, nullptr, 0u},
     {"autoTurnSeconds", ConfigAccess::kPublic, ConfigType::kU8, 0u, static_cast<uint16_t>(offsetof(Config, autoTurnSeconds)), 0, 120u, nullptr, kAllowed_autoTurnSeconds, 24u},
     {"clock12Hour", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, clock12Hour)), 0, 1u, nullptr, nullptr, 0u},
@@ -169,7 +169,7 @@ size_t findConfigField(const char* id) {
     return kConfigFieldCount;
 }
 
-void configInitDefaults(Config& cfg, bool preserveNetworkAndBook) {
+void configInitDefaults(Config& cfg, bool preserveUserState) {
     cfg.fontPixelSize = 12u;
     cfg.layout = 0u;
     cfg.orientation = 0u;
@@ -189,7 +189,9 @@ void configInitDefaults(Config& cfg, bool preserveNetworkAndBook) {
     cfg.rtcChip = 0u;
     cfg.rightKeyPin = 0u;
     cfg.batteryCalMv = 0;
-    cfg.locale = 0u;
+    if (!preserveUserState) {
+        cfg.locale = 0u;
+    }
     cfg.utcOffsetMinutes = 0;
     cfg.autoTurnSeconds = 0u;
     cfg.clock12Hour = false;
@@ -203,16 +205,16 @@ void configInitDefaults(Config& cfg, bool preserveNetworkAndBook) {
     cfg.showBarBattery = true;
     cfg.lastApp = 0u;
     std::memset(cfg.ntpServer, 0, sizeof(cfg.ntpServer));
-    if (!preserveNetworkAndBook) {
+    if (!preserveUserState) {
         std::memset(cfg.wifiSsid, 0, sizeof(cfg.wifiSsid));
     }
-    if (!preserveNetworkAndBook) {
+    if (!preserveUserState) {
         std::memset(cfg.wifiPass, 0, sizeof(cfg.wifiPass));
     }
-    if (!preserveNetworkAndBook) {
+    if (!preserveUserState) {
         std::memset(cfg.lastBookPath, 0, sizeof(cfg.lastBookPath));
     }
-    if (!preserveNetworkAndBook) {
+    if (!preserveUserState) {
         cfg.lastBookOffset = 0u;
     }
 }

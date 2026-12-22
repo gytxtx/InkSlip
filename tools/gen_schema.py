@@ -410,7 +410,7 @@ def generate_fw_config_h(cfg: dict[str, Any]) -> str:
         "size_t configFieldCount();",
         "ConfigFieldMeta configFieldAt(size_t index);",
         "size_t findConfigField(const char* id);",
-        "void configInitDefaults(Config& cfg, bool preserveNetworkAndBook = false);",
+        "void configInitDefaults(Config& cfg, bool preserveUserState = false);",
         "bool configFormatField(const Config& cfg, size_t index, char* out, size_t capacity);",
         "bool configParseField(Config& cfg, size_t index, const char* value);",
         "",
@@ -544,7 +544,7 @@ def generate_fw_config_cpp(cfg: dict[str, Any]) -> str:
         "    return kConfigFieldCount;",
         "}",
         "",
-        "void configInitDefaults(Config& cfg, bool preserveNetworkAndBook) {",
+        "void configInitDefaults(Config& cfg, bool preserveUserState) {",
     ])
 
     # Emit default initialization per field without allocating a Config on stack
@@ -554,7 +554,7 @@ def generate_fw_config_cpp(cfg: dict[str, Any]) -> str:
         preserve = bool(f.get("preserveOnReset"))
         indent = "        " if preserve else "    "
         if preserve:
-            lines.append("    if (!preserveNetworkAndBook) {")
+            lines.append("    if (!preserveUserState) {")
         if ftype == "text":
             default_str = f["default"]
             if default_str == "":

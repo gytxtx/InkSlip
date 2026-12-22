@@ -161,7 +161,7 @@ export const CONFIG_FIELD_SPECS: readonly ConfigFieldSpec[] = [
   { id: "rtcChip", type: "choice", access: "public", group: "hardware", defaultValue: "bl8025t", choices: ["bl8025t", "rx8025t"] },
   { id: "rightKeyPin", type: "choice", access: "public", group: "hardware", defaultValue: "auto", choices: ["auto", "gpio3", "gpio5"] },
   { id: "batteryCalMv", type: "i16", access: "public", group: "hardware", defaultValue: 0, min: -500, max: 500 },
-  { id: "locale", type: "choice", access: "public", group: "system", defaultValue: "zh-CN", choices: ["zh-CN", "en"] },
+  { id: "locale", type: "choice", access: "public", group: "system", defaultValue: "zh-CN", choices: ["zh-CN", "en"], preserveOnReset: true },
   { id: "utcOffsetMinutes", type: "i16", access: "public", group: "time", defaultValue: 0, min: -720, max: 840 },
   { id: "autoTurnSeconds", type: "u8", access: "public", group: "reading", defaultValue: 0, min: 0, max: 120, allowedValues: [0, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120] },
   { id: "clock12Hour", type: "bool", access: "public", group: "time", defaultValue: false },

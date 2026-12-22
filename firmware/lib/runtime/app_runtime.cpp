@@ -373,6 +373,20 @@ void AppRuntime::handleQuickHold() {
     }
 }
 
+bool AppRuntime::enterTransferMode() {
+    if (state_.transferActive) return true;
+    const auto* mod = registry_.find(core::AppId::kTransfer);
+    if (!mod || !pushScreen(mod->screen, false)) return false;
+    state_.transferActive = true;
+    powerState_ = services::PowerState::kTransfer;
+    if (vfs_ && vfs_->isMounted(vfs::kSdMountPoint)) {
+        (void)vfs_->setReadOnly(vfs::kSdMountPoint, false);
+    }
+    syncSystemBar();
+    if (hooks_.onEnterTransfer) hooks_.onEnterTransfer(hooks_.userData);
+    return true;
+}
+
 void AppRuntime::dispatchEvent(const core::Event& ev) {
     if (ev.timestampMs > 0u) state_.nowMs = ev.timestampMs;
     syncOverlayOwner();
@@ -448,16 +462,7 @@ void AppRuntime::processCommands() {
         switch (cmd.type) {
             case core::CommandType::kPushApp:
                 if (cmd.appId == core::AppId::kTransfer) {
-                    if (state_.transferActive) break;
-                    const auto* tr = registry_.find(core::AppId::kTransfer);
-                    if (!tr || !pushScreen(tr->screen, false)) break;
-                    state_.transferActive = true;
-                    powerState_ = services::PowerState::kTransfer;
-                    if (vfs_ && vfs_->isMounted(vfs::kSdMountPoint)) {
-                        (void)vfs_->setReadOnly(vfs::kSdMountPoint, false);
-                    }
-                    syncSystemBar();
-                    if (hooks_.onEnterTransfer) hooks_.onEnterTransfer(hooks_.userData);
+                    (void)enterTransferMode();
                 } else if (const auto* mod = registry_.find(cmd.appId)) {
                     (void)pushScreen(mod->screen, false);
                 } else {
@@ -565,19 +570,9 @@ void AppRuntime::processCommands() {
                                        services::i18n::StrId::kSettingsCacheCleared),
                     state_.nowMs, 1800u);
                 break;
-            case core::CommandType::kEnterTransfer: {
-                if (state_.transferActive) break;
-                const auto* tr = registry_.find(core::AppId::kTransfer);
-                if (!tr || !pushScreen(tr->screen, false)) break;
-                state_.transferActive = true;
-                powerState_ = services::PowerState::kTransfer;
-                if (vfs_ && vfs_->isMounted(vfs::kSdMountPoint)) {
-                    (void)vfs_->setReadOnly(vfs::kSdMountPoint, false);
-                }
-                syncSystemBar();
-                if (hooks_.onEnterTransfer) hooks_.onEnterTransfer(hooks_.userData);
+            case core::CommandType::kEnterTransfer:
+                (void)enterTransferMode();
                 break;
-            }
             case core::CommandType::kExitTransfer:
                 if (vfs_) (void)vfs_->setReadOnly(vfs::kSdMountPoint, true);
                 if (state_.transferActive) {

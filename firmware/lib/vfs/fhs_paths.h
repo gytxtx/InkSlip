@@ -10,8 +10,11 @@ namespace vfs {
 
 //精简 Linux FHS 路径规范 (ADR-0009)
 inline constexpr char kConfigPath[] = "/etc/config.cfg";
+inline constexpr char kConfigTmpPath[] = "/etc/config.cfg.tmp";
+inline constexpr char kConfigBackupPath[] = "/etc/config.cfg.bak";
 inline constexpr char kSystemFontsDir[] = "/usr/fonts";
 inline constexpr char kSystemDefaultFont[] = "/usr/fonts/fusion12.rfnt";
+inline constexpr char kSystemDefaultFontTmp[] = "/usr/fonts/.fusion12.tmp";
 inline constexpr char kStateDir[] = "/var/state";
 inline constexpr char kBookStateDir[] = "/var/state/books";
 inline constexpr char kWeatherStatePath[] = "/var/state/weather.bin";
@@ -21,9 +24,11 @@ inline constexpr char kCacheDir[] = "/var/cache";
 inline constexpr char kPageIndexDir[] = "/var/cache/idx";
 inline constexpr char kBooksDir[] = "/books";
 inline constexpr char kFontsDir[] = "/fonts";
+inline constexpr char kFontsDefaultFont[] = "/fonts/fusion12.rfnt";
 inline constexpr char kSdMountPoint[] = "/mnt/sd";
 inline constexpr char kSdBooksDir[] = "/mnt/sd/books";
 inline constexpr char kSdFontsDir[] = "/mnt/sd/fonts";
+inline constexpr char kSdDefaultFont[] = "/mnt/sd/fonts/fusion12.rfnt";
 
 // Normalize a VFS path into canonical form:
 // - Must start with '/' (or relative is rejected)

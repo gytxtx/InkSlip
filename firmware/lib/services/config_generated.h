@@ -147,7 +147,7 @@ inline constexpr size_t kConfigFieldCount = 37u;
 size_t configFieldCount();
 ConfigFieldMeta configFieldAt(size_t index);
 size_t findConfigField(const char* id);
-void configInitDefaults(Config& cfg, bool preserveNetworkAndBook = false);
+void configInitDefaults(Config& cfg, bool preserveUserState = false);
 bool configFormatField(const Config& cfg, size_t index, char* out, size_t capacity);
 bool configParseField(Config& cfg, size_t index, const char* value);
 

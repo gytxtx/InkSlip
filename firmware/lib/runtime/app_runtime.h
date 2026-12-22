@@ -125,6 +125,7 @@ private:
     void syncScreenChrome(bool fullClean);
     void syncSystemBar();
     void handleQuickHold();
+    bool enterTransferMode();
 
     vfs::MountTable* vfs_ = nullptr;
     uint32_t maxTaskUs_ = 0u;

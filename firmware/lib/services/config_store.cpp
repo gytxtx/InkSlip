@@ -169,9 +169,7 @@ bool ConfigStore::load(const vfs::MountTable& vfs, Config& out) {
     if (loadSingleFile(vfs, vfs::kConfigPath, &out)) {
         return true;
     }
-    char bakPath[48];
-    std::snprintf(bakPath, sizeof(bakPath), "%s.bak", vfs::kConfigPath);
-    if (loadSingleFile(vfs, bakPath, &out)) {
+    if (loadSingleFile(vfs, vfs::kConfigBackupPath, &out)) {
         return true;
     }
     configInitDefaults(out, false);
@@ -179,27 +177,22 @@ bool ConfigStore::load(const vfs::MountTable& vfs, Config& out) {
 }
 
 bool ConfigStore::save(vfs::MountTable& vfs, const Config& cfg) {
-    char tmpPath[48];
-    char bakPath[48];
-    std::snprintf(tmpPath, sizeof(tmpPath), "%s.tmp", vfs::kConfigPath);
-    std::snprintf(bakPath, sizeof(bakPath), "%s.bak", vfs::kConfigPath);
-
     uint32_t crc = 0;
-    if (!writeTempConfig(vfs, tmpPath, cfg, crc)) {
+    if (!writeTempConfig(vfs, vfs::kConfigTmpPath, cfg, crc)) {
         return false;
     }
 
     // Check the closed file before touching either durable copy. Never rotate
     // a corrupt primary over the last valid backup. LittleFS rename replaces atomically.
     uint32_t stored = 0;
-    if (!loadSingleFile(vfs, tmpPath, nullptr, &stored) || stored != crc ||
+    if (!loadSingleFile(vfs, vfs::kConfigTmpPath, nullptr, &stored) || stored != crc ||
         (loadSingleFile(vfs, vfs::kConfigPath, nullptr) &&
-         !vfs.rename(vfs::kConfigPath, bakPath))) {
-        vfs.remove(tmpPath);
+         !vfs.rename(vfs::kConfigPath, vfs::kConfigBackupPath))) {
+        vfs.remove(vfs::kConfigTmpPath);
         return false;
     }
-    if (!vfs.rename(tmpPath, vfs::kConfigPath)) {
-        vfs.remove(tmpPath);
+    if (!vfs.rename(vfs::kConfigTmpPath, vfs::kConfigPath)) {
+        vfs.remove(vfs::kConfigTmpPath);
         return false;
     }
     return true;

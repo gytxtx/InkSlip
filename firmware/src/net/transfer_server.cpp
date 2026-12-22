@@ -68,10 +68,9 @@ uint32_t randomForAuth(void*) { return platform::randomU32(); }
 
 // Surfaces a failed start / SoftAP fallback: toast and leave TransferMode via the command queue.
 void reportFailure(runtime::AppRuntime& rt, uint32_t nowMs) {
-    char msg[24];
-    INKSLIP_PGM_STRNCPY(msg, PSTR("Wi-Fi start failed"), sizeof(msg));
-    msg[sizeof(msg) - 1u] = '\0';
-    rt.compositor().showToast(msg, nowMs, 3000u);
+    using namespace services::i18n;
+    rt.compositor().showToast(tr(langFromConfig(rt.config().locale), StrId::kTransferStartFailed),
+                              nowMs, 3000u);
     rt.commands().push(core::Command::simple(core::CommandType::kExitTransfer));
 }
 
@@ -153,7 +152,10 @@ public:
         uploadAuthorized_ = false;
         uploadFailed_ = false;
         uploadPath_[0] = '\0';
-        wallpaperWriter_ = nullptr;
+        if (wallpaperWriter_) {
+            wallpaperWriter_->abort();
+            wallpaperWriter_ = nullptr;
+        }
         wallpaperBytes_ = 0u;
         wallpaperFailed_ = false;
         otaAuthorized_ = false;
@@ -195,10 +197,7 @@ private:
         std::snprintf(ws->apPass, sizeof(ws->apPass), "%s", wifi_.apPass());
         std::snprintf(ws->staIp, sizeof(ws->staIp), "%s", ap ? "" : wifi_.ip());
         if (connecting || wifi_.ip()[0] == '\0') {
-            char connecting[16];
-            INKSLIP_PGM_STRNCPY(connecting, PSTR("Connecting..."), sizeof(connecting));
-            connecting[sizeof(connecting) - 1u] = '\0';
-            std::snprintf(ws->url, sizeof(ws->url), "%s", connecting);
+            ws->url[0] = '\0';
         } else {
             snprintf_P(ws->url, sizeof(ws->url), PSTR("http://%s"), wifi_.ip());
         }
@@ -714,7 +713,7 @@ private:
         sendOk();
     }
 
-    bool appendFonts(const char* dir, bool system, runtime::TransferWorkspace& ws, size_t& count) {
+    bool appendFonts(const char* dir, runtime::TransferWorkspace& ws, size_t& count) {
         if (!rt_.vfs() || count >= runtime::TransferWorkspace::kMaxFileEntries) return true;
         core::VfsDirEntry entries[runtime::TransferWorkspace::kMaxFileEntries];
         const size_t n = rt_.vfs()->listDir(dir, entries,
@@ -723,9 +722,11 @@ private:
             if (entries[i].isDir || !vfs::hasExtensionIgnoreCase(entries[i].name, ".rfnt")) continue;
             char path[vfs::MountTable::kMaxPathLen];
             if (!vfs::joinPath(dir, entries[i].name, path, sizeof(path))) continue;
-            std::snprintf(ws.fileEntries[count].name, sizeof(ws.fileEntries[count].name), "%s", path);
+            const size_t pathLen = std::strlen(path);
+            if (pathLen >= sizeof(ws.fileEntries[count].name)) continue;
+            std::memcpy(ws.fileEntries[count].name, path, pathLen + 1u);
             ws.fileEntries[count].size = entries[i].size;
-            ws.fileEntries[count].isDir = system;
+            ws.fileEntries[count].isDir = false;
             ++count;
         }
         return true;
@@ -739,9 +740,9 @@ private:
             return;
         }
         size_t count = 0u;
-        appendFonts(vfs::kSystemFontsDir, true, *ws, count);
-        appendFonts(vfs::kFontsDir, false, *ws, count);
-        appendFonts(vfs::kSdFontsDir, false, *ws, count);
+        appendFonts(vfs::kSystemFontsDir, *ws, count);
+        appendFonts(vfs::kFontsDir, *ws, count);
+        appendFonts(vfs::kSdFontsDir, *ws, count);
         beginJson(200);
         JsonWriter w;
         w.begin(sink, &server_);
@@ -790,18 +791,21 @@ private:
         if (body.length() == 0u || body.length() > 220u ||
             !services::jsonFindString(body.c_str(), "path", raw, sizeof(raw)) ||
             !vfs::normalizePath(raw, path, sizeof(path)) ||
+            std::strlen(path) >= sizeof(rt_.config().activeFontPath) ||
             (!vfs::isUserVisiblePath(path) && !vfs::pathHasPrefix(path, vfs::kSystemFontsDir)) ||
             services::ResourcePackageValidator::validateRfntFile(*rt_.vfs(), path).ok() == false) {
             sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
             return;
         }
-        if (uiFont) {
-            std::snprintf(rt_.config().activeUiFontPath, sizeof(rt_.config().activeUiFontPath),
-                          "%.95s", path);
-        } else {
-            std::snprintf(rt_.config().activeFontPath, sizeof(rt_.config().activeFontPath),
-                          "%.95s", path);
+        char* targetPath = uiFont ? rt_.config().activeUiFontPath : rt_.config().activeFontPath;
+        const size_t targetCap =
+            uiFont ? sizeof(rt_.config().activeUiFontPath) : sizeof(rt_.config().activeFontPath);
+        const size_t pathLen = std::strlen(path);
+        if (pathLen >= targetCap) {
+            sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
+            return;
         }
+        std::memcpy(targetPath, path, pathLen + 1u);
         if (!rt_.commands().push(core::Command::simple(core::CommandType::kSaveConfig))) {
             sendError(api::kErrInternal, api::kErrInternalStatus);
             return;
@@ -815,15 +819,16 @@ private:
             sendError(api::kErrInternal, api::kErrInternalStatus);
             return;
         }
-        const char* source = rt_.vfs()->exists("/mnt/sd/fonts/fusion12.rfnt")
-                                 ? "/mnt/sd/fonts/fusion12.rfnt"
-                                 : (rt_.vfs()->exists("/fonts/fusion12.rfnt") ? "/fonts/fusion12.rfnt" : nullptr);
+        const char* source = rt_.vfs()->exists(vfs::kSdDefaultFont)
+                                 ? vfs::kSdDefaultFont
+                                 : (rt_.vfs()->exists(vfs::kFontsDefaultFont) ? vfs::kFontsDefaultFont
+                                                                              : nullptr);
         runtime::TransferWorkspace* ws = rt_.arena().transfer();
         if (!source || !ws || !ws->bookStream.open(*rt_.vfs(), source)) {
             sendError(api::kErrNotFound, api::kErrNotFoundStatus);
             return;
         }
-        core::IStreamWriter* writer = rt_.vfs()->openWriteStream("/usr/fonts/.fusion12.tmp");
+        core::IStreamWriter* writer = rt_.vfs()->openWriteStream(vfs::kSystemDefaultFontTmp);
         if (!writer) {
             sendError(api::kErrInternal, api::kErrInternalStatus);
             return;
@@ -840,7 +845,7 @@ private:
         }
         if (ok) ok = writer->commit(); else writer->abort();
         if (!ok || !services::ResourcePackageValidator::installValidatedFont(
-                       *rt_.vfs(), "/usr/fonts/.fusion12.tmp", vfs::kSystemDefaultFont).ok()) {
+                       *rt_.vfs(), vfs::kSystemDefaultFontTmp, vfs::kSystemDefaultFont).ok()) {
             sendError(api::kErrInternal, api::kErrInternalStatus);
             return;
         }
@@ -1010,8 +1015,8 @@ private:
         beginJson(200);
         JsonWriter w;
         w.begin(sink, &server_);
-        if (services::writeMemoSlipJson(slip, w)) endJson(w);
-        else endJson(w);
+        (void)services::writeMemoSlipJson(slip, w);
+        endJson(w);
     }
 
     void handleMemoPut() {

@@ -221,6 +221,7 @@
       "access": "public",
       "group": "system",
       "default": "zh-CN",
+      "preserveOnReset": true,
       "choices": [
         { "name": "zh-CN", "cppName": "kZhCn", "value": 0 },
         { "name": "en", "cppName": "kEn", "value": 1 }

@@ -135,7 +135,7 @@
       "path": "/api/system",
       "auth": "token",
       "requiresCsrfHeader": false,
-      "description": "Read device capabilities, telemetry, storage stats, and TransferMode status."
+      "description": "Read device capabilities, telemetry, and TransferMode status."
     },
     {
       "id": "systemTime",
@@ -242,8 +242,8 @@
       "path": "/api/fs",
       "auth": "token",
       "requiresCsrfHeader": true,
-      "query": ["path", "soft"],
-      "description": "Delete (or soft-delete when soft=1) a file/directory under allowed user VFS roots."
+      "query": ["path"],
+      "description": "Delete a file/directory under allowed user VFS roots. Soft delete is not supported."
     },
     {
       "id": "bookStateGet",

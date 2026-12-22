@@ -513,7 +513,7 @@ void setup() {
     gRuntime.init(&gVfs, board::kBoardCaps, hooks);
     gRuntime.setTelemetry(&gTelemetry);
     const bool fresh = gLittleFs.isMounted() && !gVfs.exists(vfs::kConfigPath) &&
-                       !gVfs.exists("/etc/config.cfg.bak");
+                       !gVfs.exists(vfs::kConfigBackupPath);
     const bool configOk = fresh ? services::ConfigStore::save(gVfs, gRuntime.config())
                                 : gRuntime.loadedConfig();
     INKSLIP_LOGF("fs=%u new=%u config=%u sd=%u sdHz=%u sdInitMs=%u fontBytes=%u\n",

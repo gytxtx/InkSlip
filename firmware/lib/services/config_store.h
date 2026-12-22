@@ -17,8 +17,8 @@ public:
     // Stream-write to /etc/config.cfg.tmp, rotate primary -> .bak, and rename .tmp -> primary.
     static bool save(vfs::MountTable& vfs, const Config& cfg);
 
-    static void resetDefaults(Config& cfg, bool preserveNetworkAndBook = true) {
-        configInitDefaults(cfg, preserveNetworkAndBook);
+    static void resetDefaults(Config& cfg, bool preserveUserState = true) {
+        configInitDefaults(cfg, preserveUserState);
     }
 };
 
