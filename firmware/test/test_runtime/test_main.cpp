@@ -311,6 +311,22 @@ void test_runtime_screen_stack_work_arena_and_idle_sleep() {
                             static_cast<uint8_t>(rt.requestedSleepReason()));
 }
 
+void test_runtime_without_vfs_does_not_start_or_process_screen_commands() {
+    runtime::AppRuntime rt;
+    rt.init(nullptr, core::kCapNone);
+    SpyScreen launcher(core::AppId::kLauncher, core::SleepPolicy::kMenu, "Launcher");
+    TEST_ASSERT_TRUE(rt.registerApp({core::AppId::kLauncher, "Home", nullptr,
+                                     core::kCapNone, false, &launcher}));
+
+    rt.start({0, 0, 296, 128}, 100u);
+    TEST_ASSERT_NULL(rt.topScreen());
+    rt.commands().push(core::Command::pushApp(core::AppId::kLauncher));
+    rt.processCommands();
+    rt.tick(200u);
+    TEST_ASSERT_NULL(rt.topScreen());
+    TEST_ASSERT_EQUAL_UINT32(0u, launcher.enterCount);
+}
+
 void test_runtime_overlay_routes_dialog_result_to_top_screen() {
     vfs::MountTable vfs;
     runtime::AppRuntime rt;
@@ -1183,6 +1199,7 @@ int main() {
     RUN_TEST(test_last_app_debounce_sleep_retry_and_cold_boot);
     RUN_TEST(test_network_badges_and_polarity_redraw);
     RUN_TEST(test_runtime_screen_stack_work_arena_and_idle_sleep);
+    RUN_TEST(test_runtime_without_vfs_does_not_start_or_process_screen_commands);
     RUN_TEST(test_runtime_overlay_routes_dialog_result_to_top_screen);
     RUN_TEST(test_runtime_resource_budget_and_telemetry);
     RUN_TEST(test_lifecycle_roundtrips_overlay_preservation_and_module_hooks);

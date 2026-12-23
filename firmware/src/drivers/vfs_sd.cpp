@@ -479,8 +479,8 @@ struct VfsSd::Impl {
             }
             return true;
         }
-        tableSig = sig;
         rebuildFromScanLocked(scan);
+        tableSig = sig;
         return tableReady;
     }
 
@@ -877,32 +877,40 @@ bool VfsSd::configure(vfs::MountTable& vfs, bool enabled, uint32_t maxFreqHz, bo
     if (!impl_) return false;
     const bool changed = !impl_->configured || impl_->enabled != enabled ||
                          impl_->maxFreqHz != maxFreqHz || impl_->vfs != &vfs;
-    impl_->vfs = &vfs;
-    impl_->configured = true;
-    if (impl_->enabled != enabled) {
-        impl_->enabled = enabled;
+    if (!changed) {
+        if (impl_->readOnly != readOnly) impl_->setReadOnlyPolicy(readOnly);
+        return true;
     }
-    impl_->maxFreqHz = maxFreqHz;
-    if (impl_->readOnly != readOnly) impl_->setReadOnlyPolicy(readOnly);
-    if (!changed && enabled) return impl_->anyMounted();
     if (!enabled) {
         BusGuard guard(impl_->bus, BusMode::kSpiSd);
-        if (guard.acquired()) {
-            impl_->clearAllLocked();
-            impl_->cardReady = false;
-            impl_->cardLost = false;
-            impl_->mountHz = 0u;
-        }
-        return false;
+        if (!guard.acquired()) return false;
+        impl_->clearAllLocked();
+        impl_->cardReady = false;
+        impl_->cardLost = false;
+        impl_->mountHz = 0u;
+    } else {
+        // Do not commit the requested settings until the bus is available. A
+        // later configure() call must retry if a shared key blocked this one.
+        BusGuard guard(impl_->bus, BusMode::kSpiSd);
+        if (!guard.acquired()) return false;
+        impl_->clearAllLocked();
+        impl_->cardReady = false;
+        impl_->cardLost = false;
+        impl_->mountHz = 0u;
+        impl_->vfs = &vfs;
+        impl_->configured = true;
+        impl_->enabled = true;
+        impl_->maxFreqHz = maxFreqHz;
+        if (impl_->readOnly != readOnly) impl_->setReadOnlyPolicy(readOnly);
+        (void)impl_->scanAndRefreshLocked(true);
+        return true;
     }
-    // Tear down previous mounts before re-probing at a new frequency cap.
-    BusGuard guard(impl_->bus, BusMode::kSpiSd);
-    if (!guard.acquired()) return false;
-    impl_->clearAllLocked();
-    impl_->cardReady = false;
-    impl_->cardLost = false;
-    impl_->mountHz = 0u;
-    return impl_->scanAndRefreshLocked(true);
+    impl_->vfs = &vfs;
+    impl_->configured = true;
+    impl_->enabled = false;
+    impl_->maxFreqHz = maxFreqHz;
+    if (impl_->readOnly != readOnly) impl_->setReadOnlyPolicy(readOnly);
+    return true;
 }
 
 bool VfsSd::end() {

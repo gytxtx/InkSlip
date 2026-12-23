@@ -29,6 +29,36 @@ private:
     size_t len_;
 };
 
+class ShortReadMemoryStream final : public core::IReadStream {
+public:
+    ShortReadMemoryStream(const uint8_t* data, size_t len) : data_(data), len_(len) {}
+    uint32_t size() const override { return static_cast<uint32_t>(len_); }
+    size_t readAt(uint32_t offset, uint8_t* dst, size_t len) const override {
+        if (!data_ || !dst || offset >= len_) return 0u;
+        const size_t avail = len_ - offset;
+        if (shortOffset_ == offset && shortOnce_) {
+            shortOnce_ = false;
+            const size_t partial = len > 1u ? len - 1u : 0u;
+            const size_t copied = partial < avail ? partial : avail;
+            if (copied > 0u) std::memcpy(dst, data_ + offset, copied);
+            return copied;
+        }
+        const size_t copied = len < avail ? len : avail;
+        std::memcpy(dst, data_ + offset, copied);
+        return copied;
+    }
+    void shortReadOnceAt(uint32_t offset) const {
+        shortOffset_ = offset;
+        shortOnce_ = true;
+    }
+
+private:
+    const uint8_t* data_;
+    size_t len_;
+    mutable uint32_t shortOffset_ = UINT32_MAX;
+    mutable bool shortOnce_ = false;
+};
+
 // Build a valid minimal .rfnt v1 binary buffer with two glyphs ('A' and U+9FA0 rare Han).
 size_t buildTestRfnt(uint8_t* out, size_t cap) {
     gfx::RfntHeader hdr{};
@@ -184,6 +214,47 @@ void test_stream_rfnt_punct_probe_near_table_tail() {
     TEST_ASSERT_FALSE(font.measureAdvance(0xFF1Fu, adv));
 }
 
+void test_stream_rfnt_short_glyph_read_does_not_corrupt_cached_glyph() {
+    constexpr uint32_t kGlyphCount = 37u;
+    constexpr uint32_t kBitmapOffset = sizeof(gfx::RfntHeader) +
+                                       kGlyphCount * sizeof(gfx::RfntGlyphEntry);
+    static uint8_t buf[kBitmapOffset + kGlyphCount * 2u]{};
+    std::memset(buf, 0, sizeof(buf));
+
+    gfx::RfntHeader header{};
+    std::memcpy(header.magic, "RFNT", 4);
+    header.version = 1u;
+    header.pixelSize = 16u;
+    header.lineHeight = 18u;
+    header.ascent = 14u;
+    header.glyphCount = kGlyphCount;
+    std::memcpy(buf, &header, sizeof(header));
+
+    gfx::RfntGlyphEntry entries[kGlyphCount]{};
+    for (uint32_t i = 0u; i < kGlyphCount; ++i) {
+        entries[i] = {0x100u + i, kBitmapOffset + i * 2u, 8u, 2u, 8u, 0};
+        buf[kBitmapOffset + i * 2u] = static_cast<uint8_t>(0x20u + i);
+        buf[kBitmapOffset + i * 2u + 1u] = static_cast<uint8_t>(0x80u + i);
+    }
+    std::memcpy(buf + sizeof(header), entries, sizeof(entries));
+
+    ShortReadMemoryStream stream(buf, sizeof(buf));
+    gfx::StreamRfntFont font;
+    TEST_ASSERT_TRUE(font.open(&stream));
+    uint8_t scratch[72]{};
+    gfx::GlyphMetrics glyph{};
+    for (uint32_t i = 0u; i < gfx::StreamRfntFont::kCacheSlots; ++i) {
+        TEST_ASSERT_TRUE(font.loadGlyph(0x100u + i, glyph, scratch, sizeof(scratch)));
+    }
+
+    stream.shortReadOnceAt(entries[kGlyphCount - 1u].bitmapOffset);
+    TEST_ASSERT_FALSE(font.loadGlyph(0x100u + kGlyphCount - 1u, glyph,
+                                     scratch, sizeof(scratch)));
+    TEST_ASSERT_TRUE(font.loadGlyph(0x100u, glyph, scratch, sizeof(scratch)));
+    TEST_ASSERT_EQUAL_UINT8(0x20u, glyph.bitmap[0]);
+    TEST_ASSERT_EQUAL_UINT8(0x80u, glyph.bitmap[1]);
+}
+
 void test_lucide_icons_and_qr_and_utf8() {
     static gfx::StaticFramebuffer<296, 128> fb;
     gfx::Canvas canvas = fb.makeCanvas();
@@ -221,6 +292,7 @@ int main() {
     RUN_TEST(test_canvas_dual_viewports_and_clipping);
     RUN_TEST(test_stream_rfnt_and_font_renderer_fallback);
     RUN_TEST(test_stream_rfnt_punct_probe_near_table_tail);
+    RUN_TEST(test_stream_rfnt_short_glyph_read_does_not_corrupt_cached_glyph);
     RUN_TEST(test_lucide_icons_and_qr_and_utf8);
     return UNITY_END();
 }

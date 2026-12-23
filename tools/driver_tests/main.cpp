@@ -160,6 +160,21 @@ void testStorage() {
     assert(std::strcmp(info.label, "TESTVOL") == 0);
     assert(info.state == core::PartitionState::kMounted && info.totalBytes == 1000u * 512u);
     assert(vfs.isMounted("/mnt/mmcblk0p1"));
+    const uint32_t initialVolumeBegins = FatVolume::beginCalls;
+    sd.refresh();
+    assert(FatVolume::beginCalls == initialVolumeBegins);
+    assert(sd.anyMounted());
+
+    // A shared key may deny a configuration change. Retry the same requested
+    // frequency after release instead of treating the denied request as applied.
+    held[5] = true;
+    assert(!sd.configure(vfs, true, board::kSdFreqMidHz, true));
+    assert(SdSpiConfig::lastFrequencyHz == board::kSdFreqHighHz);
+    held[5] = false;
+    assert(sd.configure(vfs, true, board::kSdFreqMidHz, true));
+    assert(SdSpiConfig::lastFrequencyHz == board::kSdFreqMidHz);
+    assert(sd.anyMounted());
+
     const char* vpath = "/mnt/mmcblk0p1/book";
     const char* rel = "/book";
     files[rel] = "original";

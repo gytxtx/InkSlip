@@ -27,6 +27,7 @@ class MemVfs final : public core::IVfsBackend {
 public:
     static constexpr size_t kMaxNodes = 16;
     static constexpr size_t kMaxBytes = 1024;
+    bool failConfigPublish = false;
 
     bool isMounted() const override { return true; }
     bool isReadOnly() const override { return false; }
@@ -74,6 +75,8 @@ public:
     }
 
     bool rename(const char* oldRelPath, const char* newRelPath) override {
+        if (failConfigPublish && std::strcmp(oldRelPath, vfs::kConfigTmpPath) == 0 &&
+            std::strcmp(newRelPath, vfs::kConfigPath) == 0) return false;
         const int idx = find(oldRelPath);
         if (idx < 0) return false;
         const int dst = find(newRelPath);
@@ -230,6 +233,46 @@ void test_streaming_config_store_roundtrip_and_backup_recovery() {
     // Corrupt primary /etc/config.cfg -> must transparently recover readingFontSizePx=18 from .bak
     const uint8_t junk[] = "# version=2\nreadingFontSizePx=24\n# crc=deadbeef\n";
     TEST_ASSERT_TRUE(vfs.writeAll(vfs::kConfigPath, junk, sizeof(junk) - 1u));
+
+    services::Config recovered{};
+    TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, recovered));
+    TEST_ASSERT_EQUAL_UINT8(18u, recovered.readingFontSizePx);
+}
+
+void test_config_save_preserves_backup_when_primary_has_invalid_fields() {
+    MemVfs backend;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &backend, false));
+
+    services::Config good{};
+    services::configInitDefaults(good);
+    good.readingFontSizePx = 18;
+    TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, good));
+    good.readingFontSizePx = 20;
+    TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, good));
+
+    // The primary has a valid CRC but an invalid schema value. It must not
+    // replace the last loadable backup if publishing the next config fails.
+    constexpr char kInvalidData[] = "# version=5\nreadingFontSizePx=13\n";
+    uint32_t crc = 2166136261u;
+    for (const char ch : kInvalidData) {
+        if (ch == '\0') break;
+        crc ^= static_cast<uint8_t>(ch);
+        crc *= 16777619u;
+    }
+    char invalidConfig[96]{};
+    const int len = std::snprintf(invalidConfig, sizeof(invalidConfig),
+                                  "%s# crc=%08lx\n", kInvalidData,
+                                  static_cast<unsigned long>(crc));
+    TEST_ASSERT_GREATER_THAN_INT(0, len);
+    TEST_ASSERT_TRUE(vfs.writeAll(vfs::kConfigPath,
+                                  reinterpret_cast<const uint8_t*>(invalidConfig),
+                                  static_cast<size_t>(len)));
+
+    backend.failConfigPublish = true;
+    good.readingFontSizePx = 24;
+    TEST_ASSERT_FALSE(services::ConfigStore::save(vfs, good));
+    backend.failConfigPublish = false;
 
     services::Config recovered{};
     TEST_ASSERT_TRUE(services::ConfigStore::load(vfs, recovered));
@@ -596,6 +639,7 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_input_state_machine_and_keymaps);
     RUN_TEST(test_streaming_config_store_roundtrip_and_backup_recovery);
+    RUN_TEST(test_config_save_preserves_backup_when_primary_has_invalid_fields);
     RUN_TEST(test_config_v4_migrates_to_v5_with_legacy_keys);
     RUN_TEST(test_wifi_history_limit_selection_forget_and_record_persistence);
     RUN_TEST(test_wifi_history_legacy_config_migration_and_policy);

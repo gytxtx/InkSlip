@@ -89,7 +89,9 @@ def parse_size_sections(size_exe: str, elf_path: pathlib.Path) -> Dict[str, int]
     return sections
 
 
-def top_ram_symbols(objdump_exe: str, elf_path: pathlib.Path, env_name: str, limit: int) -> List[Tuple[int, str, str]]:
+def top_ram_symbols(
+    objdump_exe: str, elf_path: pathlib.Path, env_name: str, limit: Optional[int]
+) -> List[Tuple[int, str, str]]:
     out = subprocess.check_output([objdump_exe, "-t", "-C", str(elf_path)], text=True)
     ram_sections = {".data", ".bss", ".rodata"} if env_name == "esp8266" else {".dram0.data", ".dram0.bss"}
     items: List[Tuple[int, str, str]] = []
@@ -118,7 +120,7 @@ def top_ram_symbols(objdump_exe: str, elf_path: pathlib.Path, env_name: str, lim
             name = name[len(".hidden "):].strip()
         items.append((sz, sec, name))
     items.sort(key=lambda t: t[0], reverse=True)
-    return items[:limit] if limit > 0 else []
+    return items[:limit] if limit is not None else items
 
 
 def summarize_env(repo_root: pathlib.Path, env_name: str, top_n: int) -> Dict[str, object]:
@@ -158,7 +160,7 @@ def summarize_env(repo_root: pathlib.Path, env_name: str, top_n: int) -> Dict[st
     oversized_data: List[Tuple[int, str]] = []
     objdump_exe = find_tool(env_name, "objdump")
     if objdump_exe:
-        all_ram = top_ram_symbols(objdump_exe, elf_path, env_name, max(top_n, 40))
+        all_ram = top_ram_symbols(objdump_exe, elf_path, env_name, None)
         top_syms = all_ram[:top_n] if top_n > 0 else []
         if env_name == "esp8266":
             # Guard ADR-0011: large (>1024 B) InkSlip buffers must reside in .bss, not .data.

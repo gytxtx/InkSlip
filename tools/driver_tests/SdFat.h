@@ -13,7 +13,8 @@ enum {
 enum { SHARED_SPI = 1 };
 
 struct SdSpiConfig {
-    SdSpiConfig(int, int, uint32_t) {}
+    static inline uint32_t lastFrequencyHz = 0u;
+    SdSpiConfig(int, int, uint32_t frequencyHz) { lastFrequencyHz = frequencyHz; }
 };
 
 struct cid_t {
@@ -129,7 +130,11 @@ struct FatFile {
 };
 
 struct FatVolume {
-    bool begin(BlockDeviceInterface*, bool = true, uint8_t = 1) { return SPI.present; }
+    static inline uint32_t beginCalls = 0u;
+    bool begin(BlockDeviceInterface*, bool = true, uint8_t = 1) {
+        ++beginCalls;
+        return SPI.present;
+    }
     bool exists(const char* path) { return files.count(path) != 0; }
     bool mkdir(const char*) { return false; }
     bool rmdir(const char*) { return false; }

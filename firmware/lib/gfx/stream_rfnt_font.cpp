@@ -352,6 +352,9 @@ bool BasicStreamRfntFont<CacheSlots, MaxGlyphBytes>::loadGlyph(
     // Store in LRU slot if it fits; otherwise read directly into caller scratch buffer
     if (bmpBytes <= kMaxGlyphBytes) {
         CacheSlot& slot = cache_[victim];
+        // A short read may already have overwritten part of the victim bitmap.
+        // Invalidate it first so a failed miss cannot return corrupted old data.
+        slot.valid = false;
         if (bmpBytes > 0 && stream_->readAt(e.bitmapOffset, slot.bitmap, bmpBytes) != bmpBytes) {
             return false;
         }

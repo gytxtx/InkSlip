@@ -187,9 +187,10 @@ bool ConfigStore::save(vfs::MountTable& vfs, const Config& cfg) {
 
     // Check the closed file before touching either durable copy. Never rotate
     // a corrupt primary over the last valid backup. LittleFS rename replaces atomically.
+    Config checked{};
     uint32_t stored = 0;
-    if (!loadSingleFile(vfs, vfs::kConfigTmpPath, nullptr, &stored) || stored != crc ||
-        (loadSingleFile(vfs, vfs::kConfigPath, nullptr) &&
+    if (!loadSingleFile(vfs, vfs::kConfigTmpPath, &checked, &stored) || stored != crc ||
+        (loadSingleFile(vfs, vfs::kConfigPath, &checked) &&
          !vfs.rename(vfs::kConfigPath, vfs::kConfigBackupPath))) {
         vfs.remove(vfs::kConfigTmpPath);
         return false;

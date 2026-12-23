@@ -81,7 +81,7 @@ uint32_t maxFreeBlockBytes() {
 }
 
 uint32_t freeStackBytes() {
-    return static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr)) * sizeof(StackType_t);
+    return static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr));
 }
 
 bool otaSupported() { return true; }

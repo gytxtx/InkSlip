@@ -164,6 +164,7 @@ void AppRuntime::start(core::Rect viewport, uint32_t nowMs) {
     lastInteractionMs_ = nowMs;
     lastTickMs_ = nowMs;
     compositor_.setViewport(viewport);
+    if (!vfs_) return;
 
     // Always put Launcher at bottom of stack if registered.
     if (const auto* launcher = registry_.find(core::AppId::kLauncher)) {
@@ -490,6 +491,7 @@ void AppRuntime::dispatchEvent(const core::Event& ev) {
 }
 
 void AppRuntime::processCommands() {
+    if (!vfs_) return;
     core::Command cmd{};
     while (commands_.pop(cmd)) {
         switch (cmd.type) {
