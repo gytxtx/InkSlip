@@ -106,7 +106,7 @@ void SystemBar::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     };
     if (state_.sdMounted) drawBadge("SD", false);
     switch (state_.network) {
-        case NetworkStatus::kConnecting: drawBadge("STA...", false); break;
+        case NetworkStatus::kConnecting: drawBadge("STA", false); break;
         case NetworkStatus::kSta: drawBadge("STA", true); break;
         case NetworkStatus::kAp: drawBadge("AP", true); break;
         case NetworkStatus::kOff: break;

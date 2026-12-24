@@ -524,9 +524,71 @@ void test_async_panel_busy_completion_and_timeout_recovery() {
     TEST_ASSERT_TRUE(comp.lastFlushStatus().ok());
 }
 
+template <uint16_t W, uint16_t H>
+static void verify_system_bar_network_badge_stays_complete() {
+    static gfx::StaticFramebuffer<W, H> fbOff, fbConnecting, fbSta;
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    const core::Rect viewport{0, 0, W, H};
+    compositor::SystemBar bar;
+    compositor::SystemBarState state{};
+    std::snprintf(state.title, sizeof(state.title), "Transfer");
+
+    gfx::Canvas off = fbOff.makeCanvas();
+    gfx::Canvas connecting = fbConnecting.makeCanvas();
+    gfx::Canvas sta = fbSta.makeCanvas();
+
+    auto renderWith = [&](compositor::NetworkStatus net, gfx::Canvas& canvas) {
+        state.network = net;
+        bar.setState(state);
+        bar.render(canvas, font, viewport, viewport);
+    };
+    renderWith(compositor::NetworkStatus::kOff, off);
+    renderWith(compositor::NetworkStatus::kConnecting, connecting);
+    renderWith(compositor::NetworkStatus::kSta, sta);
+
+    // Connecting uses the full STA label in an outline badge; no literal ellipsis or clipping.
+    const int16_t marginX = W >= 360 ? 10 : 6;
+    const int16_t expectedW = static_cast<int16_t>(font.measureText("STA") + 6u);
+    const int16_t expectedLeft = static_cast<int16_t>(W - marginX - expectedW);
+    auto badgeBounds = [&](const gfx::Canvas& canvas, int16_t& minX, int16_t& maxX) {
+        minX = W;
+        maxX = -1;
+        for (int16_t y = 0; y < 15; ++y) {
+            for (int16_t x = static_cast<int16_t>(W / 2); x < W; ++x) {
+                if (canvas.getPixel(x, y)) {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                }
+            }
+        }
+    };
+
+    int16_t minX = 0, maxX = 0;
+    badgeBounds(connecting, minX, maxX);
+    TEST_ASSERT_EQUAL_INT16(expectedLeft, minX);
+    TEST_ASSERT_EQUAL_INT16(static_cast<int16_t>(W - marginX - 1), maxX);
+    badgeBounds(sta, minX, maxX);
+    TEST_ASSERT_EQUAL_INT16(expectedLeft, minX);
+    TEST_ASSERT_EQUAL_INT16(static_cast<int16_t>(W - marginX - 1), maxX);
+
+    // The right cluster must not push the title into ellipsis.
+    for (int16_t y = 0; y < 15; ++y) {
+        for (int16_t x = 0; x < W / 2; ++x) {
+            TEST_ASSERT_EQUAL(off.getPixel(x, y), connecting.getPixel(x, y));
+        }
+    }
+}
+
+void test_system_bar_network_badge_stays_complete() {
+    verify_system_bar_network_badge_stays_complete<296, 128>();
+    verify_system_bar_network_badge_stays_complete<400, 300>();
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_refresh_scheduler_keeps_partial_damage_and_periodic_clean);
+    RUN_TEST(test_system_bar_network_badge_stays_complete);
     RUN_TEST(test_compositor_4layer_damage_and_overlay_recovery);
     RUN_TEST(test_list_scroll_damage_stays_partial_rect);
     RUN_TEST(test_list_scroll_below_system_bar_keeps_partial_window);
