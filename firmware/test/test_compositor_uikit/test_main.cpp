@@ -245,6 +245,43 @@ void test_listview_focus_only_damages_two_rows() {
     TEST_ASSERT_EQUAL_INT16(100, d2.damage.h);
 }
 
+void test_listview_configure_clamps_scroll_when_count_shrinks() {
+    uikit::ListView list;
+    const core::Rect area{0, 18, 296, 110};  // 5 visible rows at 21px (296x128 content area)
+    list.configure(area, 5, 21);
+    TEST_ASSERT_EQUAL_UINT16(5u, list.visibleRows());
+    TEST_ASSERT_EQUAL_UINT16(0u, list.scrollTop());
+
+    // Leave an exactly-full list for a long list and scroll down.
+    list.configure(area, 30, 21);
+    TEST_ASSERT_TRUE(list.setSelected(12).scrolled);
+    TEST_ASSERT_GREATER_THAN_UINT16(0u, list.scrollTop());
+
+    // Returning to the exactly-full list must reset scrollTop even when restoring a lower row.
+    list.configure(area, 5, 21);
+    TEST_ASSERT_EQUAL_UINT16(0u, list.scrollTop());
+    const auto restored = list.setSelected(1);
+    TEST_ASSERT_TRUE(restored.changed);
+    TEST_ASSERT_EQUAL_UINT16(0u, list.scrollTop());
+    TEST_ASSERT_EQUAL_INT16(area.y, list.rowRect(0).y);
+
+    // Same when the restored row equals the clamped selection (setSelected is a no-op).
+    list.configure(area, 30, 21);
+    list.setSelected(20);
+    list.configure(area, 5, 21);
+    list.setSelected(4);
+    TEST_ASSERT_EQUAL_UINT16(0u, list.scrollTop());
+    TEST_ASSERT_EQUAL_INT16(static_cast<int16_t>(area.y + 4 * 21), list.rowRect(4).y);
+
+    // Lists shorter than the viewport also never scroll.
+    list.configure(area, 30, 21);
+    list.setSelected(18);
+    list.configure(area, 3, 21);
+    list.setSelected(2);
+    TEST_ASSERT_EQUAL_UINT16(0u, list.scrollTop());
+    TEST_ASSERT_EQUAL_INT16(area.y, list.rowRect(0).y);
+}
+
 void test_tilegrid_adapts_to_both_viewports() {
     uikit::TileGrid g29;
     g29.configure({4, 20, 288, 104}, 5);
@@ -494,6 +531,7 @@ int main() {
     RUN_TEST(test_list_scroll_damage_stays_partial_rect);
     RUN_TEST(test_list_scroll_below_system_bar_keeps_partial_window);
     RUN_TEST(test_listview_focus_only_damages_two_rows);
+    RUN_TEST(test_listview_configure_clamps_scroll_when_count_shrinks);
     RUN_TEST(test_tilegrid_adapts_to_both_viewports);
     RUN_TEST(test_standard_dialogs_and_overlay_slot_budget);
     RUN_TEST(test_partial_redraw_matches_full_redraw_byte_for_byte_and_flush_recovery);

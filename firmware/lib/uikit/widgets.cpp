@@ -18,6 +18,10 @@ void ListView::configure(core::Rect area, uint16_t itemCount, int16_t rowHeight)
         scrollTop_ = 0;
     } else {
         if (selected_ >= count_) selected_ = static_cast<uint16_t>(count_ - 1u);
+        const uint16_t maxScroll = count_ > visibleRows_
+                                       ? static_cast<uint16_t>(count_ - visibleRows_)
+                                       : 0u;
+        if (scrollTop_ > maxScroll) scrollTop_ = maxScroll;
         if (selected_ < scrollTop_) scrollTop_ = selected_;
         if (selected_ >= scrollTop_ + visibleRows_) {
             scrollTop_ = static_cast<uint16_t>(selected_ - visibleRows_ + 1u);
