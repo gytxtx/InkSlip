@@ -415,6 +415,7 @@ public:
         return false;
     }
     void refresh() override {}
+    void refreshStorageStats() override {}
     void setReadOnly(bool) override {}
 };
 }  // namespace

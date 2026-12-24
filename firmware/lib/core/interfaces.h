@@ -103,6 +103,9 @@ public:
     virtual bool partitionAt(uint8_t index, PartitionInfo& out) const = 0;
     virtual bool anyMounted() const = 0;
     virtual void refresh() = 0;
+    // Computes cached free-space statistics for mounted partitions on demand.
+    // Call from explicit UI/API queries, never from render paths.
+    virtual void refreshStorageStats() = 0;
     virtual void setReadOnly(bool readOnly) = 0;
 };
 

@@ -159,11 +159,24 @@ void testStorage() {
     assert(std::strcmp(info.path, "/mnt/mmcblk0p1") == 0);
     assert(std::strcmp(info.label, "TESTVOL") == 0);
     assert(info.state == core::PartitionState::kMounted && info.totalBytes == 1000u * 512u);
+    assert(info.freeBytes == 0u);
+    assert(FatVolume::freeClusterCountCalls == 0u);  // Mounting must not scan the FAT table.
     assert(vfs.isMounted("/mnt/mmcblk0p1"));
     const uint32_t initialVolumeBegins = FatVolume::beginCalls;
     sd.refresh();
     assert(FatVolume::beginCalls == initialVolumeBegins);
     assert(sd.anyMounted());
+
+    // Free-space statistics are computed lazily once and cached until a mutation.
+    sd.refreshStorageStats();
+    assert(FatVolume::freeClusterCountCalls == 1u);
+    assert(sd.partitionAt(0, info) && info.freeBytes == 500u * 512u);
+    sd.refreshStorageStats();
+    assert(FatVolume::freeClusterCountCalls == 1u);
+    const core::StorageStats stats = vfs.storageStats("/mnt/mmcblk0p1");
+    assert(stats.mounted && stats.totalBytes == 1000u * 512u &&
+           stats.usedBytes == 500u * 512u);
+    assert(FatVolume::freeClusterCountCalls == 1u);
 
     // A shared key may deny a configuration change. Retry the same requested
     // frequency after release instead of treating the denied request as applied.
@@ -231,6 +244,12 @@ void testStorage() {
     assert(SDFS.rename("/book.old", rel));
     assert(vfs.writeAll(vpath, buf, sizeof(buf)));
     assert(files.size() == 1 && files.at(rel).size() == sizeof(buf));
+    // Writes invalidate cached free stats without rescanning FAT on commit.
+    assert(FatVolume::freeClusterCountCalls == 1u);
+    sd.refreshStorageStats();
+    assert(FatVolume::freeClusterCountCalls == 2u);
+    sd.refreshStorageStats();
+    assert(FatVolume::freeClusterCountCalls == 2u);
     SPI.present = false;
     assert(vfs.readAt(vpath, 0, buf, sizeof(buf)) == 0 && !sd.anyMounted());
     assert(bus.mode() == drivers::BusMode::kIdle);

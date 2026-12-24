@@ -211,6 +211,7 @@ struct VfsSd::Impl {
     StreamWriter writer_{};
 
     core::PartitionInfo info[vfs::kMaxPartitionDescriptors]{};
+    bool freeStatsValid[vfs::kMaxPartitionDescriptors]{};
     uint8_t infoCount = 0u;
     Backend backends[vfs::kMaxPartitionDescriptors]{};
     uint8_t sector[512]{};
@@ -264,6 +265,7 @@ struct VfsSd::Impl {
         unmountVfsMountsLocked();
         for (uint8_t i = 0u; i < vfs::kMaxPartitionDescriptors; ++i) {
             info[i] = {};
+            freeStatsValid[i] = false;
             backends[i].owner = this;
             backends[i].number = 0u;
         }
@@ -335,20 +337,33 @@ struct VfsSd::Impl {
         return chosen;
     }
 
-    void updateStatsLocked(uint8_t infoIdx, FatVolume* vol) {
+    void updateCapacityLocked(uint8_t infoIdx, FatVolume* vol) {
         if (infoIdx >= infoCount || !vol) return;
-        const uint32_t bytesPerCluster = vol->bytesPerCluster();
-        const uint32_t clusters = vol->clusterCount();
-        const int32_t freeClusters = vol->freeClusterCount();
         core::PartitionInfo& p = info[infoIdx];
-        if (freeClusters < 0 || clusters == 0u) {
-            p.totalBytes = static_cast<uint64_t>(clusters) * bytesPerCluster;
-            p.freeBytes = 0u;
-            return;
-        }
-        p.totalBytes = static_cast<uint64_t>(clusters) * bytesPerCluster;
-        p.freeBytes = static_cast<uint64_t>(freeClusters) * bytesPerCluster;
+        p.totalBytes = static_cast<uint64_t>(vol->clusterCount()) * vol->bytesPerCluster();
         p.readOnly = readOnly;
+    }
+
+    // freeClusterCount() scans the entire FAT table on SdFat without
+    // MAINTAIN_FREE_CLUSTER_COUNT, so only call this from explicit stats queries.
+    bool updateFreeStatsLocked(uint8_t infoIdx, FatVolume* vol) {
+        if (infoIdx >= infoCount || !vol) return false;
+        updateCapacityLocked(infoIdx, vol);
+        if (freeStatsValid[infoIdx]) return true;
+        const int32_t freeClusters = vol->freeClusterCount();
+        if (freeClusters < 0) {
+            info[infoIdx].freeBytes = 0u;
+            return false;
+        }
+        info[infoIdx].freeBytes =
+            static_cast<uint64_t>(static_cast<uint32_t>(freeClusters)) * vol->bytesPerCluster();
+        freeStatsValid[infoIdx] = true;
+        return true;
+    }
+
+    void invalidateFreeStatsLocked(uint8_t number) {
+        const int idx = findInfoByNumber(number);
+        if (idx >= 0) freeStatsValid[idx] = false;
     }
 
     uint32_t computeTableSignature(const vfs::PartitionScan& scan, const cid_t& cid) const {
@@ -389,7 +404,7 @@ struct VfsSd::Impl {
             p.state = core::PartitionState::kMountFailed;
             return false;
         }
-        updateStatsLocked(infoIdx, slots[slot].vol);
+        updateCapacityLocked(infoIdx, slots[slot].vol);
         p.state = core::PartitionState::kMounted;
         return true;
     }
@@ -575,7 +590,9 @@ struct VfsSd::Impl {
         const int8_t slot = ensureSlotLocked(number, true);
         if (slot < 0) return false;
         FatVolume* vol = slots[slot].vol;
-        return vol->exists(relPath) || vol->mkdir(relPath);
+        const bool ok = vol->exists(relPath) || vol->mkdir(relPath);
+        if (ok) invalidateFreeStatsLocked(number);
+        return ok;
     }
 
     bool remove(uint8_t number, const char* relPath) {
@@ -585,7 +602,9 @@ struct VfsSd::Impl {
         const int8_t slot = ensureSlotLocked(number, true);
         if (slot < 0) return false;
         FatVolume* vol = slots[slot].vol;
-        return vol->remove(relPath) || vol->rmdir(relPath);
+        const bool ok = vol->remove(relPath) || vol->rmdir(relPath);
+        if (ok) invalidateFreeStatsLocked(number);
+        return ok;
     }
 
     bool rename(uint8_t number, const char* oldRel, const char* newRel) {
@@ -594,7 +613,9 @@ struct VfsSd::Impl {
         if (!guard.acquired()) return false;
         const int8_t slot = ensureSlotLocked(number, true);
         if (slot < 0) return false;
-        return slots[slot].vol->rename(oldRel, newRel);
+        const bool ok = slots[slot].vol->rename(oldRel, newRel);
+        if (ok) invalidateFreeStatsLocked(number);
+        return ok;
     }
 
     size_t listDir(uint8_t number, const char* relPath, core::VfsDirEntry* out, size_t maxEntries) {
@@ -633,23 +654,33 @@ struct VfsSd::Impl {
         if (!isPartitionAvailable(number)) return {};
         const int idx = findInfoByNumber(number);
         if (idx < 0) return {};
-        BusGuard guard(bus, BusMode::kSpiSd);
-        if (!guard.acquired()) return {0u, 0u, true, readOnly};
-        const int8_t slot = ensureSlotLocked(number, true);
-        if (slot >= 0) updateStatsLocked(static_cast<uint8_t>(idx), slots[slot].vol);
+        if (!freeStatsValid[idx]) {
+            BusGuard guard(bus, BusMode::kSpiSd);
+            if (!guard.acquired()) return {0u, 0u, true, readOnly};
+            const int8_t slot = ensureSlotLocked(number, true);
+            if (slot >= 0) (void)updateFreeStatsLocked(static_cast<uint8_t>(idx), slots[slot].vol);
+        }
         const core::PartitionInfo& p = info[idx];
         const uint64_t used = p.totalBytes >= p.freeBytes ? p.totalBytes - p.freeBytes : 0u;
         return {p.totalBytes, used, true, readOnly};
     }
 
-    void updateStatsForCached(uint8_t number) {
-        const int idx = findInfoByNumber(number);
-        if (idx < 0) return;
-        for (uint8_t i = 0u; i < kVolumeCacheSlots; ++i) {
-            if (slots[i].vol && slots[i].number == number) {
-                updateStatsLocked(static_cast<uint8_t>(idx), slots[i].vol);
-                return;
+    void refreshStorageStats() {
+        if (!configured || !enabled || !tableReady || cardLost || !writer_.idle()) return;
+        bool anyMissing = false;
+        for (uint8_t i = 0u; i < infoCount; ++i) {
+            if (info[i].state == core::PartitionState::kMounted && !freeStatsValid[i]) {
+                anyMissing = true;
+                break;
             }
+        }
+        if (!anyMissing) return;
+        BusGuard guard(bus, BusMode::kSpiSd);
+        if (!guard.acquired()) return;
+        for (uint8_t i = 0u; i < infoCount; ++i) {
+            if (info[i].state != core::PartitionState::kMounted || freeStatsValid[i]) continue;
+            const int8_t slot = ensureSlotLocked(info[i].number, true);
+            if (slot >= 0) (void)updateFreeStatsLocked(i, slots[slot].vol);
         }
     }
 
@@ -699,6 +730,7 @@ bool VfsSd::Impl::StreamWriter::open(Impl* owner, uint8_t partNumber, const char
     slot_ = slot;
     number_ = partNumber;
     owner_->activeWriterSlot_ = slot;
+    owner_->invalidateFreeStatsLocked(partNumber);
     bytes_ = 0u;
     removeRetries_ = 2u;
     state_ = State::kWriting;
@@ -780,7 +812,7 @@ bool VfsSd::Impl::StreamWriter::commit() {
         }
         return false;
     }
-    if (slot_ >= 0) owner_->updateStatsForCached(number_);
+    if (slot_ >= 0) owner_->invalidateFreeStatsLocked(number_);
     state_ = State::kIdle;
     owner_->activeWriterSlot_ = -1;
     slot_ = -1;
@@ -940,6 +972,10 @@ void VfsSd::refresh() {
     if (impl_) impl_->refreshWithGuard();
 }
 
+void VfsSd::refreshStorageStats() {
+    if (impl_) impl_->refreshStorageStats();
+}
+
 core::SdTableState VfsSd::tableState() const {
     if (!impl_ || !impl_->configured || !impl_->enabled) return core::SdTableState::kDisabled;
     if (impl_->cardLost) return core::SdTableState::kNoCard;
@@ -993,6 +1029,7 @@ bool VfsSd::isMounted() const { return false; }
 bool VfsSd::isReadOnly() const { return impl_ ? impl_->readOnly : true; }
 void VfsSd::retryPendingAbort() {}
 void VfsSd::refresh() {}
+void VfsSd::refreshStorageStats() {}
 core::SdTableState VfsSd::tableState() const { return impl_ ? impl_->state : core::SdTableState::kDisabled; }
 uint8_t VfsSd::partitionCount() const { return 0u; }
 bool VfsSd::partitionAt(uint8_t, core::PartitionInfo&) const { return false; }

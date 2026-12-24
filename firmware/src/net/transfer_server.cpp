@@ -1413,7 +1413,8 @@ private:
         w.u32(platform::maxFreeBlockBytes());
         w.key(PGM_C(api::kModelSystemInfoUptimeMs));
         w.u32(platform::millisNow());
-        if (const core::ISdStorage* sd = rt_.sdStorage()) {
+        if (core::ISdStorage* sd = rt_.sdStorage()) {
+            sd->refreshStorageStats();
             w.key(PGM_C(api::kModelSystemInfoPartitions));
             w.arrayStart();
             const uint8_t total = sd->partitionCount();

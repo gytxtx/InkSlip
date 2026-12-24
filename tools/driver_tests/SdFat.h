@@ -153,9 +153,13 @@ struct FatVolume {
         SDFS.failRemove = savedFail;
         return ok;
     }
+    static inline uint32_t freeClusterCountCalls = 0u;
     uint32_t bytesPerCluster() const { return 512u; }
     uint32_t clusterCount() const { return 1000u; }
-    int32_t freeClusterCount() { return 500; }
+    int32_t freeClusterCount() {
+        ++freeClusterCountCalls;
+        return 500;
+    }
 };
 
 inline bool FatFile::open(FatVolume*, const char* path, int flags) {

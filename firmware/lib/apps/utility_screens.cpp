@@ -1497,6 +1497,7 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     }
                     size_t used = written > 0 && static_cast<size_t>(written) < sizeof(body)
                                       ? static_cast<size_t>(written) : 0u;
+                    if (ctx.sdStorage) ctx.sdStorage->refreshStorageStats();
                     appendPartitionSummary(ctx, lang, body, sizeof(body), used);
                     ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::MessageBox>(
                         kDlgDeviceInfo, tr(lang, StrId::kDeviceTitle), body,

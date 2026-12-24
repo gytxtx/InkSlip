@@ -233,6 +233,7 @@ void FilesScreen::reloadSimpleRoot(runtime::ScreenContext& ctx) {
     simpleRootRows_ = 1u;
 
     if (sd_ && sd_->tableState() == core::SdTableState::kReady) {
+        sd_->refreshStorageStats();
         struct RootPart {
             uint8_t number = 0u;
             uint32_t lba = 0u;

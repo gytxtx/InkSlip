@@ -176,6 +176,8 @@ public:
         return false;
     }
     void refresh() override {}
+    void refreshStorageStats() override { ++refreshStorageStatsCalls; }
+    uint32_t refreshStorageStatsCalls = 0u;
     void setReadOnly(bool ro) override {
         for (uint8_t i = 0; i < count; ++i) parts[i].readOnly = ro;
     }
@@ -1244,6 +1246,7 @@ void test_files_simple_mode_and_multi_partition_navigation() {
     rt.processCommands();
     rt.render(canvas, font, panel);
     TEST_ASSERT_EQUAL_STRING("文件", rt.topScreen()->barTitle());
+    TEST_ASSERT_EQUAL_UINT(1u, sd.refreshStorageStatsCalls);
 
     uint32_t t = 1100u;
     auto act = [&](core::Action a) {

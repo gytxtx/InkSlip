@@ -31,6 +31,7 @@ public:
     bool partitionAt(uint8_t index, core::PartitionInfo& out) const override;
     bool anyMounted() const override;
     void refresh() override;
+    void refreshStorageStats() override;
     void setReadOnly(bool readOnly) override;
 
 private:
