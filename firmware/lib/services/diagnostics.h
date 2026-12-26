@@ -4,6 +4,35 @@
 #include "resource_budget.h"
 #include "status.h"
 
+namespace runtime {
+
+// Static board/platform identity populated by main.cpp (or native_sim).
+// String pointers reference PROGMEM / static storage (copy with INKSLIP_PGM_STRNCPY
+// before formatting so PROGMEM text is never passed to RAM-only snprintf/font paths).
+struct BoardInfo {
+    const char* boardName = "";
+    const char* mcuName = "";
+    const char* panelDriver = "";
+    const char* buildTime = "";
+    uint32_t flashBytes = 0u;
+    uint32_t flashSpeedHz = 0u;
+    uint16_t cpuFreqMhz = 0u;
+    uint16_t panelWidth = 0u;
+    uint16_t panelHeight = 0u;
+    uint16_t panelPhysWidth = 0u;
+    uint16_t panelPhysHeight = 0u;
+    uint8_t hwFeatures = 0u;  // bitmask of HwFeature below
+};
+
+enum HwFeature : uint8_t {
+    kHwSdSlot = 1u << 0,
+    kHwRtc = 1u << 1,
+    kHwTempHumi = 1u << 2,
+    kHwBatteryAdc = 1u << 3,
+};
+
+}  // namespace runtime
+
 namespace services {
 
 // Platform-independent reset cause mapped by platform HAL (ADR-0019).

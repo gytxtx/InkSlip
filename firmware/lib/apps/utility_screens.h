@@ -111,7 +111,8 @@ public:
         kSdMaxFreq,
         kBatteryCal,
         kClearCache,
-        kDeviceInfo,
+        kHardwareInfo,
+        kSoftwareInfo,
         kResetDefaults,
     };
 
@@ -134,7 +135,6 @@ private:
     static constexpr uint16_t kDlgReset = 404u;
     static constexpr uint16_t kDlgStorageClear = 405u;
     static constexpr uint16_t kDlgAutoTurn = 406u;
-    static constexpr uint16_t kDlgDeviceInfo = 407u;
     static constexpr uint16_t kDlgExternalFont = 408u;
     static constexpr uint16_t kDlgFullCleanEvery = 409u;
     static constexpr uint16_t kDlgTimeZone = 410u;
@@ -165,11 +165,35 @@ private:
     uint16_t activeItemCount() const;
     SettingId settingAt(uint16_t index) const;
     void syncList(core::Rect viewport);
+    void enterInfoPage(uint8_t page, runtime::ScreenContext& ctx);
+    void refreshInfoStats(runtime::ScreenContext& ctx);
+    uikit::ListItemView infoItem(uint16_t index, char* valBuf, size_t valCap,
+                                 char* auxBuf, size_t auxCap) const;
 
     const services::Config* cfg_ = nullptr;
     const services::AutoTurnController* autoTurn_ = nullptr;
+    const runtime::AppState* state_ = nullptr;
+    core::ISdStorage* sdStorage_ = nullptr;
     int8_t activeGroup_ = -1;       // -1 = category root, 0..kGroupCount-1 = inside group
+    uint8_t infoPage_ = 0u;         // 0 = settings list, 1 = Hardware Info, 2 = Software Info
     uint16_t savedGroupFocus_ = 0u;
+    uint32_t lfsTotalKb_ = 0u;
+    uint32_t lfsFreeKb_ = 0u;
+    uint32_t sdTotalMb_ = 0u;
+    uint32_t sdFreeMb_ = 0u;
+    uint32_t freeHeapKb_ = 0u;
+    uint32_t maxBlockKb_ = 0u;
+    uint32_t minHeapKb_ = 0u;
+    uint32_t stackKb_ = 0u;
+    uint32_t partialRefreshes_ = 0u;
+    uint32_t fullRefreshes_ = 0u;
+    uint32_t panelFailures_ = 0u;
+    uint32_t cmdOverflows_ = 0u;
+    uint32_t uptimeSecs_ = 0u;
+    uint8_t partCount_ = 0u;
+    uint8_t resetReason_ = 0u;
+    bool heapValid_ = false;
+    bool stackValid_ = false;
     uikit::ListView list_{};
     core::Rect lastViewport_{};
 };

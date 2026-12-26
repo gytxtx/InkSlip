@@ -389,160 +389,256 @@ const char kS_150_0[] I18N_PROGMEM = "清理缓存";
 const char kS_150_1[] I18N_PROGMEM = "Clear Cache";
 const char kS_151_0[] I18N_PROGMEM = "收纳清屏";
 const char kS_151_1[] I18N_PROGMEM = "Storage Clear";
-const char kS_152_0[] I18N_PROGMEM = "设备信息";
-const char kS_152_1[] I18N_PROGMEM = "Device Info";
-const char kS_153_0[] I18N_PROGMEM = "恢复默认";
-const char kS_153_1[] I18N_PROGMEM = "Reset Defaults";
-const char kS_154_0[] I18N_PROGMEM = "横屏";
-const char kS_154_1[] I18N_PROGMEM = "Landscape";
-const char kS_155_0[] I18N_PROGMEM = "竖屏";
-const char kS_155_1[] I18N_PROGMEM = "Portrait";
-const char kS_156_0[] I18N_PROGMEM = "标准 (6 行)";
-const char kS_156_1[] I18N_PROGMEM = "Std (6L)";
-const char kS_157_0[] I18N_PROGMEM = "紧凑 (7 行)";
-const char kS_157_1[] I18N_PROGMEM = "Cmp (7L)";
-const char kS_158_0[] I18N_PROGMEM = "舒适 (5 行)";
-const char kS_158_1[] I18N_PROGMEM = "Cmf (5L)";
-const char kS_159_0[] I18N_PROGMEM = "大字 (4 行)";
-const char kS_159_1[] I18N_PROGMEM = "Lrg (4L)";
-const char kS_160_0[] I18N_PROGMEM = "保持完整";
-const char kS_160_1[] I18N_PROGMEM = "Keep";
-const char kS_161_0[] I18N_PROGMEM = "允许折行";
-const char kS_161_1[] I18N_PROGMEM = "Split";
-const char kS_162_0[] I18N_PROGMEM = "待机";
-const char kS_162_1[] I18N_PROGMEM = "Standby";
-const char kS_163_0[] I18N_PROGMEM = "传书";
-const char kS_163_1[] I18N_PROGMEM = "Transfer";
-const char kS_164_0[] I18N_PROGMEM = "全刷";
-const char kS_164_1[] I18N_PROGMEM = "Full Clean";
-const char kS_165_0[] I18N_PROGMEM = "上次功能";
-const char kS_165_1[] I18N_PROGMEM = "Last app";
-const char kS_166_0[] I18N_PROGMEM = "小时制";
-const char kS_166_1[] I18N_PROGMEM = "Time format";
-const char kS_167_0[] I18N_PROGMEM = "时钟全刷";
-const char kS_167_1[] I18N_PROGMEM = "Clock refresh";
-const char kS_168_0[] I18N_PROGMEM = "极简时钟";
-const char kS_168_1[] I18N_PROGMEM = "Minimal clock";
-const char kS_169_0[] I18N_PROGMEM = "联网校时";
-const char kS_169_1[] I18N_PROGMEM = "STA time sync";
-const char kS_170_0[] I18N_PROGMEM = "时区规则";
-const char kS_170_1[] I18N_PROGMEM = "Region";
-const char kS_171_0[] I18N_PROGMEM = "固定偏移";
-const char kS_171_1[] I18N_PROGMEM = "Fixed";
-const char kS_172_0[] I18N_PROGMEM = "上海";
-const char kS_172_1[] I18N_PROGMEM = "Shanghai";
-const char kS_173_0[] I18N_PROGMEM = "柏林";
-const char kS_173_1[] I18N_PROGMEM = "Berlin";
-const char kS_174_0[] I18N_PROGMEM = "手动校时 UTC";
-const char kS_174_1[] I18N_PROGMEM = "Set UTC";
-const char kS_175_0[] I18N_PROGMEM = "UTC 年";
-const char kS_175_1[] I18N_PROGMEM = "UTC year";
-const char kS_176_0[] I18N_PROGMEM = "UTC 月";
-const char kS_176_1[] I18N_PROGMEM = "UTC month";
-const char kS_177_0[] I18N_PROGMEM = "UTC 日";
-const char kS_177_1[] I18N_PROGMEM = "UTC day";
-const char kS_178_0[] I18N_PROGMEM = "UTC 时";
-const char kS_178_1[] I18N_PROGMEM = "UTC hour";
-const char kS_179_0[] I18N_PROGMEM = "UTC 分";
-const char kS_179_1[] I18N_PROGMEM = "UTC minute";
-const char kS_180_0[] I18N_PROGMEM = "校时完成";
-const char kS_180_1[] I18N_PROGMEM = "Time set";
-const char kS_181_0[] I18N_PROGMEM = "校时或写入时钟失败";
-const char kS_181_1[] I18N_PROGMEM = "Time or RTC write failed";
-const char kS_182_0[] I18N_PROGMEM = "顶栏时间";
-const char kS_182_1[] I18N_PROGMEM = "Bar time";
-const char kS_183_0[] I18N_PROGMEM = "顶栏存储";
-const char kS_183_1[] I18N_PROGMEM = "Bar storage";
-const char kS_184_0[] I18N_PROGMEM = "顶栏网络";
-const char kS_184_1[] I18N_PROGMEM = "Bar network";
-const char kS_185_0[] I18N_PROGMEM = "顶栏电量";
-const char kS_185_1[] I18N_PROGMEM = "Bar battery";
-const char kS_186_0[] I18N_PROGMEM = "翻页间隔";
-const char kS_186_1[] I18N_PROGMEM = "Turn interval";
-const char kS_187_0[] I18N_PROGMEM = "主界面";
-const char kS_187_1[] I18N_PROGMEM = "Launcher";
-const char kS_188_0[] I18N_PROGMEM = "继续阅读";
-const char kS_188_1[] I18N_PROGMEM = "Resume Read";
-const char kS_189_0[] I18N_PROGMEM = "进度卡";
-const char kS_189_1[] I18N_PROGMEM = "Progress Card";
-const char kS_190_0[] I18N_PROGMEM = "定格当前页";
-const char kS_190_1[] I18N_PROGMEM = "Freeze Page";
-const char kS_191_0[] I18N_PROGMEM = "电子纸条";
-const char kS_191_1[] I18N_PROGMEM = "Memo Slip";
-const char kS_192_0[] I18N_PROGMEM = "自定义壁纸";
-const char kS_192_1[] I18N_PROGMEM = "Wallpaper";
-const char kS_193_0[] I18N_PROGMEM = "收纳清屏";
-const char kS_193_1[] I18N_PROGMEM = "Storage Clear";
-const char kS_194_0[] I18N_PROGMEM = "刷白全屏并休眠，适合长期存放";
-const char kS_194_1[] I18N_PROGMEM = "Clear panel pure white and sleep?";
-const char kS_195_0[] I18N_PROGMEM = "清屏休眠";
-const char kS_195_1[] I18N_PROGMEM = "Clear";
-const char kS_196_0[] I18N_PROGMEM = "恢复默认设置";
-const char kS_196_1[] I18N_PROGMEM = "Reset Defaults";
-const char kS_197_0[] I18N_PROGMEM = "恢复默认配置？保留语言/网络/进度";
-const char kS_197_1[] I18N_PROGMEM = "Reset settings? Keeps lang/Wi-Fi/pos";
-const char kS_198_0[] I18N_PROGMEM = "重置";
-const char kS_198_1[] I18N_PROGMEM = "Reset";
-const char kS_199_0[] I18N_PROGMEM = "缓存已清理";
-const char kS_199_1[] I18N_PROGMEM = "Cache cleared";
-const char kS_200_0[] I18N_PROGMEM = "已恢复默认设置";
-const char kS_200_1[] I18N_PROGMEM = "Defaults restored";
-const char kS_201_0[] I18N_PROGMEM = "MicroSD";
-const char kS_201_1[] I18N_PROGMEM = "MicroSD";
-const char kS_202_0[] I18N_PROGMEM = "SD 频率上限";
-const char kS_202_1[] I18N_PROGMEM = "SD max speed";
-const char kS_203_0[] I18N_PROGMEM = "4 MHz";
-const char kS_203_1[] I18N_PROGMEM = "4 MHz";
-const char kS_204_0[] I18N_PROGMEM = "1 MHz";
-const char kS_204_1[] I18N_PROGMEM = "1 MHz";
-const char kS_205_0[] I18N_PROGMEM = "400 kHz";
-const char kS_205_1[] I18N_PROGMEM = "400 kHz";
-const char kS_206_0[] I18N_PROGMEM = "文件管理器";
-const char kS_206_1[] I18N_PROGMEM = "File manager";
-const char kS_207_0[] I18N_PROGMEM = "目录模式";
-const char kS_207_1[] I18N_PROGMEM = "Directory";
-const char kS_208_0[] I18N_PROGMEM = "简易模式";
-const char kS_208_1[] I18N_PROGMEM = "Simple";
-const char kS_209_0[] I18N_PROGMEM = "InkSlip  待机";
-const char kS_209_1[] I18N_PROGMEM = "InkSlip  Standby";
-const char kS_210_0[] I18N_PROGMEM = "按左键（重置键）唤醒";
-const char kS_210_1[] I18N_PROGMEM = "Press Left (Reset) key to wake";
-const char kS_211_0[] I18N_PROGMEM = "暂无阅读记录";
-const char kS_211_1[] I18N_PROGMEM = "No recent book";
-const char kS_212_0[] I18N_PROGMEM = "低电量休眠";
-const char kS_212_1[] I18N_PROGMEM = "Low Battery Sleep";
-const char kS_213_0[] I18N_PROGMEM = "电量低于 3.3V，请充电";
-const char kS_213_1[] I18N_PROGMEM = "Battery < 3.3V, charge via USB";
-const char kS_214_0[] I18N_PROGMEM = "电子纸条";
-const char kS_214_1[] I18N_PROGMEM = "Memo Slip";
-const char kS_215_0[] I18N_PROGMEM = "设备信息";
-const char kS_215_1[] I18N_PROGMEM = "Device Info";
-const char kS_216_0[] I18N_PROGMEM = "固件";
-const char kS_216_1[] I18N_PROGMEM = "FW";
-const char kS_217_0[] I18N_PROGMEM = "字库";
-const char kS_217_1[] I18N_PROGMEM = "Font";
-const char kS_218_0[] I18N_PROGMEM = "电量";
-const char kS_218_1[] I18N_PROGMEM = "Bat";
-const char kS_219_0[] I18N_PROGMEM = "就绪";
-const char kS_219_1[] I18N_PROGMEM = "Ready";
-const char kS_220_0[] I18N_PROGMEM = "无卡";
-const char kS_220_1[] I18N_PROGMEM = "None";
-const char kS_221_0[] I18N_PROGMEM = "应急字库";
-const char kS_221_1[] I18N_PROGMEM = "Emergency Font";
-const char kS_222_0[] I18N_PROGMEM = "保存失败，请检查存储";
-const char kS_222_1[] I18N_PROGMEM = "Save failed - check storage";
-const char kS_223_0[] I18N_PROGMEM = "删除失败，请先关闭当前书籍";
-const char kS_223_1[] I18N_PROGMEM = "Delete failed - close active book";
-const char kS_224_0[] I18N_PROGMEM = "读取失败 - 存储不可用";
-const char kS_224_1[] I18N_PROGMEM = "Read error - storage unavailable";
-const char kS_225_0[] I18N_PROGMEM = "按返回或主页键恢复";
-const char kS_225_1[] I18N_PROGMEM = "Press Back or Home to recover";
-const char kS_226_0[] I18N_PROGMEM = "界面栈已满";
-const char kS_226_1[] I18N_PROGMEM = "Screen stack full";
-const char kS_227_0[] I18N_PROGMEM = "保存失败 - 已取消休眠";
-const char kS_227_1[] I18N_PROGMEM = "Save failed - sleep aborted";
-const char kS_228_0[] I18N_PROGMEM = "休眠失败 - 请重试";
-const char kS_228_1[] I18N_PROGMEM = "Sleep failed - retry";
+const char kS_152_0[] I18N_PROGMEM = "恢复默认";
+const char kS_152_1[] I18N_PROGMEM = "Reset Defaults";
+const char kS_153_0[] I18N_PROGMEM = "横屏";
+const char kS_153_1[] I18N_PROGMEM = "Landscape";
+const char kS_154_0[] I18N_PROGMEM = "竖屏";
+const char kS_154_1[] I18N_PROGMEM = "Portrait";
+const char kS_155_0[] I18N_PROGMEM = "标准 (6 行)";
+const char kS_155_1[] I18N_PROGMEM = "Std (6L)";
+const char kS_156_0[] I18N_PROGMEM = "紧凑 (7 行)";
+const char kS_156_1[] I18N_PROGMEM = "Cmp (7L)";
+const char kS_157_0[] I18N_PROGMEM = "舒适 (5 行)";
+const char kS_157_1[] I18N_PROGMEM = "Cmf (5L)";
+const char kS_158_0[] I18N_PROGMEM = "大字 (4 行)";
+const char kS_158_1[] I18N_PROGMEM = "Lrg (4L)";
+const char kS_159_0[] I18N_PROGMEM = "保持完整";
+const char kS_159_1[] I18N_PROGMEM = "Keep";
+const char kS_160_0[] I18N_PROGMEM = "允许折行";
+const char kS_160_1[] I18N_PROGMEM = "Split";
+const char kS_161_0[] I18N_PROGMEM = "待机";
+const char kS_161_1[] I18N_PROGMEM = "Standby";
+const char kS_162_0[] I18N_PROGMEM = "传书";
+const char kS_162_1[] I18N_PROGMEM = "Transfer";
+const char kS_163_0[] I18N_PROGMEM = "全刷";
+const char kS_163_1[] I18N_PROGMEM = "Full Clean";
+const char kS_164_0[] I18N_PROGMEM = "上次功能";
+const char kS_164_1[] I18N_PROGMEM = "Last app";
+const char kS_165_0[] I18N_PROGMEM = "小时制";
+const char kS_165_1[] I18N_PROGMEM = "Time format";
+const char kS_166_0[] I18N_PROGMEM = "时钟全刷";
+const char kS_166_1[] I18N_PROGMEM = "Clock refresh";
+const char kS_167_0[] I18N_PROGMEM = "极简时钟";
+const char kS_167_1[] I18N_PROGMEM = "Minimal clock";
+const char kS_168_0[] I18N_PROGMEM = "联网校时";
+const char kS_168_1[] I18N_PROGMEM = "STA time sync";
+const char kS_169_0[] I18N_PROGMEM = "时区规则";
+const char kS_169_1[] I18N_PROGMEM = "Region";
+const char kS_170_0[] I18N_PROGMEM = "固定偏移";
+const char kS_170_1[] I18N_PROGMEM = "Fixed";
+const char kS_171_0[] I18N_PROGMEM = "上海";
+const char kS_171_1[] I18N_PROGMEM = "Shanghai";
+const char kS_172_0[] I18N_PROGMEM = "柏林";
+const char kS_172_1[] I18N_PROGMEM = "Berlin";
+const char kS_173_0[] I18N_PROGMEM = "手动校时 UTC";
+const char kS_173_1[] I18N_PROGMEM = "Set UTC";
+const char kS_174_0[] I18N_PROGMEM = "UTC 年";
+const char kS_174_1[] I18N_PROGMEM = "UTC year";
+const char kS_175_0[] I18N_PROGMEM = "UTC 月";
+const char kS_175_1[] I18N_PROGMEM = "UTC month";
+const char kS_176_0[] I18N_PROGMEM = "UTC 日";
+const char kS_176_1[] I18N_PROGMEM = "UTC day";
+const char kS_177_0[] I18N_PROGMEM = "UTC 时";
+const char kS_177_1[] I18N_PROGMEM = "UTC hour";
+const char kS_178_0[] I18N_PROGMEM = "UTC 分";
+const char kS_178_1[] I18N_PROGMEM = "UTC minute";
+const char kS_179_0[] I18N_PROGMEM = "校时完成";
+const char kS_179_1[] I18N_PROGMEM = "Time set";
+const char kS_180_0[] I18N_PROGMEM = "校时或写入时钟失败";
+const char kS_180_1[] I18N_PROGMEM = "Time or RTC write failed";
+const char kS_181_0[] I18N_PROGMEM = "顶栏时间";
+const char kS_181_1[] I18N_PROGMEM = "Bar time";
+const char kS_182_0[] I18N_PROGMEM = "顶栏存储";
+const char kS_182_1[] I18N_PROGMEM = "Bar storage";
+const char kS_183_0[] I18N_PROGMEM = "顶栏网络";
+const char kS_183_1[] I18N_PROGMEM = "Bar network";
+const char kS_184_0[] I18N_PROGMEM = "顶栏电量";
+const char kS_184_1[] I18N_PROGMEM = "Bar battery";
+const char kS_185_0[] I18N_PROGMEM = "翻页间隔";
+const char kS_185_1[] I18N_PROGMEM = "Turn interval";
+const char kS_186_0[] I18N_PROGMEM = "主界面";
+const char kS_186_1[] I18N_PROGMEM = "Launcher";
+const char kS_187_0[] I18N_PROGMEM = "继续阅读";
+const char kS_187_1[] I18N_PROGMEM = "Resume Read";
+const char kS_188_0[] I18N_PROGMEM = "进度卡";
+const char kS_188_1[] I18N_PROGMEM = "Progress Card";
+const char kS_189_0[] I18N_PROGMEM = "定格当前页";
+const char kS_189_1[] I18N_PROGMEM = "Freeze Page";
+const char kS_190_0[] I18N_PROGMEM = "电子纸条";
+const char kS_190_1[] I18N_PROGMEM = "Memo Slip";
+const char kS_191_0[] I18N_PROGMEM = "自定义壁纸";
+const char kS_191_1[] I18N_PROGMEM = "Wallpaper";
+const char kS_192_0[] I18N_PROGMEM = "收纳清屏";
+const char kS_192_1[] I18N_PROGMEM = "Storage Clear";
+const char kS_193_0[] I18N_PROGMEM = "刷白全屏并休眠，适合长期存放";
+const char kS_193_1[] I18N_PROGMEM = "Clear panel pure white and sleep?";
+const char kS_194_0[] I18N_PROGMEM = "清屏休眠";
+const char kS_194_1[] I18N_PROGMEM = "Clear";
+const char kS_195_0[] I18N_PROGMEM = "恢复默认设置";
+const char kS_195_1[] I18N_PROGMEM = "Reset Defaults";
+const char kS_196_0[] I18N_PROGMEM = "恢复默认配置？保留语言/网络/进度";
+const char kS_196_1[] I18N_PROGMEM = "Reset settings? Keeps lang/Wi-Fi/pos";
+const char kS_197_0[] I18N_PROGMEM = "重置";
+const char kS_197_1[] I18N_PROGMEM = "Reset";
+const char kS_198_0[] I18N_PROGMEM = "缓存已清理";
+const char kS_198_1[] I18N_PROGMEM = "Cache cleared";
+const char kS_199_0[] I18N_PROGMEM = "已恢复默认设置";
+const char kS_199_1[] I18N_PROGMEM = "Defaults restored";
+const char kS_200_0[] I18N_PROGMEM = "MicroSD";
+const char kS_200_1[] I18N_PROGMEM = "MicroSD";
+const char kS_201_0[] I18N_PROGMEM = "SD 频率上限";
+const char kS_201_1[] I18N_PROGMEM = "SD max speed";
+const char kS_202_0[] I18N_PROGMEM = "4 MHz";
+const char kS_202_1[] I18N_PROGMEM = "4 MHz";
+const char kS_203_0[] I18N_PROGMEM = "1 MHz";
+const char kS_203_1[] I18N_PROGMEM = "1 MHz";
+const char kS_204_0[] I18N_PROGMEM = "400 kHz";
+const char kS_204_1[] I18N_PROGMEM = "400 kHz";
+const char kS_205_0[] I18N_PROGMEM = "文件管理器";
+const char kS_205_1[] I18N_PROGMEM = "File manager";
+const char kS_206_0[] I18N_PROGMEM = "目录模式";
+const char kS_206_1[] I18N_PROGMEM = "Directory";
+const char kS_207_0[] I18N_PROGMEM = "简易模式";
+const char kS_207_1[] I18N_PROGMEM = "Simple";
+const char kS_208_0[] I18N_PROGMEM = "InkSlip  待机";
+const char kS_208_1[] I18N_PROGMEM = "InkSlip  Standby";
+const char kS_209_0[] I18N_PROGMEM = "按左键（重置键）唤醒";
+const char kS_209_1[] I18N_PROGMEM = "Press Left (Reset) key to wake";
+const char kS_210_0[] I18N_PROGMEM = "暂无阅读记录";
+const char kS_210_1[] I18N_PROGMEM = "No recent book";
+const char kS_211_0[] I18N_PROGMEM = "低电量休眠";
+const char kS_211_1[] I18N_PROGMEM = "Low Battery Sleep";
+const char kS_212_0[] I18N_PROGMEM = "电量低于 3.3V，请充电";
+const char kS_212_1[] I18N_PROGMEM = "Battery < 3.3V, charge via USB";
+const char kS_213_0[] I18N_PROGMEM = "电子纸条";
+const char kS_213_1[] I18N_PROGMEM = "Memo Slip";
+const char kS_214_0[] I18N_PROGMEM = "硬件信息";
+const char kS_214_1[] I18N_PROGMEM = "Hardware Info";
+const char kS_215_0[] I18N_PROGMEM = "软件信息";
+const char kS_215_1[] I18N_PROGMEM = "Software Info";
+const char kS_216_0[] I18N_PROGMEM = "开发板";
+const char kS_216_1[] I18N_PROGMEM = "Board";
+const char kS_217_0[] I18N_PROGMEM = "处理器";
+const char kS_217_1[] I18N_PROGMEM = "MCU";
+const char kS_218_0[] I18N_PROGMEM = "主频";
+const char kS_218_1[] I18N_PROGMEM = "CPU Freq";
+const char kS_219_0[] I18N_PROGMEM = "Flash 容量";
+const char kS_219_1[] I18N_PROGMEM = "Flash Size";
+const char kS_220_0[] I18N_PROGMEM = "Flash 频率";
+const char kS_220_1[] I18N_PROGMEM = "Flash Speed";
+const char kS_221_0[] I18N_PROGMEM = "屏幕分辨率";
+const char kS_221_1[] I18N_PROGMEM = "Resolution";
+const char kS_222_0[] I18N_PROGMEM = "面板物理尺寸";
+const char kS_222_1[] I18N_PROGMEM = "Panel Size";
+const char kS_223_0[] I18N_PROGMEM = "屏幕控制器";
+const char kS_223_1[] I18N_PROGMEM = "Controller";
+const char kS_224_0[] I18N_PROGMEM = "时钟芯片";
+const char kS_224_1[] I18N_PROGMEM = "RTC Chip";
+const char kS_225_0[] I18N_PROGMEM = "MicroSD";
+const char kS_225_1[] I18N_PROGMEM = "MicroSD";
+const char kS_226_0[] I18N_PROGMEM = "SD 分区数";
+const char kS_226_1[] I18N_PROGMEM = "SD Partitions";
+const char kS_227_0[] I18N_PROGMEM = "内部存储";
+const char kS_227_1[] I18N_PROGMEM = "Internal FS";
+const char kS_228_0[] I18N_PROGMEM = "内部可用";
+const char kS_228_1[] I18N_PROGMEM = "Internal Free";
+const char kS_229_0[] I18N_PROGMEM = "SD 总容量";
+const char kS_229_1[] I18N_PROGMEM = "SD Total";
+const char kS_230_0[] I18N_PROGMEM = "SD 可用";
+const char kS_230_1[] I18N_PROGMEM = "SD Free";
+const char kS_231_0[] I18N_PROGMEM = "MicroSD 卡槽";
+const char kS_231_1[] I18N_PROGMEM = "SD Slot";
+const char kS_232_0[] I18N_PROGMEM = "外置 RTC";
+const char kS_232_1[] I18N_PROGMEM = "RTC";
+const char kS_233_0[] I18N_PROGMEM = "温湿度传感器";
+const char kS_233_1[] I18N_PROGMEM = "Temp/Humi";
+const char kS_234_0[] I18N_PROGMEM = "电量检测";
+const char kS_234_1[] I18N_PROGMEM = "Battery ADC";
+const char kS_235_0[] I18N_PROGMEM = "支持";
+const char kS_235_1[] I18N_PROGMEM = "Yes";
+const char kS_236_0[] I18N_PROGMEM = "不支持";
+const char kS_236_1[] I18N_PROGMEM = "No";
+const char kS_237_0[] I18N_PROGMEM = "已挂载";
+const char kS_237_1[] I18N_PROGMEM = "Mounted";
+const char kS_238_0[] I18N_PROGMEM = "未挂载";
+const char kS_238_1[] I18N_PROGMEM = "Absent";
+const char kS_239_0[] I18N_PROGMEM = "固件版本";
+const char kS_239_1[] I18N_PROGMEM = "Firmware";
+const char kS_240_0[] I18N_PROGMEM = "构建时间";
+const char kS_240_1[] I18N_PROGMEM = "Built";
+const char kS_241_0[] I18N_PROGMEM = "API 版本";
+const char kS_241_1[] I18N_PROGMEM = "API Version";
+const char kS_242_0[] I18N_PROGMEM = "配置版本";
+const char kS_242_1[] I18N_PROGMEM = "Config Schema";
+const char kS_243_0[] I18N_PROGMEM = "复位原因";
+const char kS_243_1[] I18N_PROGMEM = "Reset Reason";
+const char kS_244_0[] I18N_PROGMEM = "运行时长";
+const char kS_244_1[] I18N_PROGMEM = "Uptime";
+const char kS_245_0[] I18N_PROGMEM = "剩余堆内存";
+const char kS_245_1[] I18N_PROGMEM = "Free Heap";
+const char kS_246_0[] I18N_PROGMEM = "最大可用块";
+const char kS_246_1[] I18N_PROGMEM = "Largest Block";
+const char kS_247_0[] I18N_PROGMEM = "最低剩余堆";
+const char kS_247_1[] I18N_PROGMEM = "Min Free Heap";
+const char kS_248_0[] I18N_PROGMEM = "栈余量";
+const char kS_248_1[] I18N_PROGMEM = "Stack Free";
+const char kS_249_0[] I18N_PROGMEM = "局部刷新";
+const char kS_249_1[] I18N_PROGMEM = "Partial Ref.";
+const char kS_250_0[] I18N_PROGMEM = "全刷次数";
+const char kS_250_1[] I18N_PROGMEM = "Full Ref.";
+const char kS_251_0[] I18N_PROGMEM = "命令溢出";
+const char kS_251_1[] I18N_PROGMEM = "Cmd Overflow";
+const char kS_252_0[] I18N_PROGMEM = "阅读字库";
+const char kS_252_1[] I18N_PROGMEM = "Read Font";
+const char kS_253_0[] I18N_PROGMEM = "界面字库";
+const char kS_253_1[] I18N_PROGMEM = "UI Font";
+const char kS_254_0[] I18N_PROGMEM = "默认字库";
+const char kS_254_1[] I18N_PROGMEM = "Default Font";
+const char kS_255_0[] I18N_PROGMEM = "外置字库";
+const char kS_255_1[] I18N_PROGMEM = "External Font";
+const char kS_256_0[] I18N_PROGMEM = "界面语言";
+const char kS_256_1[] I18N_PROGMEM = "Language";
+const char kS_257_0[] I18N_PROGMEM = "上电复位";
+const char kS_257_1[] I18N_PROGMEM = "Power on";
+const char kS_258_0[] I18N_PROGMEM = "深睡唤醒";
+const char kS_258_1[] I18N_PROGMEM = "Deep sleep wake";
+const char kS_259_0[] I18N_PROGMEM = "软件复位";
+const char kS_259_1[] I18N_PROGMEM = "Software reset";
+const char kS_260_0[] I18N_PROGMEM = "看门狗复位";
+const char kS_260_1[] I18N_PROGMEM = "Watchdog";
+const char kS_261_0[] I18N_PROGMEM = "异常复位";
+const char kS_261_1[] I18N_PROGMEM = "Exception";
+const char kS_262_0[] I18N_PROGMEM = "外部复位";
+const char kS_262_1[] I18N_PROGMEM = "External reset";
+const char kS_263_0[] I18N_PROGMEM = "未知";
+const char kS_263_1[] I18N_PROGMEM = "Unknown";
+const char kS_264_0[] I18N_PROGMEM = "%u MB";
+const char kS_264_1[] I18N_PROGMEM = "%u MB";
+const char kS_265_0[] I18N_PROGMEM = "%u MHz";
+const char kS_265_1[] I18N_PROGMEM = "%u MHz";
+const char kS_266_0[] I18N_PROGMEM = "%.1f / %.1f MB";
+const char kS_266_1[] I18N_PROGMEM = "%.1f / %.1f MB";
+const char kS_267_0[] I18N_PROGMEM = "%u 时 %02u 分";
+const char kS_267_1[] I18N_PROGMEM = "%uh %02um";
+const char kS_268_0[] I18N_PROGMEM = "%u 分 %02u 秒";
+const char kS_268_1[] I18N_PROGMEM = "%um %02us";
+const char kS_269_0[] I18N_PROGMEM = "刷新失败";
+const char kS_269_1[] I18N_PROGMEM = "Panel Errors";
+const char kS_270_0[] I18N_PROGMEM = "保存失败，请检查存储";
+const char kS_270_1[] I18N_PROGMEM = "Save failed - check storage";
+const char kS_271_0[] I18N_PROGMEM = "删除失败，请先关闭当前书籍";
+const char kS_271_1[] I18N_PROGMEM = "Delete failed - close active book";
+const char kS_272_0[] I18N_PROGMEM = "读取失败 - 存储不可用";
+const char kS_272_1[] I18N_PROGMEM = "Read error - storage unavailable";
+const char kS_273_0[] I18N_PROGMEM = "按返回或主页键恢复";
+const char kS_273_1[] I18N_PROGMEM = "Press Back or Home to recover";
+const char kS_274_0[] I18N_PROGMEM = "界面栈已满";
+const char kS_274_1[] I18N_PROGMEM = "Screen stack full";
+const char kS_275_0[] I18N_PROGMEM = "保存失败 - 已取消休眠";
+const char kS_275_1[] I18N_PROGMEM = "Save failed - sleep aborted";
+const char kS_276_0[] I18N_PROGMEM = "休眠失败 - 请重试";
+const char kS_276_1[] I18N_PROGMEM = "Sleep failed - retry";
 const char* const kStrings[kStrCount][kLangCount] I18N_PROGMEM = {
     {kS_0_0, kS_0_1},
     {kS_1_0, kS_1_1},
@@ -773,6 +869,54 @@ const char* const kStrings[kStrCount][kLangCount] I18N_PROGMEM = {
     {kS_226_0, kS_226_1},
     {kS_227_0, kS_227_1},
     {kS_228_0, kS_228_1},
+    {kS_229_0, kS_229_1},
+    {kS_230_0, kS_230_1},
+    {kS_231_0, kS_231_1},
+    {kS_232_0, kS_232_1},
+    {kS_233_0, kS_233_1},
+    {kS_234_0, kS_234_1},
+    {kS_235_0, kS_235_1},
+    {kS_236_0, kS_236_1},
+    {kS_237_0, kS_237_1},
+    {kS_238_0, kS_238_1},
+    {kS_239_0, kS_239_1},
+    {kS_240_0, kS_240_1},
+    {kS_241_0, kS_241_1},
+    {kS_242_0, kS_242_1},
+    {kS_243_0, kS_243_1},
+    {kS_244_0, kS_244_1},
+    {kS_245_0, kS_245_1},
+    {kS_246_0, kS_246_1},
+    {kS_247_0, kS_247_1},
+    {kS_248_0, kS_248_1},
+    {kS_249_0, kS_249_1},
+    {kS_250_0, kS_250_1},
+    {kS_251_0, kS_251_1},
+    {kS_252_0, kS_252_1},
+    {kS_253_0, kS_253_1},
+    {kS_254_0, kS_254_1},
+    {kS_255_0, kS_255_1},
+    {kS_256_0, kS_256_1},
+    {kS_257_0, kS_257_1},
+    {kS_258_0, kS_258_1},
+    {kS_259_0, kS_259_1},
+    {kS_260_0, kS_260_1},
+    {kS_261_0, kS_261_1},
+    {kS_262_0, kS_262_1},
+    {kS_263_0, kS_263_1},
+    {kS_264_0, kS_264_1},
+    {kS_265_0, kS_265_1},
+    {kS_266_0, kS_266_1},
+    {kS_267_0, kS_267_1},
+    {kS_268_0, kS_268_1},
+    {kS_269_0, kS_269_1},
+    {kS_270_0, kS_270_1},
+    {kS_271_0, kS_271_1},
+    {kS_272_0, kS_272_1},
+    {kS_273_0, kS_273_1},
+    {kS_274_0, kS_274_1},
+    {kS_275_0, kS_275_1},
+    {kS_276_0, kS_276_1},
 };
 
 const char kWd_0_0[] I18N_PROGMEM = "周日";

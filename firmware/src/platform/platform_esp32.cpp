@@ -8,6 +8,8 @@
 #include <Wire.h>
 #include <esp_random.h>
 #include <esp_sleep.h>
+#include <cstdio>
+#include "diagnostics.h"
 
 namespace platform {
 
@@ -81,7 +83,30 @@ uint32_t maxFreeBlockBytes() {
 }
 
 uint32_t freeStackBytes() {
-    return static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr));
+    return static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t));
+}
+
+void fillBoardInfo(::runtime::BoardInfo& out) {
+    static char s_built[20];
+    static char s_mcu[24];
+    std::snprintf(s_built, sizeof(s_built), "%.6s %s", __DATE__, __TIME__);
+    std::snprintf(s_mcu, sizeof(s_mcu), "%s", ESP.getChipModel());
+    out.boardName = board::kBoardName;
+    out.mcuName = s_mcu;
+    out.panelDriver = "None";
+    out.buildTime = s_built;
+    out.flashBytes = ESP.getFlashChipSize();
+    out.flashSpeedHz = ESP.getFlashChipSpeed();
+    out.cpuFreqMhz = static_cast<uint16_t>(getCpuFrequencyMhz());
+    out.panelWidth = board::kDisplayWidth;
+    out.panelHeight = board::kDisplayHeight;
+    out.panelPhysWidth = board::kPanelPhysicalWidth;
+    out.panelPhysHeight = board::kPanelPhysicalHeight;
+    out.hwFeatures = static_cast<uint8_t>(
+        (board::kHasSdSlot ? static_cast<uint8_t>(runtime::kHwSdSlot) : 0u) |
+        (board::kHasRtc ? static_cast<uint8_t>(runtime::kHwRtc) : 0u) |
+        (board::kHasSht30 ? static_cast<uint8_t>(runtime::kHwTempHumi) : 0u) |
+        (board::kHasBatteryAdc ? static_cast<uint8_t>(runtime::kHwBatteryAdc) : 0u));
 }
 
 bool otaSupported() { return true; }

@@ -90,7 +90,11 @@ void AppRuntime::init(vfs::MountTable* vfs, core::BoardCaps caps, const RuntimeH
 ScreenContext AppRuntime::makeContext() {
     return {state_, config_, commands_, compositor_, overlaySlot_,
             *vfs_, arena_, registry_, tasks_, readingRun_, autoTurn_, activeScreenGen_,
-            sdStorage_};
+            sdStorage_, &AppRuntime::sampleDiagnosticsThunk, this};
+}
+
+void AppRuntime::sampleDiagnosticsThunk(void* self, services::DiagnosticsSnapshot& out) {
+    if (self) out = static_cast<AppRuntime*>(self)->diagnosticsSnapshot();
 }
 
 void AppRuntime::syncSdState() {
@@ -488,6 +492,7 @@ void AppRuntime::dispatchEvent(const core::Event& ev) {
         syncOverlayOwner();
     }
     processCommands();
+    syncSystemBar();
 }
 
 void AppRuntime::processCommands() {

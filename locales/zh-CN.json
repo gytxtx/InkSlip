@@ -198,7 +198,6 @@
         "manualClean": "立即全刷",
         "clearCache": "清理缓存",
         "storageClear": "收纳清屏",
-        "deviceInfo": "设备信息",
         "resetConfig": "恢复默认",
         "orientLand": "横屏",
         "orientPort": "竖屏",
@@ -265,13 +264,62 @@
         "memoDefaultTitle": "电子纸条"
       },
       "device": {
-        "title": "设备信息",
-        "tagFw": "固件",
-        "tagFont": "字库",
-        "tagBat": "电量",
-        "sdReady": "就绪",
-        "sdNone": "无卡",
-        "fontEmergency": "应急字库"
+        "hwTitle": "硬件信息",
+        "swTitle": "软件信息",
+        "board": "开发板",
+        "mcu": "处理器",
+        "cpuFreq": "主频",
+        "flash": "Flash 容量",
+        "flashFreq": "Flash 频率",
+        "panel": "屏幕分辨率",
+        "panelPhys": "面板物理尺寸",
+        "panelDriver": "屏幕控制器",
+        "rtc": "时钟芯片",
+        "sdCard": "MicroSD",
+        "sdParts": "SD 分区数",
+        "lfsTotal": "内部存储",
+        "lfsFree": "内部可用",
+        "sdTotal": "SD 总容量",
+        "sdFree": "SD 可用",
+        "periphSd": "MicroSD 卡槽",
+        "periphRtc": "外置 RTC",
+        "periphTemp": "温湿度传感器",
+        "periphAdc": "电量检测",
+        "present": "支持",
+        "absent": "不支持",
+        "cardPresent": "已挂载",
+        "cardAbsent": "未挂载",
+        "fwVersion": "固件版本",
+        "buildTime": "构建时间",
+        "apiVersion": "API 版本",
+        "schemaVersion": "配置版本",
+        "resetReason": "复位原因",
+        "uptime": "运行时长",
+        "freeHeap": "剩余堆内存",
+        "maxBlock": "最大可用块",
+        "minHeap": "最低剩余堆",
+        "stackFree": "栈余量",
+        "partialRef": "局部刷新",
+        "fullRef": "全刷次数",
+        "cmdOverflow": "命令溢出",
+        "fontReading": "阅读字库",
+        "fontUi": "界面字库",
+        "defaultFont": "默认字库",
+        "customFont": "外置字库",
+        "lang": "界面语言",
+        "rstPower": "上电复位",
+        "rstDeep": "深睡唤醒",
+        "rstSoft": "软件复位",
+        "rstWdt": "看门狗复位",
+        "rstExc": "异常复位",
+        "rstExt": "外部复位",
+        "rstUnknown": "未知",
+        "fmtMb": "%u MB",
+        "fmtMhz": "%u MHz",
+        "fmtBytesMb": "%.1f / %.1f MB",
+        "fmtDurHms": "%u 时 %02u 分",
+        "fmtDurMs": "%u 分 %02u 秒",
+        "panelFail": "刷新失败"
       },
       "error": {
         "saveFailed": "保存失败，请检查存储",
@@ -283,7 +331,15 @@
         "standbyFailed": "休眠失败 - 请重试"
       }
     },
-    "weekdays": ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
+    "weekdays": [
+      "周日",
+      "周一",
+      "周二",
+      "周三",
+      "周四",
+      "周五",
+      "周六"
+    ],
     "duration": {
       "minutesFmt": "%u 分",
       "hoursMinutesFmt": "%u 时 %02u 分"
@@ -300,12 +356,50 @@
         "doubleNinth": "重阳节"
       },
       "months": [
-        "正月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "冬月", "腊月"
+        "正月",
+        "二月",
+        "三月",
+        "四月",
+        "五月",
+        "六月",
+        "七月",
+        "八月",
+        "九月",
+        "十月",
+        "冬月",
+        "腊月"
       ],
       "days": [
-        "初一", "初二", "初三", "初四", "初五", "初六", "初七", "初八", "初九", "初十", "十一", "十二",
-        "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十", "廿一", "廿二", "廿三", "廿四",
-        "廿五", "廿六", "廿七", "廿八", "廿九", "三十"
+        "初一",
+        "初二",
+        "初三",
+        "初四",
+        "初五",
+        "初六",
+        "初七",
+        "初八",
+        "初九",
+        "初十",
+        "十一",
+        "十二",
+        "十三",
+        "十四",
+        "十五",
+        "十六",
+        "十七",
+        "十八",
+        "十九",
+        "二十",
+        "廿一",
+        "廿二",
+        "廿三",
+        "廿四",
+        "廿五",
+        "廿六",
+        "廿七",
+        "廿八",
+        "廿九",
+        "三十"
       ]
     },
     "sampleBook": {
@@ -346,7 +440,9 @@
       "pinWrong": "配对码错误，请核对设备屏幕后重试。",
       "pinInvalid": "请输入完整的 6 位数字配对码。",
       "pinLocked": {
-        "params": ["sec:number"],
+        "params": [
+          "sec:number"
+        ],
         "template": "尝试次数过多，请 {sec} 秒后重试。"
       },
       "lockSession": "锁定会话"
@@ -387,11 +483,16 @@
       "sdNone": "未插卡",
       "freeHeap": "可用内存",
       "uptimeHm": {
-        "params": ["h:number", "m:number"],
+        "params": [
+          "h:number",
+          "m:number"
+        ],
         "template": "{h} 时 {m} 分"
       },
       "uptimeM": {
-        "params": ["m:number"],
+        "params": [
+          "m:number"
+        ],
         "template": "{m} 分"
       }
     },
@@ -450,7 +551,9 @@
       "resetProgress": "清除进度与书签",
       "progressResetOk": "阅读进度与书签已清除",
       "resetProgressCfm": {
-        "params": ["name:string"],
+        "params": [
+          "name:string"
+        ],
         "template": "清除「{name}」的阅读进度与全部书签？"
       }
     },
@@ -493,16 +596,22 @@
       "purged": "已彻底删除",
       "dropOverlay": "松开鼠标以上传到当前目录",
       "itemCount": {
-        "params": ["n:number"],
+        "params": [
+          "n:number"
+        ],
         "one": "{n} 项",
         "other": "{n} 项"
       },
       "cfmPurge": {
-        "params": ["name:string"],
+        "params": [
+          "name:string"
+        ],
         "template": "彻底删除「{name}」？此操作不可撤销。"
       },
       "cfmRmdir": {
-        "params": ["name:string"],
+        "params": [
+          "name:string"
+        ],
         "template": "确认删除空目录「{name}」？"
       }
     },
@@ -544,7 +653,10 @@
       "memoHint": "在设置中将待机画面选为「电子纸条」后，设备休眠时会展示以下内容。",
       "memoOverLimit": "部分字段超出 UTF-8 字节上限，请精简后再保存",
       "byteCount": {
-        "params": ["used:number", "max:number"],
+        "params": [
+          "used:number",
+          "max:number"
+        ],
         "template": "{used} / {max} 字节"
       },
       "wallPickBtn": "选择本地图片（离线 1-bit 抖动转换）",
@@ -563,11 +675,18 @@
       "cfmWallClearTitle": "清除自定义壁纸",
       "cfmWallClearMsg": "将删除设备中已保存的待机壁纸文件。确定继续？",
       "wallHint": {
-        "params": ["w:number", "h:number", "bytes:number"],
+        "params": [
+          "w:number",
+          "h:number",
+          "bytes:number"
+        ],
         "template": "图片将自动居中裁切并抖动为 {w} x {h} 单色位图（{bytes} B），待机画面设为「自定义 1-bit 壁纸」时生效。"
       },
       "wallEmpty": {
-        "params": ["w:number", "h:number"],
+        "params": [
+          "w:number",
+          "h:number"
+        ],
         "template": "点击下方「选择本地图片」预览 {w} x {h} 墨水屏效果"
       }
     },
@@ -609,23 +728,31 @@
       "resetOk": "已恢复默认设置",
       "resetFail": "重置失败，请重试",
       "unsavedHint": {
-        "params": ["count:number"],
+        "params": [
+          "count:number"
+        ],
         "one": "有 {count} 项未保存更改",
         "other": "有 {count} 项未保存更改"
       },
       "lblLang": "界面语言 / Language",
       "fontSizeOption": {
-        "params": ["size:number"],
+        "params": [
+          "size:number"
+        ],
         "template": "{size} px"
       },
       "autoTurnOption": {
-        "params": ["seconds:number"],
+        "params": [
+          "seconds:number"
+        ],
         "template": "{seconds} 秒"
       },
       "regionShanghai": "上海",
       "regionBerlin": "柏林",
       "channel": {
-        "params": ["channel:number"],
+        "params": [
+          "channel:number"
+        ],
         "template": "信道 {channel}"
       },
       "lblOrientation": "阅读方向",
@@ -681,7 +808,9 @@
       "hiddenSsid": "(隐藏网络)",
       "networkHint": "保存 Wi-Fi 凭据后，下次进入传书模式将优先尝试加入该局域网，超时自动回退为设备热点。",
       "wifiSelected": {
-        "params": ["ssid:string"],
+        "params": [
+          "ssid:string"
+        ],
         "template": "已填入 Wi-Fi 名称: {ssid}"
       },
       "lblZone": "固定时区偏移",
@@ -750,7 +879,9 @@
       "hintWifiAutoConnect": "关闭后进入传书模式时直接开启设备热点。",
       "secSavedWifi": "已保存的 Wi-Fi",
       "hintSavedWifi": {
-        "params": ["max:number"],
+        "params": [
+          "max:number"
+        ],
         "template": "最多保存 {max} 个网络；新增网络时替换最早的非当前网络。"
       },
       "savedWifiEmpty": "尚未保存 Wi-Fi 网络",
@@ -763,21 +894,30 @@
       "savedWifiForgetFail": "忘记 Wi-Fi 网络失败",
       "cfmForgetWifiTitle": "忘记 Wi-Fi",
       "cfmForgetWifiMsg": {
-        "params": ["ssid:string"],
+        "params": [
+          "ssid:string"
+        ],
         "template": "确认忘记「{ssid}」？其保存的密码也会从设备移除。"
       },
       "hintNtp": "留空使用默认的 pool.ntp.org。",
       "hintAutoSntp": "仅在传书模式成功连接 Wi-Fi 时校时一次。",
       "invalidNumber": {
-        "params": ["min:number", "max:number"],
+        "params": [
+          "min:number",
+          "max:number"
+        ],
         "template": "请输入 {min} 至 {max} 之间的整数"
       },
       "invalidText": {
-        "params": ["max:number"],
+        "params": [
+          "max:number"
+        ],
         "template": "内容过长，最多 {max} 字节"
       },
       "fixErrors": {
-        "params": ["count:number"],
+        "params": [
+          "count:number"
+        ],
         "one": "有 {count} 项设置无效，请修正后再保存",
         "other": "有 {count} 项设置无效，请修正后再保存"
       }
@@ -791,11 +931,16 @@
       "cfmTitle": "确认刷入固件",
       "ok": "固件校验通过，设备正在重启，请稍后重新连接。",
       "cfm": {
-        "params": ["name:string", "size:string"],
+        "params": [
+          "name:string",
+          "size:string"
+        ],
         "template": "确认刷入固件「{name}」（{size}）？校验完成后设备将立即重启。"
       },
       "fail": {
-        "params": ["err:string"],
+        "params": [
+          "err:string"
+        ],
         "template": "固件升级失败：{err}"
       }
     },

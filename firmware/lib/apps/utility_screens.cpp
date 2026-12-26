@@ -1,4 +1,8 @@
 #include "utility_screens.h"
+#include "api_contract_generated.h"
+#include "progmem.h"
+#include <cstdio>
+#include "config_generated.h"
 #include "display_numerals.h"
 #include "display_time.h"
 #include "fhs_paths.h"
@@ -697,7 +701,8 @@ constexpr SettingsScreen::SettingId kGrpSystemItems[] = {
     SettingsScreen::SettingId::kSdMaxFreq,
     SettingsScreen::SettingId::kBatteryCal,
     SettingsScreen::SettingId::kClearCache,
-    SettingsScreen::SettingId::kDeviceInfo,
+    SettingsScreen::SettingId::kHardwareInfo,
+    SettingsScreen::SettingId::kSoftwareInfo,
     SettingsScreen::SettingId::kResetDefaults,
 };
 
@@ -769,56 +774,27 @@ const char* settingsFileManagerModeLabel(uint8_t val, services::i18n::Lang lang)
                : services::i18n::tr(lang, services::i18n::StrId::kSettingsFmDirectory);
 }
 
-// Formats up to four partition capacity/state lines for the Device Info box.
-void appendPartitionSummary(const runtime::ScreenContext& ctx, services::i18n::Lang lang,
-                            char* out, size_t cap, size_t& used) {
-    if (used >= cap) return;
-    if (!ctx.sdStorage) {
-        const char* sdState = services::i18n::tr(
-            lang, ctx.state.sdMounted ? services::i18n::StrId::kDeviceSdReady
-                                      : services::i18n::StrId::kDeviceSdNone);
-        const int n = std::snprintf(out + used, cap - used, "  SD: %s", sdState);
-        if (n > 0) used += static_cast<size_t>(n) < cap - used ? static_cast<size_t>(n) : cap - used - 1u;
-        return;
+const char* resetReasonLabel(services::i18n::Lang lang, uint8_t code) {
+    using services::i18n::StrId;
+    using services::i18n::tr;
+    switch (static_cast<services::ResetReason>(code)) {
+        case services::ResetReason::kPowerOn: return tr(lang, StrId::kDeviceRstPower);
+        case services::ResetReason::kDeepSleepWake: return tr(lang, StrId::kDeviceRstDeep);
+        case services::ResetReason::kSoftwareReset: return tr(lang, StrId::kDeviceRstSoft);
+        case services::ResetReason::kWatchdog: return tr(lang, StrId::kDeviceRstWdt);
+        case services::ResetReason::kException: return tr(lang, StrId::kDeviceRstExc);
+        case services::ResetReason::kExternalReset: return tr(lang, StrId::kDeviceRstExt);
+        default: return tr(lang, StrId::kDeviceRstUnknown);
     }
-    const uint8_t count = ctx.sdStorage->partitionCount();
-    if (ctx.sdStorage->tableState() == core::SdTableState::kUnsupported) {
-        const int n = std::snprintf(out + used, cap - used, "\n%s: %s",
-                                    services::i18n::tr(lang, services::i18n::StrId::kSettingsSdEnabled),
-                                    services::i18n::tr(lang, services::i18n::StrId::kFilesSdTableUnsupported));
-        if (n > 0) used += static_cast<size_t>(n) < cap - used ? static_cast<size_t>(n) : cap - used - 1u;
-        return;
-    }
-    const uint8_t limit = count > vfs::kMaxSdPartitions ? vfs::kMaxSdPartitions : count;
-    for (uint8_t i = 0u; i < limit && used + 8u < cap; ++i) {
-        core::PartitionInfo info{};
-        if (!ctx.sdStorage->partitionAt(i, info)) continue;
-        const char* stateText = nullptr;
-        char partLabel[24]{};
-        if (info.state == core::PartitionState::kMounted) {
-            const double total = static_cast<double>(info.totalBytes) / (1024.0 * 1024.0);
-            const double free = static_cast<double>(info.freeBytes) / (1024.0 * 1024.0);
-            std::snprintf(partLabel, sizeof(partLabel), "p%u %.1f/%.1fM",
-                          static_cast<unsigned>(info.number), free, total);
-        } else {
-            std::snprintf(partLabel, sizeof(partLabel), "p%u", static_cast<unsigned>(info.number));
-            switch (info.state) {
-                case core::PartitionState::kUnsupportedFs:
-                    stateText = services::i18n::tr(lang, services::i18n::StrId::kFilesSdUnsupportedFs);
-                    break;
-                case core::PartitionState::kLimitExceeded:
-                    stateText = services::i18n::tr(lang, services::i18n::StrId::kFilesSdLimitExceeded);
-                    break;
-                default:
-                    stateText = services::i18n::tr(lang, services::i18n::StrId::kFilesSdMountFailed);
-                    break;
-            }
-        }
-        const int n = stateText
-                          ? std::snprintf(out + used, cap - used, "\n%s: %s", partLabel, stateText)
-                          : std::snprintf(out + used, cap - used, "\n%s", partLabel);
-        if (n > 0) used += static_cast<size_t>(n) < cap - used ? static_cast<size_t>(n) : cap - used - 1u;
-    }
+}
+
+void formatKbSize(char* out, size_t cap, uint32_t bytes) {
+    std::snprintf(out, cap, "%lu KB", static_cast<unsigned long>(bytes / 1024u));
+}
+
+void formatMbSize(char* out, size_t cap, uint64_t bytes) {
+    const uint32_t mb = static_cast<uint32_t>(bytes / (1024u * 1024u));
+    std::snprintf(out, cap, "%lu MB", static_cast<unsigned long>(mb));
 }
 
 // Deterministic bounded scan of user/SD external font files (each local buffer <= 256 B).
@@ -860,6 +836,8 @@ void visitExternalFontCandidates(const vfs::MountTable& vfs, const core::ISdStor
 
 const char* SettingsScreen::barTitle() const {
     const auto lang = activeLang(cfg_);
+    if (infoPage_ == 1u) return services::i18n::tr(lang, services::i18n::StrId::kDeviceHwTitle);
+    if (infoPage_ == 2u) return services::i18n::tr(lang, services::i18n::StrId::kDeviceSwTitle);
     if (activeGroup_ >= 0 && activeGroup_ < static_cast<int8_t>(kGroupCount)) {
         return services::i18n::tr(lang, kSettingsGroups[activeGroup_].titleId);
     }
@@ -867,6 +845,9 @@ const char* SettingsScreen::barTitle() const {
 }
 
 uint16_t SettingsScreen::activeItemCount() const {
+    if (infoPage_ == 1u) return 19u;
+    if (infoPage_ == 2u) return 17u;
+    if (infoPage_ != 0u) return 0u;
     if (activeGroup_ >= 0 && activeGroup_ < static_cast<int8_t>(kGroupCount)) {
         return kSettingsGroups[activeGroup_].count;
     }
@@ -874,7 +855,7 @@ uint16_t SettingsScreen::activeItemCount() const {
 }
 
 SettingsScreen::SettingId SettingsScreen::settingAt(uint16_t index) const {
-    if (activeGroup_ < 0 || activeGroup_ >= static_cast<int8_t>(kGroupCount)) {
+    if (infoPage_ != 0u || activeGroup_ < 0 || activeGroup_ >= static_cast<int8_t>(kGroupCount)) {
         return SettingId::kLanguage;
     }
     const auto& grp = kSettingsGroups[activeGroup_];
@@ -884,16 +865,74 @@ SettingsScreen::SettingId SettingsScreen::settingAt(uint16_t index) const {
 void SettingsScreen::onEnter(runtime::ScreenContext& ctx) {
     cfg_ = &ctx.config;
     autoTurn_ = &ctx.autoTurn;
+    state_ = &ctx.state;
+    sdStorage_ = ctx.sdStorage;
     activeGroup_ = -1;
+    infoPage_ = 0u;
     savedGroupFocus_ = 0u;
     syncList(ctx.compositor.viewport());
     list_.setSelected(0u);
+    refreshInfoStats(ctx);
 }
 
 void SettingsScreen::onResume(runtime::ScreenContext& ctx) {
     cfg_ = &ctx.config;
     autoTurn_ = &ctx.autoTurn;
+    state_ = &ctx.state;
+    sdStorage_ = ctx.sdStorage;
     syncList(ctx.compositor.viewport());
+    refreshInfoStats(ctx);
+}
+
+void SettingsScreen::refreshInfoStats(runtime::ScreenContext& ctx) {
+    uptimeSecs_ = ctx.state.nowMs / 1000u;
+    services::DiagnosticsSnapshot snap{};
+    if (ctx.updateDiagnostics(snap)) {
+        resetReason_ = static_cast<uint8_t>(snap.resetReason);
+        freeHeapKb_ = snap.memory.freeHeapBytes / 1024u;
+        maxBlockKb_ = snap.memory.largestFreeBlockBytes / 1024u;
+        minHeapKb_ = snap.memory.minFreeHeapBytes / 1024u;
+        stackKb_ = snap.memory.stackHeadroomBytes / 1024u;
+        heapValid_ = snap.memory.heapValid;
+        stackValid_ = snap.memory.stackValid;
+        partialRefreshes_ = snap.partialRefreshes;
+        fullRefreshes_ = snap.fullRefreshes;
+        panelFailures_ = snap.panelFailures;
+        cmdOverflows_ = snap.commandQueueOverflows;
+    }
+
+    partCount_ = 0u;
+    uint64_t sdTotalBytes = 0u;
+    uint64_t sdFreeBytes = 0u;
+    if (sdStorage_) {
+        sdStorage_->refreshStorageStats();
+        partCount_ = sdStorage_->partitionCount();
+        const uint8_t limit = partCount_ > 4u ? 4u : partCount_;
+        for (uint8_t i = 0u; i < limit; ++i) {
+            core::PartitionInfo info{};
+            if (sdStorage_->partitionAt(i, info) &&
+                info.state == core::PartitionState::kMounted) {
+                sdTotalBytes += info.totalBytes;
+                sdFreeBytes += info.freeBytes;
+            }
+        }
+    }
+    sdTotalMb_ = static_cast<uint32_t>(sdTotalBytes / (1024u * 1024u));
+    sdFreeMb_ = static_cast<uint32_t>(sdFreeBytes / (1024u * 1024u));
+    const core::StorageStats lfs = ctx.vfs.storageStats("/");
+    lfsTotalKb_ = lfs.mounted ? static_cast<uint32_t>(lfs.totalBytes / 1024u) : 0u;
+    lfsFreeKb_ = (lfs.mounted && lfs.totalBytes >= lfs.usedBytes)
+                     ? static_cast<uint32_t>((lfs.totalBytes - lfs.usedBytes) / 1024u) : 0u;
+}
+
+void SettingsScreen::enterInfoPage(uint8_t page, runtime::ScreenContext& ctx) {
+    savedGroupFocus_ = list_.selected();
+    infoPage_ = page;
+    list_.configure({}, 0u);
+    syncList(ctx.compositor.viewport());
+    list_.setSelected(0u);
+    refreshInfoStats(ctx);
+    ctx.compositor.invalidateFull(false);
 }
 
 void SettingsScreen::syncList(core::Rect viewport) {
@@ -907,9 +946,39 @@ void SettingsScreen::syncList(core::Rect viewport) {
 void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
     cfg_ = &ctx.config;
     autoTurn_ = &ctx.autoTurn;
+    state_ = &ctx.state;
+    sdStorage_ = ctx.sdStorage;
     const auto lang = activeLang(cfg_);
     using services::i18n::StrId;
     using services::i18n::tr;
+
+    if (infoPage_ != 0u) {
+        if (ev.type != core::EventType::kAction) return;
+        if (ev.data.action == core::Action::kPrev || ev.data.action == core::Action::kNext) {
+            const auto d = list_.moveFocus(ev.data.action == core::Action::kNext ? 1 : -1);
+            if (d.changed) ctx.compositor.invalidate(d.damage);
+        } else if (ev.data.action == core::Action::kConfirm) {
+            refreshInfoStats(ctx);
+            ctx.compositor.invalidate(list_.area());
+        } else if (ev.data.action == core::Action::kBack) {
+            const uint8_t closedPage = infoPage_;
+            infoPage_ = 0u;
+            activeGroup_ = static_cast<int8_t>(kGroupCount - 1u);
+            syncList(ctx.compositor.viewport());
+            uint16_t target = 0u;
+            for (uint16_t i = 0u; i < activeItemCount(); ++i) {
+                const SettingId id = settingAt(i);
+                if ((closedPage == 1u && id == SettingId::kHardwareInfo) ||
+                    (closedPage == 2u && id == SettingId::kSoftwareInfo)) {
+                    target = i;
+                    break;
+                }
+            }
+            list_.setSelected(target);
+            ctx.compositor.invalidateFull(false);
+        }
+        return;
+    }
 
     auto save = [&]() {
         if (!ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig))) {
@@ -1479,35 +1548,12 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                         tr(lang, StrId::kCommonCancel), tr(lang, StrId::kSettingsResetOk), false,
                         gfx::icons::kRotateCcw16));
                     break;
-                case SettingId::kDeviceInfo: {
-                    const char* fontName = ctx.config.readingFontPath[0]
-                                               ? vfs::baseName(ctx.config.readingFontPath)
-                                               : (ctx.vfs.stat(vfs::kSystemDefaultFont).exists
-                                                      ? vfs::baseName(vfs::kSystemDefaultFont)
-                                                      : tr(lang, StrId::kDeviceFontEmergency));
-                    char body[220]{};
-                    int written = 0;
-                    if (ctx.state.batteryValid) {
-                        written = std::snprintf(body, sizeof(body), "%s: v2\n%s: %.24s\n%s: %u%% (%.2fV)",
-                                                tr(lang, StrId::kDeviceTagFw),
-                                                tr(lang, StrId::kDeviceTagFont), fontName,
-                                                tr(lang, StrId::kDeviceTagBat),
-                                                static_cast<unsigned>(ctx.state.batteryPct),
-                                                static_cast<double>(ctx.state.batteryVolts));
-                    } else {
-                        written = std::snprintf(body, sizeof(body), "%s: v2\n%s: %.24s",
-                                                tr(lang, StrId::kDeviceTagFw),
-                                                tr(lang, StrId::kDeviceTagFont), fontName);
-                    }
-                    size_t used = written > 0 && static_cast<size_t>(written) < sizeof(body)
-                                      ? static_cast<size_t>(written) : 0u;
-                    if (ctx.sdStorage) ctx.sdStorage->refreshStorageStats();
-                    appendPartitionSummary(ctx, lang, body, sizeof(body), used);
-                    ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::MessageBox>(
-                        kDlgDeviceInfo, tr(lang, StrId::kDeviceTitle), body,
-                        tr(lang, StrId::kCommonOk), gfx::icons::kInfo16));
+                case SettingId::kHardwareInfo:
+                    enterInfoPage(1u, ctx);
                     break;
-                }
+                case SettingId::kSoftwareInfo:
+                    enterInfoPage(2u, ctx);
+                    break;
             }
             break;
         case core::Action::kBack:
@@ -1531,6 +1577,17 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const auto lang = activeLang(cfg_);
     using services::i18n::StrId;
     using services::i18n::tr;
+    if (infoPage_ != 0u) {
+        // Buffers must outlive the lambda call: ListView::drawRow dereferences the returned pointers
+        // after the fetch callback has returned.
+        char valBuf[40] = {};
+        char auxBuf[32] = {};
+        list_.render(canvas, font, damage, [&](uint16_t idx) -> uikit::ListItemView {
+            return infoItem(idx, valBuf, sizeof(valBuf), auxBuf, sizeof(auxBuf));
+        });
+        return;
+    }
+
     char valBuf[36] = {};
 
     if (activeGroup_ < 0) {
@@ -1789,12 +1846,161 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
             case SettingId::kResetDefaults:
                 return {tr(lang, StrId::kSettingsResetConfig), nullptr,
                         gfx::icons::kRotateCcw16, false, true};
-            case SettingId::kDeviceInfo:
+            case SettingId::kHardwareInfo:
+                return {tr(lang, StrId::kDeviceHwTitle), nullptr,
+                        gfx::icons::kInfo16, false, true};
+            case SettingId::kSoftwareInfo:
             default:
-                return {tr(lang, StrId::kSettingsDeviceInfo), nullptr,
+                return {tr(lang, StrId::kDeviceSwTitle), nullptr,
                         gfx::icons::kInfo16, false, true};
         }
     });
+}
+
+uikit::ListItemView SettingsScreen::infoItem(uint16_t index, char* valBuf, size_t valCap,
+                                               char* auxBuf, size_t auxCap) const {
+    const auto lang = activeLang(cfg_);
+    using services::i18n::StrId;
+    using services::i18n::tr;
+    std::snprintf(valBuf, valCap, "--");
+    auxBuf[0] = '\0';
+
+    auto copyPgm = [&](const char* pgmSrc, const char* fallback) -> const char* {
+        if (!pgmSrc || !pgmSrc[0]) return fallback;
+        INKSLIP_PGM_STRNCPY(auxBuf, pgmSrc, auxCap - 1u);
+        auxBuf[auxCap - 1u] = '\0';
+        return auxBuf;
+    };
+
+    if (infoPage_ == 1u) {
+        const auto& bi = state_ ? state_->boardInfo : runtime::BoardInfo{};
+        const uint8_t hw = bi.hwFeatures;
+        auto yesNo = [&](uint8_t bit) {
+            return tr(lang, (hw & bit) ? StrId::kDevicePresent : StrId::kDeviceAbsent);
+        };
+        switch (index) {
+            case 0:
+                return {tr(lang, StrId::kDeviceBoard), copyPgm(bi.boardName, "--"), nullptr, false, false};
+            case 1:
+                return {tr(lang, StrId::kDeviceMcu), copyPgm(bi.mcuName, "--"), nullptr, false, false};
+            case 2:
+                std::snprintf(valBuf, valCap, tr(lang, StrId::kDeviceFmtMhz),
+                              static_cast<unsigned>(bi.cpuFreqMhz));
+                return {tr(lang, StrId::kDeviceCpuFreq), valBuf, nullptr, false, false};
+            case 3:
+                formatMbSize(valBuf, valCap, bi.flashBytes);
+                return {tr(lang, StrId::kDeviceFlash), valBuf, nullptr, false, false};
+            case 4:
+                std::snprintf(valBuf, valCap, tr(lang, StrId::kDeviceFmtMhz),
+                              static_cast<unsigned>(bi.flashSpeedHz / 1000000u));
+                return {tr(lang, StrId::kDeviceFlashFreq), valBuf, nullptr, false, false};
+            case 5:
+                std::snprintf(valBuf, valCap, "%ux%u", static_cast<unsigned>(bi.panelWidth),
+                              static_cast<unsigned>(bi.panelHeight));
+                return {tr(lang, StrId::kDevicePanel), valBuf, nullptr, false, false};
+            case 6:
+                std::snprintf(valBuf, valCap, "%ux%u", static_cast<unsigned>(bi.panelPhysWidth),
+                              static_cast<unsigned>(bi.panelPhysHeight));
+                return {tr(lang, StrId::kDevicePanelPhys), valBuf, nullptr, false, false};
+            case 7:
+                return {tr(lang, StrId::kDevicePanelDriver),
+                        copyPgm(bi.panelDriver, "--"), nullptr, false, false};
+            case 8:
+                return {tr(lang, StrId::kDeviceRtc),
+                        cfg_ && cfg_->rtcChip == static_cast<uint8_t>(services::RtcChip::kRx8025t)
+                            ? "RX8025T" : "BL8025T", nullptr, false, false};
+            case 9: return {tr(lang, StrId::kDevicePeriphSd), yesNo(runtime::kHwSdSlot), nullptr, false, false};
+            case 10: return {tr(lang, StrId::kDevicePeriphRtc), yesNo(runtime::kHwRtc), nullptr, false, false};
+            case 11: return {tr(lang, StrId::kDevicePeriphTemp), yesNo(runtime::kHwTempHumi), nullptr, false, false};
+            case 12: return {tr(lang, StrId::kDevicePeriphAdc), yesNo(runtime::kHwBatteryAdc), nullptr, false, false};
+            case 13:
+                return {tr(lang, StrId::kDeviceSdCard),
+                        tr(lang, state_ && state_->sdMounted ? StrId::kDeviceCardPresent
+                                                             : StrId::kDeviceCardAbsent),
+                        nullptr, false, false};
+            case 14:
+                std::snprintf(valBuf, valCap, "%u", static_cast<unsigned>(partCount_));
+                return {tr(lang, StrId::kDeviceSdParts), valBuf, nullptr, false, false};
+            case 15:
+                std::snprintf(valBuf, valCap, "%.1f MB", static_cast<double>(lfsTotalKb_) / 1024.0);
+                return {tr(lang, StrId::kDeviceLfsTotal), valBuf, nullptr, false, false};
+            case 16:
+                std::snprintf(valBuf, valCap, "%.1f MB", static_cast<double>(lfsFreeKb_) / 1024.0);
+                return {tr(lang, StrId::kDeviceLfsFree), valBuf, nullptr, false, false};
+            case 17:
+                if (sdTotalMb_ > 0u) formatMbSize(valBuf, valCap, static_cast<uint64_t>(sdTotalMb_) * 1024u * 1024u);
+                return {tr(lang, StrId::kDeviceSdTotal), valBuf, nullptr, false, false};
+            default:
+                if (sdFreeMb_ > 0u) formatMbSize(valBuf, valCap, static_cast<uint64_t>(sdFreeMb_) * 1024u * 1024u);
+                return {tr(lang, StrId::kDeviceSdFree), valBuf, nullptr, false, false};
+        }
+    }
+
+    auto fontLabel = [&](const char* path) -> const char* {
+        if (path && path[0]) return vfs::baseName(path);
+        return tr(lang, StrId::kDeviceDefaultFont);
+    };
+    switch (index) {
+        case 0:
+            return {tr(lang, StrId::kDeviceFwVersion), "2.0.0-m2", nullptr, false, false};
+        case 1:
+            return {tr(lang, StrId::kDeviceBuildTime),
+                    state_ ? copyPgm(state_->boardInfo.buildTime, "--") : "--", nullptr, false, false};
+        case 2:
+            std::snprintf(valBuf, valCap, "v%u", static_cast<unsigned>(api::kApiVersion));
+            return {tr(lang, StrId::kDeviceApiVersion), valBuf, nullptr, false, false};
+        case 3:
+            std::snprintf(valBuf, valCap, "v%u", static_cast<unsigned>(services::kConfigSchemaVersion));
+            return {tr(lang, StrId::kDeviceSchemaVersion), valBuf, nullptr, false, false};
+        case 4:
+            return {tr(lang, StrId::kDeviceResetReason),
+                    resetReasonLabel(lang, resetReason_), nullptr, false, false};
+        case 5: {
+            const uint32_t secs = uptimeSecs_;
+            if (secs >= 3600u) {
+                std::snprintf(valBuf, valCap, tr(lang, StrId::kDeviceFmtDurHms),
+                              static_cast<unsigned>(secs / 3600u),
+                              static_cast<unsigned>((secs / 60u) % 60u));
+            } else {
+                std::snprintf(valBuf, valCap, tr(lang, StrId::kDeviceFmtDurMs),
+                              static_cast<unsigned>(secs / 60u),
+                              static_cast<unsigned>(secs % 60u));
+            }
+            return {tr(lang, StrId::kDeviceUptime), valBuf, nullptr, false, false};
+        }
+        case 6:
+            if (heapValid_) std::snprintf(valBuf, valCap, "%lu KB", static_cast<unsigned long>(freeHeapKb_));
+            return {tr(lang, StrId::kDeviceFreeHeap), valBuf, nullptr, false, false};
+        case 7:
+            if (heapValid_) std::snprintf(valBuf, valCap, "%lu KB", static_cast<unsigned long>(maxBlockKb_));
+            return {tr(lang, StrId::kDeviceMaxBlock), valBuf, nullptr, false, false};
+        case 8:
+            if (heapValid_) std::snprintf(valBuf, valCap, "%lu KB", static_cast<unsigned long>(minHeapKb_));
+            return {tr(lang, StrId::kDeviceMinHeap), valBuf, nullptr, false, false};
+        case 9:
+            if (stackValid_) std::snprintf(valBuf, valCap, "%lu KB", static_cast<unsigned long>(stackKb_));
+            return {tr(lang, StrId::kDeviceStackFree), valBuf, nullptr, false, false};
+        case 10:
+            std::snprintf(valBuf, valCap, "%lu", static_cast<unsigned long>(partialRefreshes_));
+            return {tr(lang, StrId::kDevicePartialRef), valBuf, nullptr, false, false};
+        case 11:
+            std::snprintf(valBuf, valCap, "%lu", static_cast<unsigned long>(fullRefreshes_));
+            return {tr(lang, StrId::kDeviceFullRef), valBuf, nullptr, false, false};
+        case 12:
+            std::snprintf(valBuf, valCap, "%lu", static_cast<unsigned long>(panelFailures_));
+            return {tr(lang, StrId::kDevicePanelFail), valBuf, nullptr, false, false};
+        case 13:
+            std::snprintf(valBuf, valCap, "%lu", static_cast<unsigned long>(cmdOverflows_));
+            return {tr(lang, StrId::kDeviceCmdOverflow), valBuf, nullptr, false, false};
+        case 14:
+            return {tr(lang, StrId::kDeviceFontReading),
+                    fontLabel(cfg_ ? cfg_->readingFontPath : nullptr), nullptr, false, false};
+        case 15:
+            return {tr(lang, StrId::kDeviceFontUi),
+                    fontLabel(cfg_ ? cfg_->uiFontPath : nullptr), nullptr, false, false};
+        default:
+            return {tr(lang, StrId::kDeviceLang), services::i18n::localeNativeName(lang), nullptr, false, false};
+    }
 }
 
 }  // namespace apps

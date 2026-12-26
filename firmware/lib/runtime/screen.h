@@ -15,6 +15,7 @@
 #include "types.h"
 #include "weather_cache.h"
 #include "work_arena.h"
+#include "diagnostics.h"
 
 namespace runtime {
 
@@ -40,6 +41,7 @@ struct AppState {
     uint32_t readingRunPages = 0u;
     char pendingBookPath[128]{};
     services::WeatherSnapshot weather{};
+    BoardInfo boardInfo{};
 };
 
 class AppRegistry;
@@ -58,6 +60,14 @@ struct ScreenContext {
     services::AutoTurnController& autoTurn;
     uint32_t screenGeneration;
     core::ISdStorage* sdStorage;
+    void (*sampleDiagnosticsFn)(void*, services::DiagnosticsSnapshot&) = nullptr;
+    void* diagOwner = nullptr;
+
+    bool updateDiagnostics(services::DiagnosticsSnapshot& out) const {
+        if (!sampleDiagnosticsFn) return false;
+        sampleDiagnosticsFn(diagOwner, out);
+        return true;
+    }
 };
 
 // Base interface for all top-level and pushed Screens (GLOSSARY: Screen, ADR-0014).

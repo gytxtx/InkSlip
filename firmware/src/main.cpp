@@ -259,6 +259,20 @@ int main(int argc, char** argv) {
 
     gSimRuntime.init(&gSimVfs, core::kCapWifi | core::kCapRtc | core::kCapTempHumi | core::kCapSd);
     apps::registerAllApps(gSimRuntime);
+    runtime::BoardInfo simBoard;
+    simBoard.boardName = "native_sim";
+    simBoard.mcuName = "Host CPU";
+    simBoard.panelDriver = "IL3820";
+    simBoard.buildTime = "Dec 26 2026 12:00";
+    simBoard.flashBytes = 4u * 1024u * 1024u;
+    simBoard.flashSpeedHz = 80u * 1000u * 1000u;
+    simBoard.cpuFreqMhz = 160u;
+    simBoard.panelWidth = static_cast<uint16_t>(vpW);
+    simBoard.panelHeight = static_cast<uint16_t>(vpH);
+    simBoard.panelPhysWidth = static_cast<uint16_t>(vpH);
+    simBoard.panelPhysHeight = static_cast<uint16_t>(vpW);
+    simBoard.hwFeatures = runtime::kHwSdSlot | runtime::kHwRtc | runtime::kHwTempHumi | runtime::kHwBatteryAdc;
+    gSimRuntime.setBoardInfo(simBoard);
 
     auto& st = gSimRuntime.mutableState();
     st.timeValid = true;
@@ -309,6 +323,24 @@ int main(int argc, char** argv) {
                 gSimRuntime.processCommands();
             } else if (std::strcmp(tok, "app:settings") == 0) {
                 gSimRuntime.commands().push(core::Command::pushApp(core::AppId::kSettings));
+                gSimRuntime.processCommands();
+            } else if (std::strcmp(tok, "settings:hw") == 0 || std::strcmp(tok, "settings:sw") == 0) {
+                const int itemIndex = std::strcmp(tok, "settings:hw") == 0 ? 10 : 11;
+                gSimRuntime.commands().push(core::Command::pushApp(core::AppId::kSettings));
+                gSimRuntime.processCommands();
+                // Group 4 -> System, item 10/11 = Hardware / Software Info.
+                for (int i = 0; i < 4; ++i) {
+                    nowMs += 50u;
+                    gSimRuntime.dispatchEvent(core::Event::makeAction(core::Action::kNext, nowMs));
+                }
+                nowMs += 50u;
+                gSimRuntime.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, nowMs));
+                for (int i = 0; i < itemIndex; ++i) {
+                    nowMs += 50u;
+                    gSimRuntime.dispatchEvent(core::Event::makeAction(core::Action::kNext, nowMs));
+                }
+                nowMs += 50u;
+                gSimRuntime.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, nowMs));
                 gSimRuntime.processCommands();
             }
             gSimRuntime.tick(nowMs);
@@ -539,6 +571,9 @@ void setup() {
     gRuntime.init(&gVfs, board::kBoardCaps, hooks);
     gRuntime.setTelemetry(&gTelemetry);
     gRuntime.setSdStorage(&gSd);
+    runtime::BoardInfo boardInfo;
+    platform::fillBoardInfo(boardInfo);
+    gRuntime.setBoardInfo(boardInfo);
     const uint32_t sdStart = millis();
     applySdConfiguration();
     const uint32_t sdMs = millis() - sdStart;

@@ -1342,9 +1342,148 @@ void test_list_scroll_at_view_edges_stays_partial_refresh() {
     TEST_ASSERT_LESS_THAN_INT16(static_cast<int16_t>(canvas.bounds().h), panel.lastDirty.h);
 }
 
+namespace {
+
+class FakeMemoryTelemetry final : public core::IResourceTelemetry {
+public:
+    core::RuntimeMemoryTelemetry sample(core::RuntimePhase phase) const override {
+        core::RuntimeMemoryTelemetry t{};
+        t.phase = phase;
+        t.heapValid = true;
+        t.stackValid = true;
+        t.freeHeapBytes = 38u * 1024u;
+        t.largestFreeBlockBytes = 20u * 1024u;
+        t.minFreeHeapBytes = 31u * 1024u;
+        t.stackHeadroomBytes = 2u * 1024u;
+        return t;
+    }
+};
+
+}  // namespace
+
+namespace {
+
+void runHwSwInfoProfile(int profile) {
+    SimBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+
+    FakeSdStorage sd;
+    sd.count = 1u;
+    sd.parts[0].number = 1u;
+    sd.parts[0].state = core::PartitionState::kMounted;
+    sd.parts[0].totalBytes = 32ull * 1024ull * 1024ull;
+    sd.parts[0].freeBytes = 24ull * 1024ull * 1024ull;
+
+    FakeMemoryTelemetry memTelemetry;
+    runtime::AppRuntime rt;
+    rt.init(&vfs, core::kCapWifi | core::kCapRtc | core::kCapTempHumi | core::kCapSd);
+    rt.setSdStorage(&sd);
+    rt.setTelemetry(&memTelemetry);
+    rt.setResetReason(services::ResetReason::kPowerOn);
+    runtime::BoardInfo bi;
+    bi.boardName = "esp8266_gdem029a01";
+    bi.mcuName = "ESP8266EX";
+    bi.panelDriver = "IL3820";
+    bi.buildTime = "Dec 26 2026 12:00";
+    bi.flashBytes = 4u * 1024u * 1024u;
+    bi.flashSpeedHz = 80u * 1000u * 1000u;
+    bi.cpuFreqMhz = 160u;
+    bi.panelWidth = 296u;
+    bi.panelHeight = 128u;
+    bi.panelPhysWidth = 128u;
+    bi.panelPhysHeight = 296u;
+    bi.hwFeatures = runtime::kHwSdSlot | runtime::kHwRtc;
+    rt.setBoardInfo(bi);
+    apps::registerAllApps(rt);
+
+    gfx::StaticFramebuffer<296, 128> fbSmallInc, fbSmallFull;
+    gfx::StaticFramebuffer<400, 300> fbLargeInc, fbLargeFull;
+    gfx::Canvas incCanvas = profile == 0 ? fbSmallInc.makeCanvas() : fbLargeInc.makeCanvas();
+    gfx::Canvas fullCanvas = profile == 0 ? fbSmallFull.makeCanvas() : fbLargeFull.makeCanvas();
+    incCanvas.clear(true);
+    fullCanvas.clear(true);
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    NullPanel panelInc, panelFull;
+
+    uint32_t t = 1000u + static_cast<uint32_t>(profile) * 100000u;
+    auto act = [&](core::Action a) {
+        t += 50u;
+        rt.dispatchEvent(core::Event::makeAction(a, t));
+        rt.render(incCanvas, font, panelInc);  // commits only dirty rects into persistent fb
+    };
+    auto verifyIncremental = [&]() {
+        fullCanvas.clear(true);
+        rt.compositor().invalidateFull(false);
+        rt.render(fullCanvas, font, panelFull);
+        TEST_ASSERT_EQUAL_MEMORY(incCanvas.data(), fullCanvas.data(), incCanvas.bufferBytes());
+    };
+    int cursor = 0;
+    int groupCount = 5;
+    auto enterItem = [&](int targetIndex, const char* expectedTitle) {
+        const int steps = (targetIndex - cursor + groupCount) % groupCount;
+        for (int i = 0; i < steps; ++i) act(core::Action::kNext);
+        cursor = targetIndex;
+        act(core::Action::kConfirm);
+        verifyIncremental();
+        if (expectedTitle) {
+            TEST_ASSERT_EQUAL_STRING(expectedTitle, rt.topScreen()->barTitle());
+            TEST_ASSERT_NULL(rt.compositor().activeOverlay());  // page, not the old MessageBox
+        }
+    };
+
+    rt.start(incCanvas.bounds(), t);
+    act(core::Action::kHome);
+    rt.commands().push(core::Command::pushApp(core::AppId::kSettings));
+    rt.processCommands();
+    for (int i = 0; i < 4; ++i) act(core::Action::kNext);  // System group (index 4)
+    act(core::Action::kConfirm);
+    groupCount = 13;        // 13 items in System group
+    cursor = 0;
+    const uint32_t callsBefore = sd.refreshStorageStatsCalls;
+    enterItem(10, "硬件信息");  // item 10 = Hardware Info
+    TEST_ASSERT_GREATER_THAN_UINT32(callsBefore, sd.refreshStorageStatsCalls);
+
+    for (int step = 0; step < 8; ++step) {
+        act(core::Action::kNext);  // info page focus only; list cursor unchanged
+        verifyIncremental();
+    }
+
+    act(core::Action::kBack);  // back to System settings list (cursor restored to item 10)
+    verifyIncremental();
+    enterItem(11, "软件信息");  // item 11 = Software Info
+
+    for (int step = 0; step < 12; ++step) {
+        act(core::Action::kNext);
+        verifyIncremental();
+    }
+
+    // Switch UI language to English and verify localized titles on info pages.
+    rt.config().locale = static_cast<uint8_t>(services::i18n::Lang::kEn);
+    rt.compositor().invalidateFull(false);
+    act(core::Action::kBack);  // returns to item 11 (Software Info)
+    cursor = 11;
+    enterItem(11, "Software Info");
+    act(core::Action::kBack);
+    cursor = 11;
+    enterItem(10, "Hardware Info");
+    act(core::Action::kHome);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::AppId::kLauncher),
+                            static_cast<uint8_t>(rt.topScreen()->appId()));
+}
+
+}  // namespace
+
+void test_settings_hw_and_sw_info_pages_replace_device_info_dialog() {
+    runHwSwInfoProfile(0);
+    runHwSwInfoProfile(1);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_all_7_apps_navigation_and_standby_on_dual_viewports);
+    RUN_TEST(test_settings_hw_and_sw_info_pages_replace_device_info_dialog);
     RUN_TEST(test_i18n_ui_switching_and_reader_experience_features);
     RUN_TEST(test_settings_screen_exposes_all_configurable_options);
     RUN_TEST(test_clock_regions_manual_sync_and_refresh);

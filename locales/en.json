@@ -198,7 +198,6 @@
         "manualClean": "Full Clean Now",
         "clearCache": "Clear Cache",
         "storageClear": "Storage Clear",
-        "deviceInfo": "Device Info",
         "resetConfig": "Reset Defaults",
         "orientLand": "Landscape",
         "orientPort": "Portrait",
@@ -265,13 +264,62 @@
         "memoDefaultTitle": "Memo Slip"
       },
       "device": {
-        "title": "Device Info",
-        "tagFw": "FW",
-        "tagFont": "Font",
-        "tagBat": "Bat",
-        "sdReady": "Ready",
-        "sdNone": "None",
-        "fontEmergency": "Emergency Font"
+        "hwTitle": "Hardware Info",
+        "swTitle": "Software Info",
+        "board": "Board",
+        "mcu": "MCU",
+        "cpuFreq": "CPU Freq",
+        "flash": "Flash Size",
+        "flashFreq": "Flash Speed",
+        "panel": "Resolution",
+        "panelPhys": "Panel Size",
+        "panelDriver": "Controller",
+        "rtc": "RTC Chip",
+        "sdCard": "MicroSD",
+        "sdParts": "SD Partitions",
+        "lfsTotal": "Internal FS",
+        "lfsFree": "Internal Free",
+        "sdTotal": "SD Total",
+        "sdFree": "SD Free",
+        "periphSd": "SD Slot",
+        "periphRtc": "RTC",
+        "periphTemp": "Temp/Humi",
+        "periphAdc": "Battery ADC",
+        "present": "Yes",
+        "absent": "No",
+        "cardPresent": "Mounted",
+        "cardAbsent": "Absent",
+        "fwVersion": "Firmware",
+        "buildTime": "Built",
+        "apiVersion": "API Version",
+        "schemaVersion": "Config Schema",
+        "resetReason": "Reset Reason",
+        "uptime": "Uptime",
+        "freeHeap": "Free Heap",
+        "maxBlock": "Largest Block",
+        "minHeap": "Min Free Heap",
+        "stackFree": "Stack Free",
+        "partialRef": "Partial Ref.",
+        "fullRef": "Full Ref.",
+        "cmdOverflow": "Cmd Overflow",
+        "fontReading": "Read Font",
+        "fontUi": "UI Font",
+        "defaultFont": "Default Font",
+        "customFont": "External Font",
+        "lang": "Language",
+        "rstPower": "Power on",
+        "rstDeep": "Deep sleep wake",
+        "rstSoft": "Software reset",
+        "rstWdt": "Watchdog",
+        "rstExc": "Exception",
+        "rstExt": "External reset",
+        "rstUnknown": "Unknown",
+        "fmtMb": "%u MB",
+        "fmtMhz": "%u MHz",
+        "fmtBytesMb": "%.1f / %.1f MB",
+        "fmtDurHms": "%uh %02um",
+        "fmtDurMs": "%um %02us",
+        "panelFail": "Panel Errors"
       },
       "error": {
         "saveFailed": "Save failed - check storage",
@@ -283,7 +331,15 @@
         "standbyFailed": "Sleep failed - retry"
       }
     },
-    "weekdays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+    "weekdays": [
+      "Sun",
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri",
+      "Sat"
+    ],
     "duration": {
       "minutesFmt": "%u m",
       "hoursMinutesFmt": "%u h %02u m"
@@ -300,13 +356,50 @@
         "doubleNinth": "Double Ninth"
       },
       "months": [
-        "M01", "M02", "M03", "M04", "M05", "M06", "M07", "M08", "M09", "M10",
-        "M11", "M12"
+        "M01",
+        "M02",
+        "M03",
+        "M04",
+        "M05",
+        "M06",
+        "M07",
+        "M08",
+        "M09",
+        "M10",
+        "M11",
+        "M12"
       ],
       "days": [
-        "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12",
-        "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24",
-        "25", "26", "27", "28", "29", "30"
+        "01",
+        "02",
+        "03",
+        "04",
+        "05",
+        "06",
+        "07",
+        "08",
+        "09",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "20",
+        "21",
+        "22",
+        "23",
+        "24",
+        "25",
+        "26",
+        "27",
+        "28",
+        "29",
+        "30"
       ]
     },
     "sampleBook": {
@@ -347,7 +440,9 @@
       "pinWrong": "Incorrect Pairing PIN. Check the device screen and retry.",
       "pinInvalid": "Please enter a 6-digit Pairing PIN.",
       "pinLocked": {
-        "params": ["sec:number"],
+        "params": [
+          "sec:number"
+        ],
         "template": "Too many attempts. Retry in {sec}s."
       },
       "lockSession": "Lock Session"
@@ -388,11 +483,16 @@
       "sdNone": "No Card",
       "freeHeap": "Free Heap",
       "uptimeHm": {
-        "params": ["h:number", "m:number"],
+        "params": [
+          "h:number",
+          "m:number"
+        ],
         "template": "{h}h {m}m"
       },
       "uptimeM": {
-        "params": ["m:number"],
+        "params": [
+          "m:number"
+        ],
         "template": "{m}m"
       }
     },
@@ -451,7 +551,9 @@
       "resetProgress": "Clear Progress & Bookmarks",
       "progressResetOk": "Reading progress and bookmarks cleared",
       "resetProgressCfm": {
-        "params": ["name:string"],
+        "params": [
+          "name:string"
+        ],
         "template": "Clear saved reading progress and all bookmarks for \"{name}\"?"
       }
     },
@@ -494,16 +596,22 @@
       "purged": "Permanently deleted",
       "dropOverlay": "Drop files to upload to this folder",
       "itemCount": {
-        "params": ["n:number"],
+        "params": [
+          "n:number"
+        ],
         "one": "{n} item",
         "other": "{n} items"
       },
       "cfmPurge": {
-        "params": ["name:string"],
+        "params": [
+          "name:string"
+        ],
         "template": "Permanently delete \"{name}\"? This cannot be undone."
       },
       "cfmRmdir": {
-        "params": ["name:string"],
+        "params": [
+          "name:string"
+        ],
         "template": "Delete empty folder \"{name}\"?"
       }
     },
@@ -545,7 +653,10 @@
       "memoHint": "Shown on sleep when Standby Screen is set to Memo Slip in Settings.",
       "memoOverLimit": "One or more fields exceed the UTF-8 byte limit",
       "byteCount": {
-        "params": ["used:number", "max:number"],
+        "params": [
+          "used:number",
+          "max:number"
+        ],
         "template": "{used} / {max} B"
       },
       "wallPickBtn": "Pick Image (Offline 1-Bit Dither)",
@@ -564,11 +675,18 @@
       "cfmWallClearTitle": "Clear Custom Wallpaper",
       "cfmWallClearMsg": "Deletes the saved standby wallpaper from the device. Continue?",
       "wallHint": {
-        "params": ["w:number", "h:number", "bytes:number"],
+        "params": [
+          "w:number",
+          "h:number",
+          "bytes:number"
+        ],
         "template": "Image is center-cropped and dithered to {w} x {h} 1-bit bitmap ({bytes} B). Active when Standby Screen is Custom 1-Bit Wallpaper."
       },
       "wallEmpty": {
-        "params": ["w:number", "h:number"],
+        "params": [
+          "w:number",
+          "h:number"
+        ],
         "template": "Pick a local image below to preview {w} x {h} e-ink output"
       }
     },
@@ -610,23 +728,31 @@
       "resetOk": "Defaults restored",
       "resetFail": "Reset failed. Please retry.",
       "unsavedHint": {
-        "params": ["count:number"],
+        "params": [
+          "count:number"
+        ],
         "one": "{count} unsaved change",
         "other": "{count} unsaved changes"
       },
       "lblLang": "Language / 界面语言",
       "fontSizeOption": {
-        "params": ["size:number"],
+        "params": [
+          "size:number"
+        ],
         "template": "{size} px"
       },
       "autoTurnOption": {
-        "params": ["seconds:number"],
+        "params": [
+          "seconds:number"
+        ],
         "template": "{seconds}s"
       },
       "regionShanghai": "Shanghai",
       "regionBerlin": "Berlin",
       "channel": {
-        "params": ["channel:number"],
+        "params": [
+          "channel:number"
+        ],
         "template": "Channel {channel}"
       },
       "lblOrientation": "Reading Orientation",
@@ -682,7 +808,9 @@
       "hiddenSsid": "(hidden network)",
       "networkHint": "Saved Wi-Fi credentials are tried first on the next TransferMode session, falling back to AP mode on timeout.",
       "wifiSelected": {
-        "params": ["ssid:string"],
+        "params": [
+          "ssid:string"
+        ],
         "template": "Selected Wi-Fi SSID: {ssid}"
       },
       "lblZone": "Fixed UTC Offset",
@@ -751,7 +879,9 @@
       "hintWifiAutoConnect": "When off, TransferMode starts the device AP immediately.",
       "secSavedWifi": "Saved Wi-Fi Networks",
       "hintSavedWifi": {
-        "params": ["max:number"],
+        "params": [
+          "max:number"
+        ],
         "template": "Save up to {max} networks; adding another replaces the oldest non-active one."
       },
       "savedWifiEmpty": "No saved Wi-Fi networks",
@@ -764,21 +894,30 @@
       "savedWifiForgetFail": "Failed to forget Wi-Fi network",
       "cfmForgetWifiTitle": "Forget Wi-Fi",
       "cfmForgetWifiMsg": {
-        "params": ["ssid:string"],
+        "params": [
+          "ssid:string"
+        ],
         "template": "Forget \"{ssid}\"? Its saved password will be removed from the device."
       },
       "hintNtp": "Leave blank to use the default pool.ntp.org.",
       "hintAutoSntp": "Syncs once per TransferMode session after STA connects.",
       "invalidNumber": {
-        "params": ["min:number", "max:number"],
+        "params": [
+          "min:number",
+          "max:number"
+        ],
         "template": "Enter a whole number from {min} to {max}"
       },
       "invalidText": {
-        "params": ["max:number"],
+        "params": [
+          "max:number"
+        ],
         "template": "Too long. Maximum is {max} bytes."
       },
       "fixErrors": {
-        "params": ["count:number"],
+        "params": [
+          "count:number"
+        ],
         "one": "{count} setting is invalid. Fix it before saving.",
         "other": "{count} settings are invalid. Fix them before saving."
       }
@@ -792,11 +931,16 @@
       "cfmTitle": "Confirm Firmware Flash",
       "ok": "Firmware verified. Device is rebooting; reconnect shortly.",
       "cfm": {
-        "params": ["name:string", "size:string"],
+        "params": [
+          "name:string",
+          "size:string"
+        ],
         "template": "Flash \"{name}\" ({size})? The device will reboot immediately after verification."
       },
       "fail": {
-        "params": ["err:string"],
+        "params": [
+          "err:string"
+        ],
         "template": "OTA failed: {err}"
       }
     },

@@ -62,6 +62,7 @@ public:
     vfs::MountTable* vfs() { return vfs_; }
     const vfs::MountTable* vfs() const { return vfs_; }
     void setSdStorage(core::ISdStorage* storage) { sdStorage_ = storage; }
+    void setBoardInfo(const BoardInfo& info) { state_.boardInfo = info; }
     core::ISdStorage* sdStorage() { return sdStorage_; }
     const core::ISdStorage* sdStorage() const { return sdStorage_; }
     core::CommandQueue<8>& commands() { return commands_; }
@@ -116,6 +117,7 @@ public:
 
 private:
     ScreenContext makeContext();
+    static void sampleDiagnosticsThunk(void* self, services::DiagnosticsSnapshot& out);
     bool persistTop();
     bool saveLastApp();
     bool prepareShutdown(core::SleepReason reason, bool clearScreen);

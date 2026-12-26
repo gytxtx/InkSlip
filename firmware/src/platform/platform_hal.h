@@ -3,6 +3,8 @@
 #include <cstdint>
 #include "boards/board_select.h"
 
+namespace runtime { struct BoardInfo; }
+
 namespace platform {
 
 void earlyInit();
@@ -28,6 +30,7 @@ uint32_t randomU32();
 uint32_t freeHeapBytes();
 uint32_t maxFreeBlockBytes();
 uint32_t freeStackBytes();
+void fillBoardInfo(::runtime::BoardInfo& out);
 
 bool otaSupported();
 bool otaBegin(size_t imageBytes);

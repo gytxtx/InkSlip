@@ -78,7 +78,17 @@ def verify_viewport(exe: pathlib.Path, viewport: str, out_dir: pathlib.Path) -> 
         assert st["frameHash"] not in seen_hashes, f"{app_cmd} duplicate frame hash!"
         seen_hashes.add(st["frameHash"])
 
-    print(f"[SIM] {viewport}: OK (7 screens + local partial dirty rect verified)")
+    # 5. Settings subpages: Hardware Info and Software Info replace old Device Info dialog
+    settings_root = run_sim(exe, viewport, "app:settings", out_dir / f"settings_root_{viewport}.pbm")
+    for page_cmd, name in (("settings:hw", "hw_info"), ("settings:sw", "sw_info")):
+        st = run_sim(exe, viewport, page_cmd, out_dir / f"{name}_{viewport}.pbm")
+        assert st["activeApp"] == 6, f"{page_cmd}: expected Settings (6), got {st}"
+        assert st["inkPixels"] > 150, f"{page_cmd} appears blank: {st}"
+        assert st["frameHash"] not in seen_hashes, f"{page_cmd} duplicate frame hash!"
+        assert st["frameHash"] != settings_root["frameHash"], f"{page_cmd} did not render a subpage"
+        seen_hashes.add(st["frameHash"])
+
+    print(f"[SIM] {viewport}: OK (7 screens + hw/sw info pages + local partial dirty rect verified)")
 
 
 def main() -> int:
