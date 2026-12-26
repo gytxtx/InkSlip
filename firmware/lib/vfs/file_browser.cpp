@@ -24,6 +24,55 @@ bool entryLess(const core::VfsDirEntry& a, const core::VfsDirEntry& b) {
     return strCaseCmp(a.name, b.name) < 0;
 }
 
+bool isFoundRecoveryDir(const char* name) {
+    // Windows CHKDSK recovery folders: FOUND.000 .. FOUND.999
+    if (!name) return false;
+    static constexpr char kPrefix[] = "found.";
+    for (size_t i = 0u; i < 6u; ++i) {
+        char c = name[i];
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        if (c != kPrefix[i]) return false;
+    }
+    return name[6] >= '0' && name[6] <= '9' &&
+           name[7] >= '0' && name[7] <= '9' &&
+           name[8] >= '0' && name[8] <= '9' &&
+           name[9] == '\0';
+}
+
+bool isHiddenSystemEntry(const core::VfsDirEntry& entry) {
+    if (entry.isHidden) return true;
+    const char* name = entry.name;
+    if (!name || name[0] == '\0' || name[0] == '.') return true;
+    if (entry.isDir) {
+        static constexpr const char* kSystemDirs[] = {
+            "System Volume Information",
+            "$RECYCLE.BIN",
+            "RECYCLER",
+            "Recycled",
+            "LOST.DIR",
+            "lost+found",
+            "__MACOSX",
+        };
+        for (const char* sys : kSystemDirs) {
+            if (strCaseCmp(name, sys) == 0) return true;
+        }
+        return isFoundRecoveryDir(name);
+    }
+    static constexpr const char* kSystemFiles[] = {
+        "Thumbs.db",
+        "ehthumbs.db",
+        "ehthumbs_vista.db",
+        "desktop.ini",
+        "pagefile.sys",
+        "hiberfil.sys",
+        "swapfile.sys",
+    };
+    for (const char* sys : kSystemFiles) {
+        if (strCaseCmp(name, sys) == 0) return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 bool FileBrowser::isProtectedRootItself(const char* norm) {
@@ -100,7 +149,7 @@ void FileBrowser::sortEntries(core::VfsDirEntry* entries, size_t count) {
 }
 
 size_t FileBrowser::list(const char* vfsPath, core::VfsDirEntry* out, size_t maxEntries,
-                         const char* extFilter) const {
+                         const char* extFilter, bool showSystemFiles) const {
     if (!out || maxEntries == 0u) return 0u;
     char norm[MountTable::kMaxPathLen];
     if (!normalizePath(vfsPath, norm, sizeof(norm))) return 0u;
@@ -125,8 +174,10 @@ size_t FileBrowser::list(const char* vfsPath, core::VfsDirEntry* out, size_t max
     const size_t rawCount = vfs_.listDir(norm, out, maxEntries);
     size_t kept = 0;
     for (size_t i = 0; i < rawCount; ++i) {
-        // Hide dotfiles and temp/backup artifacts from user file browsing.
-        if (out[i].name[0] == '\0' || out[i].name[0] == '.') continue;
+        const char* name = out[i].name;
+        if (name[0] == '\0' || std::strcmp(name, ".") == 0 || std::strcmp(name, "..") == 0) continue;
+        // Hide dotfiles, FAT hidden/system entries, and OS system dirs/files unless opted in.
+        if (!showSystemFiles && isHiddenSystemEntry(out[i])) continue;
         if (!out[i].isDir && extFilter && extFilter[0] != '\0') {
             if (!hasExtensionIgnoreCase(out[i].name, extFilter)) continue;
         }

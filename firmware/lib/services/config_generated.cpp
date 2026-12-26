@@ -127,6 +127,7 @@ static const ConfigFieldMeta kFieldMeta[] INKSLIP_PROGMEM = {
     {"ntpServer", ConfigAccess::kPublic, ConfigType::kText, 0u, static_cast<uint16_t>(offsetof(Config, ntpServer)), 0, 48u, nullptr, nullptr, 0u},
     {"locale", ConfigAccess::kPublic, ConfigType::kChoice, 1u, static_cast<uint16_t>(offsetof(Config, locale)), 0, 2u, kChoices_locale, nullptr, 0u},
     {"fileManagerMode", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, fileManagerMode)), 0, 2u, kChoices_fileManagerMode, nullptr, 0u},
+    {"showSystemFilesEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, showSystemFilesEnabled)), 0, 1u, nullptr, nullptr, 0u},
     {"startupScreen", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, startupScreen)), 0, 3u, kChoices_startupScreen, nullptr, 0u},
     {"lastApp", ConfigAccess::kInternal, ConfigType::kU8, 0u, static_cast<uint16_t>(offsetof(Config, lastApp)), 0, 4u, nullptr, nullptr, 0u},
     {"lastBookPath", ConfigAccess::kInternal, ConfigType::kText, 1u, static_cast<uint16_t>(offsetof(Config, lastBookPath)), 0, 128u, nullptr, nullptr, 0u},
@@ -273,7 +274,8 @@ void configInitDefaults(Config& cfg, bool preserveUserState) {
     if (!preserveUserState) {
         cfg.locale = 0u;
     }
-    cfg.fileManagerMode = 0u;
+    cfg.fileManagerMode = 1u;
+    cfg.showSystemFilesEnabled = false;
     cfg.startupScreen = 0u;
     cfg.lastApp = 0u;
     if (!preserveUserState) {

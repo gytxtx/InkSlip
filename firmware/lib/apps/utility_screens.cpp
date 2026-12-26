@@ -695,6 +695,7 @@ constexpr SettingsScreen::SettingId kGrpSystemItems[] INKSLIP_PROGMEM = {
     SettingsScreen::SettingId::kLanguage,
     SettingsScreen::SettingId::kStartupScreen,
     SettingsScreen::SettingId::kFileManagerMode,
+    SettingsScreen::SettingId::kShowSystemFiles,
     SettingsScreen::SettingId::kQuickHold,
     SettingsScreen::SettingId::kRightKeyPin,
     SettingsScreen::SettingId::kRtcChip,
@@ -1416,9 +1417,16 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     };
                     ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::OptionPicker>(
                         kDlgFileManagerMode, tr(lang, StrId::kSettingsFileManagerMode), modes, 2u,
-                        ctx.config.fileManagerMode < 2u ? ctx.config.fileManagerMode : 0u));
+                        ctx.config.fileManagerMode < 2u
+                            ? ctx.config.fileManagerMode
+                            : static_cast<uint8_t>(services::FileManagerMode::kSimple)));
                     break;
                 }
+                case SettingId::kShowSystemFiles:
+                    ctx.config.showSystemFilesEnabled = !ctx.config.showSystemFilesEnabled;
+                    save();
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
+                    break;
                 case SettingId::kBatteryCal:
                     ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::StepperDialog>(
                         kDlgBatteryCal, tr(lang, StrId::kSettingsBatteryCal),
@@ -1739,8 +1747,17 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                         gfx::icons::kGauge16, false, true};
             case SettingId::kFileManagerMode:
                 return {tr(lang, StrId::kSettingsFileManagerMode),
-                        settingsFileManagerModeLabel(cfg_ ? cfg_->fileManagerMode : 0u, lang),
+                        settingsFileManagerModeLabel(
+                            cfg_ ? cfg_->fileManagerMode
+                                 : static_cast<uint8_t>(services::FileManagerMode::kSimple),
+                            lang),
                         gfx::icons::kFolder16, false, true};
+            case SettingId::kShowSystemFiles: {
+                const bool on = cfg_ && cfg_->showSystemFilesEnabled;
+                return {tr(lang, StrId::kSettingsShowSystemFiles),
+                        on ? tr(lang, StrId::kCommonOn) : tr(lang, StrId::kCommonOff),
+                        gfx::icons::kFolder16, on, false};
+            }
             case SettingId::kBatteryCal: {
                 const int16_t mv = cfg_ ? cfg_->batteryCalibrationMv : 0;
                 std::snprintf(valBuf, sizeof(valBuf), mv > 0 ? "+%d mV" : "%d mV", static_cast<int>(mv));

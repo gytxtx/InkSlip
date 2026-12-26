@@ -353,6 +353,7 @@ export interface Messages {
     readonly lblFileManagerMode: string;
     readonly optFmDirectory: string;
     readonly optFmSimple: string;
+    readonly lblShowSystemFiles: string;
     readonly lblBatCal: string;
     readonly lblSsid: string;
     readonly phSsid: string;
@@ -398,6 +399,7 @@ export interface Messages {
     readonly hintSdEnabled: string;
     readonly hintSdMaxFreq: string;
     readonly hintFileManagerMode: string;
+    readonly hintShowSystemFiles: string;
     readonly hintStartupScreen: string;
     readonly hintSsid: string;
     readonly hintPass: string;
@@ -731,6 +733,7 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["settings", "lblFileManagerMode"],
   ["settings", "optFmDirectory"],
   ["settings", "optFmSimple"],
+  ["settings", "lblShowSystemFiles"],
   ["settings", "lblBatCal"],
   ["settings", "lblSsid"],
   ["settings", "phSsid"],
@@ -776,6 +779,7 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["settings", "hintSdEnabled"],
   ["settings", "hintSdMaxFreq"],
   ["settings", "hintFileManagerMode"],
+  ["settings", "hintShowSystemFiles"],
   ["settings", "hintStartupScreen"],
   ["settings", "hintSsid"],
   ["settings", "hintPass"],
@@ -1121,6 +1125,7 @@ export const I18N: Record<LocaleCode, Messages> = {
       "文件管理器模式",
       "目录模式",
       "简易模式",
+      "显示系统文件",
       "电池电压校准",
       "局域网 Wi-Fi 名称",
       "输入 Wi-Fi 名称 (SSID)",
@@ -1166,6 +1171,7 @@ export const I18N: Record<LocaleCode, Messages> = {
       "关闭后跳过 SD 探测并隐藏 SD 卡入口。",
       "挂载失败时可能向下阶梯降频。",
       "目录模式按路径浏览；简易模式按存储分区组织。",
+      "开启后在文件管理器中显示隐藏文件、点文件与系统目录（仍隔离内部 /etc、/usr、/var）。",
       "开机默认进入的界面；上次功能仅记录阅读、文件、时钟与天气。",
       "留空则传书模式直接开启热点；保存后优先连接该局域网。",
       "留空表示不修改已保存的密码。",
@@ -1528,6 +1534,7 @@ export const I18N: Record<LocaleCode, Messages> = {
       "File Manager Mode",
       "Directory",
       "Simple",
+      "Show System Files",
       "Battery Voltage Calibration",
       "LAN Wi-Fi SSID",
       "Wi-Fi SSID",
@@ -1573,6 +1580,7 @@ export const I18N: Record<LocaleCode, Messages> = {
       "When off, SD probing is skipped and SD entries are hidden.",
       "Mounting may step down to a lower clock if needed.",
       "Directory browses by path; Simple organizes by storage partitions.",
+      "Show dotfiles, FAT hidden/system entries, and OS system folders in the file manager (/etc, /usr, /var stay isolated).",
       "Screen opened on boot; Last Screen records only Reader, Files, Clock, and Weather.",
       "Leave blank to start AP directly; when saved, TransferMode tries this LAN first.",
       "Leave blank to keep the saved password unchanged.",

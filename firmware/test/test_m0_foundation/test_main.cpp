@@ -49,8 +49,9 @@ void test_config_bss_and_defaults() {
     TEST_ASSERT_EQUAL_UINT32(0u, gStaticConfig.lastBookOffset);
     TEST_ASSERT_TRUE(gStaticConfig.sdEnabled);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::SdMaxFrequency::k4MHz), gStaticConfig.sdMaxFrequency);
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kDirectory),
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kSimple),
                             gStaticConfig.fileManagerMode);
+    TEST_ASSERT_FALSE(gStaticConfig.showSystemFilesEnabled);
 }
 
 void test_config_parse_format_and_validation() {

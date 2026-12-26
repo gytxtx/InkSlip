@@ -593,7 +593,8 @@ private:
             }
         }
         vfs::FileBrowser browser(*rt_.vfs(), rt_.sdStorage());
-        const size_t count = browser.list(path, ws->fileEntries, runtime::TransferWorkspace::kMaxFileEntries);
+        const size_t count = browser.list(path, ws->fileEntries, runtime::TransferWorkspace::kMaxFileEntries,
+                                          nullptr, rt_.config().showSystemFilesEnabled);
         beginJson(200);
         JsonWriter w;
         w.begin(sink, &server_);

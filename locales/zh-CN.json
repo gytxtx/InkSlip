@@ -253,7 +253,8 @@
         "sdFreq400kHz": "400 kHz",
         "fileManagerMode": "文件管理器",
         "fmDirectory": "目录模式",
-        "fmSimple": "简易模式"
+        "fmSimple": "简易模式",
+        "showSystemFiles": "显示系统文件"
       },
       "standby": {
         "header": "InkSlip  待机",
@@ -827,6 +828,7 @@
       "lblFileManagerMode": "文件管理器模式",
       "optFmDirectory": "目录模式",
       "optFmSimple": "简易模式",
+      "lblShowSystemFiles": "显示系统文件",
       "lblBatCal": "电池电压校准",
       "lblSsid": "局域网 Wi-Fi 名称",
       "phSsid": "输入 Wi-Fi 名称 (SSID)",
@@ -872,6 +874,7 @@
       "hintSdEnabled": "关闭后跳过 SD 探测并隐藏 SD 卡入口。",
       "hintSdMaxFreq": "挂载失败时可能向下阶梯降频。",
       "hintFileManagerMode": "目录模式按路径浏览；简易模式按存储分区组织。",
+      "hintShowSystemFiles": "开启后在文件管理器中显示隐藏文件、点文件与系统目录（仍隔离内部 /etc、/usr、/var）。",
       "hintStartupScreen": "开机默认进入的界面；上次功能仅记录阅读、文件、时钟与天气。",
       "hintSsid": "留空则传书模式直接开启热点；保存后优先连接该局域网。",
       "hintPass": "留空表示不修改已保存的密码。",

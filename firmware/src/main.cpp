@@ -325,10 +325,10 @@ int main(int argc, char** argv) {
                 gSimRuntime.commands().push(core::Command::pushApp(core::AppId::kSettings));
                 gSimRuntime.processCommands();
             } else if (std::strcmp(tok, "settings:hw") == 0 || std::strcmp(tok, "settings:sw") == 0) {
-                const int itemIndex = std::strcmp(tok, "settings:hw") == 0 ? 10 : 11;
+                const int itemIndex = std::strcmp(tok, "settings:hw") == 0 ? 11 : 12;
                 gSimRuntime.commands().push(core::Command::pushApp(core::AppId::kSettings));
                 gSimRuntime.processCommands();
-                // Group 4 -> System, item 10/11 = Hardware / Software Info.
+                // Group 4 -> System, item 11/12 = Hardware / Software Info.
                 for (int i = 0; i < 4; ++i) {
                     nowMs += 50u;
                     gSimRuntime.dispatchEvent(core::Event::makeAction(core::Action::kNext, nowMs));

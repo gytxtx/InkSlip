@@ -253,7 +253,8 @@
         "sdFreq400kHz": "400 kHz",
         "fileManagerMode": "File manager",
         "fmDirectory": "Directory",
-        "fmSimple": "Simple"
+        "fmSimple": "Simple",
+        "showSystemFiles": "System files"
       },
       "standby": {
         "header": "InkSlip  Standby",
@@ -827,6 +828,7 @@
       "lblFileManagerMode": "File Manager Mode",
       "optFmDirectory": "Directory",
       "optFmSimple": "Simple",
+      "lblShowSystemFiles": "Show System Files",
       "lblBatCal": "Battery Voltage Calibration",
       "lblSsid": "LAN Wi-Fi SSID",
       "phSsid": "Wi-Fi SSID",
@@ -872,6 +874,7 @@
       "hintSdEnabled": "When off, SD probing is skipped and SD entries are hidden.",
       "hintSdMaxFreq": "Mounting may step down to a lower clock if needed.",
       "hintFileManagerMode": "Directory browses by path; Simple organizes by storage partitions.",
+      "hintShowSystemFiles": "Show dotfiles, FAT hidden/system entries, and OS system folders in the file manager (/etc, /usr, /var stay isolated).",
       "hintStartupScreen": "Screen opened on boot; Last Screen records only Reader, Files, Clock, and Weather.",
       "hintSsid": "Leave blank to start AP directly; when saved, TransferMode tries this LAN first.",
       "hintPass": "Leave blank to keep the saved password unchanged.",

@@ -640,6 +640,7 @@ struct VfsSd::Impl {
             entFile_.getName(full, sizeof(full));
             std::snprintf(out[count].name, sizeof(out[count].name), "%.63s", vfs::baseName(full));
             out[count].isDir = entFile_.isDir();
+            out[count].isHidden = entFile_.isSystem() || entFile_.isHidden();
             out[count].size = out[count].isDir ? 0u : static_cast<uint32_t>(entFile_.fileSize());
             entFile_.close();
             ++count;

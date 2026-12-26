@@ -74,7 +74,7 @@ Invoke-RestMethod -Uri "$base/api/fs/file?path=$path" -Headers $headers -OutFile
 | `autoTimeSyncEnabled`、`ntpServer` | 默认关闭。开启后每次传书会话仅在 STA 连通时尝试一次，服务器留空使用 `pool.ntp.org`。有效的手动校时请求优先于该次自动校时 |
 | `systemBarClockEnabled`、`systemBarSdEnabled`、`systemBarNetworkEnabled`、`systemBarBatteryEnabled` | 顶栏时间、SD、网络、电量开关，默认均开启 |
 | `quickHoldAction`、`rtcChip`、`rightKeyPin`、`batteryCalibrationMv` | 快捷长按 `sleep`（默认）/`transfer`/`full_clean`；RTC `bl8025t`（默认）/`rx8025t`；右键引脚 `auto`（默认）/`gpio3`/`gpio5`；电池校准 -500 至 +500 mV |
-| `sdEnabled`、`sdMaxFrequency`、`fileManagerMode` | `sdEnabled` 默认开启，关闭后禁用 SD 探测；`sdMaxFrequency` 取 `4mhz`、`1mhz` 或 `400khz`；`fileManagerMode` 取 `directory`（默认）或 `simple`，只影响设备文件管理器 |
+| `sdEnabled`、`sdMaxFrequency`、`fileManagerMode`、`showSystemFilesEnabled` | `sdEnabled` 默认开启，关闭后禁用 SD 探测；`sdMaxFrequency` 取 `4mhz`、`1mhz` 或 `400khz`；`fileManagerMode` 取 `simple`（默认）或 `directory`，只影响设备文件管理器；`showSystemFilesEnabled` 默认关闭，开启后在文件管理器和 `/api/fs/list` 中显示隐藏文件、点文件与操作系统目录（不开放 `/etc`、`/usr`、`/var`） |
 | `locale`、`wifiSsid`、`wifiPassword`、`ntpServer` | 界面语言 `zh-CN`（默认）/`en`；Wi-Fi 名称与只写密码；自定义校时服务器 |
 
 `GET /api/system` 返回可选的 `partitions` 数组，每项包含 `number`、`path`、`label`、`state`（`mounted`、`unsupported_fs`、`mount_failed` 或 `limit_exceeded`）；仅 `mounted` 项带 `totalBytes` 与 `freeBytes`。`sdMounted` 表示至少有一个分区可用。

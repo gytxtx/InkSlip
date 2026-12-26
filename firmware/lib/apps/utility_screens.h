@@ -104,6 +104,7 @@ public:
         kLanguage,
         kStartupScreen,
         kFileManagerMode,
+        kShowSystemFiles,
         kQuickHold,
         kRightKeyPin,
         kRtcChip,

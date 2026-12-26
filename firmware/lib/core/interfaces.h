@@ -58,6 +58,7 @@ struct VfsDirEntry {
     char name[64];
     uint32_t size;
     bool isDir;
+    bool isHidden = false;  // FAT hidden/system attribute (fits in existing padding)
 };
 
 struct StorageStats {

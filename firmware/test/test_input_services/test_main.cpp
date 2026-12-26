@@ -486,7 +486,7 @@ void test_config_v4_migrates_to_v5_with_legacy_keys() {
     TEST_ASSERT_EQUAL_STRING("legacy-secret", loaded.wifiPassword);
     TEST_ASSERT_TRUE(loaded.sdEnabled);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::SdMaxFrequency::k4MHz), loaded.sdMaxFrequency);
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kDirectory),
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kSimple),
                             loaded.fileManagerMode);
 
     TEST_ASSERT_TRUE(services::ConfigStore::save(vfs, loaded));

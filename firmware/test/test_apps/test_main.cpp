@@ -270,10 +270,11 @@ void test_all_7_apps_navigation_and_standby_on_dual_viewports() {
     rt.render(c42, font, panel);
     TEST_ASSERT_GREATER_THAN_UINT32(0u, panel.flushes);
 
-    // Confirm on first tile (Files) -> open /books -> open hello.txt -> ReaderScreen
+    // Confirm on first tile (Files) -> Internal Storage -> /books -> open hello.txt -> ReaderScreen
     rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1100u));
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::AppId::kFiles),
                             static_cast<uint8_t>(rt.topScreen()->appId()));
+    rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1150u));  // enter Internal Storage
     rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1200u));  // enter /books
     rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1300u));  // open ActionSheet on hello.txt
     TEST_ASSERT_NOT_NULL(rt.compositor().activeOverlay());
@@ -622,12 +623,15 @@ void test_settings_screen_exposes_all_configurable_options() {
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::StartupScreen::kReader),
                             rt.config().startupScreen);
     act(core::Action::kNext);     // item 2 = FileManagerMode
-    act(core::Action::kConfirm);  // Open OptionPicker
-    act(core::Action::kNext);     // Simple
+    act(core::Action::kConfirm);  // Open OptionPicker (default Simple)
+    act(core::Action::kPrev);     // Directory
     act(core::Action::kConfirm);
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kSimple),
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kDirectory),
                             rt.config().fileManagerMode);
-    act(core::Action::kNext);     // item 3 = QuickHold
+    act(core::Action::kNext);     // item 3 = ShowSystemFiles
+    act(core::Action::kConfirm);  // Toggle false -> true
+    TEST_ASSERT_TRUE(rt.config().showSystemFilesEnabled);
+    act(core::Action::kNext);     // item 4 = QuickHold
     act(core::Action::kConfirm);  // Open OptionPicker (0=Sleep, 1=Transfer, 2=FullClean)
     act(core::Action::kNext);     // Transfer
     act(core::Action::kConfirm);  // Save
@@ -688,8 +692,9 @@ void test_settings_screen_exposes_all_configurable_options() {
     TEST_ASSERT_EQUAL_UINT16(15u, loaded.autoSleepMinutes);
     TEST_ASSERT_FALSE(loaded.lowPowerIdleEnabled);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::StartupScreen::kReader), loaded.startupScreen);
-    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kSimple),
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kDirectory),
                             loaded.fileManagerMode);
+    TEST_ASSERT_TRUE(loaded.showSystemFilesEnabled);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::QuickHoldAction::kTransfer), loaded.quickHoldAction);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::RightKeyPin::kGpio3), loaded.rightKeyPin);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::RtcChip::kRx8025t), loaded.rtcChip);
@@ -1176,7 +1181,8 @@ void test_files_screen_assigns_reading_and_ui_fonts_independently() {
         rt.dispatchEvent(core::Event::makeAction(a, t));
         rt.render(canvas, font, panel);
     };
-    act(core::Action::kNext);     // book dir -> fonts dir
+    act(core::Action::kConfirm);  // Simple root: enter Internal Storage
+    act(core::Action::kNext);     // Books -> Fonts
     act(core::Action::kConfirm);  // enter /fonts, sorted a_ui.rfnt first
     act(core::Action::kConfirm);  // open a_ui.rfnt action sheet
     act(core::Action::kNext);     // item 0 Reading -> item 1 UI
@@ -1243,7 +1249,8 @@ void test_files_simple_mode_and_multi_partition_navigation() {
     runtime::AppRuntime rt;
     rt.init(&vfs, core::kCapNone);
     rt.setSdStorage(&sd);
-    rt.config().fileManagerMode = static_cast<uint8_t>(services::FileManagerMode::kSimple);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::FileManagerMode::kSimple),
+                            rt.config().fileManagerMode);
     apps::registerAllApps(rt);
 
     static gfx::StaticFramebuffer<296, 128> fb;
@@ -1470,10 +1477,10 @@ void runHwSwInfoProfile(int profile) {
     rt.processCommands();
     for (int i = 0; i < 4; ++i) act(core::Action::kNext);  // System group (index 4)
     act(core::Action::kConfirm);
-    groupCount = 13;        // 13 items in System group
+    groupCount = 14;        // 14 items in System group
     cursor = 0;
     const uint32_t callsBefore = sd.refreshStorageStatsCalls;
-    enterItem(10, "硬件信息");  // item 10 = Hardware Info
+    enterItem(11, "硬件信息");  // item 11 = Hardware Info
     TEST_ASSERT_GREATER_THAN_UINT32(callsBefore, sd.refreshStorageStatsCalls);
 
     for (int step = 0; step < 8; ++step) {
@@ -1481,9 +1488,9 @@ void runHwSwInfoProfile(int profile) {
         verifyIncremental();
     }
 
-    act(core::Action::kBack);  // back to System settings list (cursor restored to item 10)
+    act(core::Action::kBack);  // back to System settings list (cursor restored to item 11)
     verifyIncremental();
-    enterItem(11, "软件信息");  // item 11 = Software Info
+    enterItem(12, "软件信息");  // item 12 = Software Info
 
     for (int step = 0; step < 12; ++step) {
         act(core::Action::kNext);
@@ -1493,12 +1500,12 @@ void runHwSwInfoProfile(int profile) {
     // Switch UI language to English and verify localized titles on info pages.
     rt.config().locale = static_cast<uint8_t>(services::i18n::Lang::kEn);
     rt.compositor().invalidateFull(false);
-    act(core::Action::kBack);  // returns to item 11 (Software Info)
-    cursor = 11;
-    enterItem(11, "Software Info");
+    act(core::Action::kBack);  // returns to item 12 (Software Info)
+    cursor = 12;
+    enterItem(12, "Software Info");
     act(core::Action::kBack);
-    cursor = 11;
-    enterItem(10, "Hardware Info");
+    cursor = 12;
+    enterItem(11, "Hardware Info");
     act(core::Action::kHome);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::AppId::kLauncher),
                             static_cast<uint8_t>(rt.topScreen()->appId()));

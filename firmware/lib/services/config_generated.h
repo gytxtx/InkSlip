@@ -125,6 +125,7 @@ struct Config {
     char ntpServer[48];
     uint8_t locale;  // LocaleId
     uint8_t fileManagerMode;  // FileManagerMode
+    bool showSystemFilesEnabled;
     uint8_t startupScreen;  // StartupScreen
     uint8_t lastApp;
     char lastBookPath[128];
@@ -157,7 +158,7 @@ struct ConfigFieldMeta {
     bool isString() const { return type == ConfigType::kText || type == ConfigType::kChoice; }
 };
 
-inline constexpr size_t kConfigFieldCount = 41u;
+inline constexpr size_t kConfigFieldCount = 42u;
 
 size_t configFieldCount();
 ConfigFieldMeta configFieldAt(size_t index);

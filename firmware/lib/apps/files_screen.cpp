@@ -209,7 +209,8 @@ void FilesScreen::reloadDir(runtime::ScreenContext& ctx, const char* dir) {
         std::snprintf(savedDir_, sizeof(savedDir_), "/");
     }
     vfs::FileBrowser browser(ctx.vfs, ctx.sdStorage);
-    ws->count = browser.list(ws->currentDir, ws->entries, runtime::FilesWorkspace::kMaxEntries);
+    ws->count = browser.list(ws->currentDir, ws->entries, runtime::FilesWorkspace::kMaxEntries,
+                             nullptr, ctx.config.showSystemFilesEnabled);
     if (isSimpleMode(cfg_)) simpleView_ = kSimpleDir;
     syncList(ctx.compositor.viewport());
     list_.setSelected(0u);

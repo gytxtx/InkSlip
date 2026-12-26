@@ -534,6 +534,41 @@ void test_file_browser_hides_system_dirs_and_sorts() {
     TEST_ASSERT_EQUAL_STRING("sci-fi", entries[0].name);
     TEST_ASSERT_EQUAL_STRING("alpha.txt", entries[1].name);
     TEST_ASSERT_EQUAL_STRING("zeta.txt", entries[2].name);
+
+    // OS system directories and files (Windows/macOS/Android/Linux) are hidden on user roots & SD
+    MemoryVfsBackend sdClean;
+    vfs::MountTable vfs2;
+    TEST_ASSERT_TRUE(vfs2.mount("/", &flash, false));
+    TEST_ASSERT_TRUE(vfs2.mount("/mnt/mmcblk0p1", &sdClean, false));
+    TEST_ASSERT_TRUE(vfs2.mkdir("/mnt/mmcblk0p1/System Volume Information"));
+    TEST_ASSERT_TRUE(vfs2.mkdir("/mnt/mmcblk0p1/$RECYCLE.BIN"));
+    TEST_ASSERT_TRUE(vfs2.mkdir("/mnt/mmcblk0p1/RECYCLER"));
+    TEST_ASSERT_TRUE(vfs2.mkdir("/mnt/mmcblk0p1/LOST.DIR"));
+    TEST_ASSERT_TRUE(vfs2.mkdir("/mnt/mmcblk0p1/lost+found"));
+    TEST_ASSERT_TRUE(vfs2.mkdir("/mnt/mmcblk0p1/__MACOSX"));
+    TEST_ASSERT_TRUE(vfs2.mkdir("/mnt/mmcblk0p1/FOUND.000"));
+    TEST_ASSERT_TRUE(vfs2.mkdir("/mnt/mmcblk0p1/.Spotlight-V100"));
+    TEST_ASSERT_TRUE(vfs2.mkdir("/mnt/mmcblk0p1/Novels"));
+    TEST_ASSERT_TRUE(vfs2.writeAll("/mnt/mmcblk0p1/Thumbs.db", body, 1u));
+    TEST_ASSERT_TRUE(vfs2.writeAll("/mnt/mmcblk0p1/desktop.ini", body, 1u));
+    TEST_ASSERT_TRUE(vfs2.writeAll("/mnt/mmcblk0p1/.DS_Store", body, 1u));
+    TEST_ASSERT_TRUE(vfs2.writeAll("/mnt/mmcblk0p1/book.txt", body, 1u));
+
+    vfs::FileBrowser browser2(vfs2);
+    core::VfsDirEntry sdEntries[16]{};
+    const size_t sdN = browser2.list("/mnt/mmcblk0p1", sdEntries, 16);
+    TEST_ASSERT_EQUAL_UINT(2u, sdN);
+    TEST_ASSERT_TRUE(sdEntries[0].isDir);
+    TEST_ASSERT_EQUAL_STRING("Novels", sdEntries[0].name);
+    TEST_ASSERT_FALSE(sdEntries[1].isDir);
+    TEST_ASSERT_EQUAL_STRING("book.txt", sdEntries[1].name);
+
+    // When showSystemFiles is enabled, hidden/OS system entries are visible,
+    // while protected FHS roots (/etc, /usr, /var) remain isolated.
+    const size_t sdAllN = browser2.list("/mnt/mmcblk0p1", sdEntries, 16, nullptr, true);
+    TEST_ASSERT_EQUAL_UINT(13u, sdAllN);
+    TEST_ASSERT_EQUAL_UINT(0u, browser2.list("/etc", sdEntries, 16, nullptr, true));
+    TEST_ASSERT_EQUAL_UINT(0u, browser2.list("/usr/fonts", sdEntries, 16, nullptr, true));
 }
 
 int main() {

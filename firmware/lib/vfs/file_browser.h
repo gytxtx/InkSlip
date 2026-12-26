@@ -16,8 +16,9 @@ public:
     // List directory entries into caller-owned buffer (WorkArena-friendly, zero heap).
     // At "/", returns virtual user roots (/books, /fonts, and mounted SD partitions by start LBA).
     // Optional extFilter (e.g. ".txt" or ".rfnt") keeps directories + matching files.
+    // When showSystemFiles is false, hides dotfiles, FAT hidden/system entries, and OS system folders/files.
     size_t list(const char* vfsPath, core::VfsDirEntry* out, size_t maxEntries,
-                const char* extFilter = nullptr) const;
+                const char* extFilter = nullptr, bool showSystemFiles = false) const;
 
     bool mkdir(const char* vfsPath);
     bool rename(const char* oldVfsPath, const char* newVfsPath);

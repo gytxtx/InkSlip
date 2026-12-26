@@ -1,4 +1,4 @@
-import { FieldGroup, SelectField } from '../../components/ui/Form';
+import { FieldGroup, SelectField, ToggleField } from '../../components/ui/Form';
 import type { PublicConfig } from '../../generated/schema';
 import { SUPPORTED_LOCALES } from '../../i18n';
 import type { SettingsFormProps } from './types';
@@ -42,6 +42,13 @@ export function SystemTab({ t, draft, setField }: SettingsFormProps) {
         onChange={(value) =>
           setField('fileManagerMode', value as PublicConfig['fileManagerMode'])
         }
+      />
+      <ToggleField
+        full
+        label={t.settings.lblShowSystemFiles}
+        description={t.settings.hintShowSystemFiles}
+        checked={draft.showSystemFilesEnabled}
+        onChange={(checked) => setField('showSystemFilesEnabled', checked)}
       />
     </div>
   );

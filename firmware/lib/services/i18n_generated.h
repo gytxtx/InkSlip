@@ -239,6 +239,7 @@ enum class StrId : uint16_t {
     kSettingsFileManagerMode,
     kSettingsFmDirectory,
     kSettingsFmSimple,
+    kSettingsShowSystemFiles,
     kStandbyHeader,
     kStandbyWakeHint,
     kStandbyNoRecentBook,

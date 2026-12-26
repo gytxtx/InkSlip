@@ -50,17 +50,17 @@ def verify_viewport(exe: pathlib.Path, viewport: str, out_dir: pathlib.Path) -> 
     assert dw * dh < w * h, f"Focus move damaged full screen instead of local tiles: {focus}"
     assert focus["frameHash"] != boot["frameHash"], "Focus move produced identical frame!"
 
-    # 3. Files -> /books -> ActionSheet on welcome.txt -> Open -> Reader
-    reader_p1 = run_sim(exe, viewport, "confirm,confirm,confirm,confirm", out_dir / f"reader_{viewport}.pbm")
+    # 3. Files (Simple root) -> Internal Storage -> /books -> ActionSheet on welcome.txt -> Open -> Reader
+    reader_p1 = run_sim(exe, viewport, "confirm,confirm,confirm,confirm,confirm", out_dir / f"reader_{viewport}.pbm")
     assert reader_p1["activeApp"] == 1, f"Expected Reader (1), got {reader_p1}"
     assert reader_p1["inkPixels"] > 150, f"Reader page appears blank: {reader_p1}"
 
     # 3b. Reader menu overlay (summary and six-tile dock) renders distinct pixels on top of Reader
-    reader_menu = run_sim(exe, viewport, "confirm,confirm,confirm,confirm,confirm", out_dir / f"reader_menu_{viewport}.pbm")
+    reader_menu = run_sim(exe, viewport, "confirm,confirm,confirm,confirm,confirm,confirm", out_dir / f"reader_menu_{viewport}.pbm")
     assert reader_menu["activeApp"] == 1, f"Expected Reader (1) under menu overlay, got {reader_menu}"
     assert reader_menu["frameHash"] != reader_p1["frameHash"], "Reader menu overlay did not change frame!"
 
-    closed = run_sim(exe, viewport, "confirm,confirm,confirm,confirm,confirm,back",
+    closed = run_sim(exe, viewport, "confirm,confirm,confirm,confirm,confirm,confirm,back",
                      out_dir / f"reader_closed_{viewport}.pbm")
     assert closed["frameHash"] == reader_p1["frameHash"], "Menu dismissal left stale pixels"
 

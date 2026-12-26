@@ -57,6 +57,7 @@ export interface PublicConfig {
   ntpServer: string;
   locale: LocaleId;
   fileManagerMode: FileManagerMode;
+  showSystemFilesEnabled: boolean;
   startupScreen: StartupScreen;
 }
 
@@ -98,6 +99,7 @@ export interface ConfigPatch {
   ntpServer?: string;
   locale?: LocaleId;
   fileManagerMode?: FileManagerMode;
+  showSystemFilesEnabled?: boolean;
   startupScreen?: StartupScreen;
 }
 
@@ -137,7 +139,8 @@ export const PUBLIC_CONFIG_DEFAULTS: PublicConfig = {
   autoTimeSyncEnabled: false,
   ntpServer: "",
   locale: "zh-CN",
-  fileManagerMode: "directory",
+  fileManagerMode: "simple",
+  showSystemFilesEnabled: false,
   startupScreen: "launcher",
 };
 
@@ -192,7 +195,8 @@ export const CONFIG_FIELD_SPECS: readonly ConfigFieldSpec[] = [
   { id: "autoTimeSyncEnabled", type: "bool", access: "public", group: "network", defaultValue: false },
   { id: "ntpServer", type: "text", access: "public", group: "network", defaultValue: "", maxLength: 47 },
   { id: "locale", type: "choice", access: "public", group: "system", defaultValue: "zh-CN", choices: ["zh-CN", "en"], preserveOnReset: true },
-  { id: "fileManagerMode", type: "choice", access: "public", group: "system", defaultValue: "directory", choices: ["directory", "simple"] },
+  { id: "fileManagerMode", type: "choice", access: "public", group: "system", defaultValue: "simple", choices: ["directory", "simple"] },
+  { id: "showSystemFilesEnabled", type: "bool", access: "public", group: "system", defaultValue: false },
   { id: "startupScreen", type: "choice", access: "public", group: "system", defaultValue: "launcher", choices: ["launcher", "reader", "last"] },
   { id: "lastApp", type: "u8", access: "internal", group: "internal", defaultValue: 0, min: 0, max: 4 },
   { id: "lastBookPath", type: "text", access: "internal", group: "internal", defaultValue: "", maxLength: 127, preserveOnReset: true },

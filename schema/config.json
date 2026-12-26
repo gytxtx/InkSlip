@@ -404,12 +404,20 @@
       "enumName": "FileManagerMode",
       "access": "public",
       "group": "system",
-      "default": "directory",
+      "default": "simple",
       "choices": [
         { "name": "directory", "cppName": "kDirectory", "value": 0 },
         { "name": "simple", "cppName": "kSimple", "value": 1 }
       ],
       "description": "Files screen navigation mode (directory paths or storage-first simple mode)."
+    },
+    {
+      "id": "showSystemFilesEnabled",
+      "type": "bool",
+      "access": "public",
+      "group": "system",
+      "default": false,
+      "description": "Show dotfiles, FAT hidden/system entries, and OS system directories/files in FileBrowser and /api/fs/list."
     },
     {
       "id": "startupScreen",
