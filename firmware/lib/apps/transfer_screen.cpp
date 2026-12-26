@@ -84,7 +84,8 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     if (const runtime::TransferWorkspace* ws = workspace()) {
         if (ws->staConnecting) {
             uikit::drawEmptyState(canvas, font, content, nullptr,
-                                  tr(lang, StrId::kTransferConnecting));
+                                  tr(lang, StrId::kTransferConnecting),
+                                  ws->staSsid[0] ? ws->staSsid : nullptr);
             return;
         }
         // Vertical 1px divider separating left info from right QR zone (ADR-0022).

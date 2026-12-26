@@ -27,6 +27,7 @@ void formatIp(const IPAddress& ip, char* out, size_t cap) {
 
 void WifiManager::start(const char* ssid, const char* pass, uint32_t nowMs) {
     ip_[0] = '\0';
+    staSsid_[0] = '\0';
 #if defined(FIRMWARE_TARGET_ESP8266)
     WiFi.forceSleepWake();  // earlyInit()/stopNetwork() leave the modem asleep
     delay(1);
@@ -36,6 +37,7 @@ void WifiManager::start(const char* ssid, const char* pass, uint32_t nowMs) {
         startAp();
         return;
     }
+    std::snprintf(staSsid_, sizeof(staSsid_), "%s", ssid);
     WiFi.mode(WIFI_STA);
     WiFi.begin(ssid, pass ? pass : "");
     deadlineMs_ = nowMs + kStaTimeoutMs;
@@ -91,6 +93,7 @@ size_t WifiManager::scan(ScanNetwork* out, size_t maxNetworks) const {
 
 void WifiManager::stop() {
     mode_ = Mode::kOff;
+    staSsid_[0] = '\0';
     ip_[0] = '\0';
     std::memset(apPass_, 0, sizeof(apPass_));
     platform::stopNetwork();

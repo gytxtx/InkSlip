@@ -138,6 +138,7 @@ void TransferServer::publishWorkspace() {
     std::snprintf(ws->pairingPin, sizeof(ws->pairingPin), "%s", auth_.pin());
     std::snprintf(ws->apSsid, sizeof(ws->apSsid), "%s", wifi_.apSsid());
     std::snprintf(ws->apPass, sizeof(ws->apPass), "%s", wifi_.apPass());
+    std::snprintf(ws->staSsid, sizeof(ws->staSsid), "%s", wifi_.staSsid());
     std::snprintf(ws->staIp, sizeof(ws->staIp), "%s", ap ? "" : wifi_.ip());
     if (connecting || wifi_.ip()[0] == '\0') {
         ws->url[0] = '\0';

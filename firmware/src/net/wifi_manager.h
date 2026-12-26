@@ -32,6 +32,7 @@ public:
     Mode mode() const { return mode_; }
     const char* apSsid() const { return apSsid_; }
     const char* apPass() const { return apPass_; }
+    const char* staSsid() const { return staSsid_; }
     const char* ip() const { return ip_; }
 
 private:
@@ -40,6 +41,7 @@ private:
     Mode mode_ = Mode::kOff;
     uint32_t deadlineMs_ = 0u;
     char apSsid_[20] = {};
+    char staSsid_[33] = {};
     char apPass_[12] = {};
     char ip_[16] = {};
 };

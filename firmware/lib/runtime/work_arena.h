@@ -45,6 +45,7 @@ struct TransferWorkspace {
     vfs::VfsReadStream bookStream{};
     char apSsid[32]{};
     char apPass[16]{};
+    char staSsid[33]{};
     char staIp[24]{};
     char url[48]{};
     char pairingPin[8]{};
