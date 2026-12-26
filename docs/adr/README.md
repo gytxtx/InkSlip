@@ -34,3 +34,4 @@ ADR 保存决策背景、备选方案和影响。`status: accepted` 表示方案
 | 0026 | 传书 | [AP 模式强制门户认证](0026-ap-captive-portal.md) | 仅 AP 会话启用通配 DNS 和探测重定向，复用 Pairing PIN 认证页，API 路径保持不变 |
 | 0027 | 配置 | [配置命名规范、Schema v5 迁移与设置信息架构](0027-config-naming-settings-ia.md) | 统一字段与枚举命名，规范设备和 Web 设置分组，旧配置自动映射迁移 |
 | 0028 | 网络 | [Wi-Fi 网络历史与自动连接](0028-wifi-history.md) | 有界凭据历史、选择/忘记与旧配置迁移 |
+| 0029 | 天气 | [硬件天气系统](0029-hardware-weather-system.md) | 纯 HTTP 多源同步、短时 STA 状态机、室内传感与 Web 闭环 |
