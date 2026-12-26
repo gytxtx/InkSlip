@@ -126,7 +126,18 @@ void TransferServer::handleSystemScreen() {
     server_.setContentLength(static_cast<size_t>(headerLen) + bytes);
     server_.send(200, String(F("image/x-portable-bitmap")), String());
     server_.sendContent(header, static_cast<size_t>(headerLen));
-    server_.sendContent(reinterpret_cast<const char*>(data), bytes);
+    // Canvas stores 1 = white, 0 = black; PBM P4 requires 1 = black, 0 = white.
+    uint8_t chunk[128];
+    size_t offset = 0u;
+    while (offset < bytes) {
+        const size_t remaining = bytes - offset;
+        const size_t count = remaining < sizeof(chunk) ? remaining : sizeof(chunk);
+        for (size_t i = 0; i < count; ++i) {
+            chunk[i] = static_cast<uint8_t>(data[offset + i] ^ 0xFFu);
+        }
+        server_.sendContent(reinterpret_cast<const char*>(chunk), count);
+        offset += count;
+    }
 }
 
 void TransferServer::handleSystemAction() {

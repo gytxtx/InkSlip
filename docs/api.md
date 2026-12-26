@@ -45,7 +45,7 @@ Invoke-RestMethod -Uri "$base/api/fs/file?path=$path" -Headers $headers -OutFile
 | `POST /api/auth` | `{"pin":"012345"}`（<= 64 B），返回 `{"token":"…"}` |
 | `GET /api/system` | 设备能力、网络、时钟、电池、堆、运行时间及可选 `partitions` 数组（`mounted` 项含总/余容量；`sdMounted` 表示至少一分区可用） |
 | `POST /api/system/time` | `{"utcSeconds":1767225600}`（<= 64 B），传 UTC Unix 秒（2020–2099），勿传毫秒或本地偏移 |
-| `GET /api/system/screen` | 当前帧缓冲 PBM P4 快照（可能含屏幕配对信息） |
+| `GET /api/system/screen` | 当前帧缓冲 PBM P4 快照（1=黑、0=白，可能含屏幕配对信息） |
 | `POST /api/system/action` | `{"action":"exitTransfer"|"sleep"|"reboot"|"storageClear"}`（<= 96 B） |
 | `POST /api/system/cache/clear` | 清理 `/var/cache/idx` 分页缓存，保留 BookState |
 | `GET /api/config` | 返回全部 `public` 配置字段 |
