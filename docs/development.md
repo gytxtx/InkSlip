@@ -62,7 +62,7 @@ python ../tools/check_sim.py .pio/build/native_sim/program.exe
 python ../tools/check_sim.py .pio/build/native_sim/program
 ```
 
-回归输出位于 `.pio/build/native_sim/sim_checks/`（并写入 `sim_preview.pbm`）。首页三张预览图（`docs/images/`）分别由 `launcher_296x128.pbm`、`reader_menu_296x128.pbm` 和 `clock_296x128.pbm` 无损转 PNG 得到。
+回归输出位于 `.pio/build/native_sim/sim_checks/`（并写入 `sim_preview.pbm`）。README 六张预览图（`docs/images/`）分别由同名前缀的 `launcher_296x128.pbm`、`reader_menu_296x128.pbm`、`clock_296x128.pbm`、`weather_296x128.pbm`、`reader_296x128.pbm` 和 `transfer_296x128.pbm` 无损转 PNG（1-bit 模式）得到。
 
 手动运行单帧脚本（`--viewport`、`--script` 逗号分隔无空格、`--out`）：
 
