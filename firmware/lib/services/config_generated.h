@@ -68,6 +68,12 @@ enum class SdMaxFrequency : uint8_t {
     k400kHz = 2u,
 };
 
+enum class WeatherProvider : uint8_t {
+    kSeniverse = 0u,
+    kAmap = 1u,
+    kCustomHttp = 2u,
+};
+
 enum class LocaleId : uint8_t {
     kZhCn = 0u,
     kEn = 1u,
@@ -123,6 +129,11 @@ struct Config {
     bool wifiAutoConnectEnabled;
     bool autoTimeSyncEnabled;
     char ntpServer[48];
+    bool weatherSyncEnabled;
+    uint8_t weatherProvider;  // WeatherProvider
+    char weatherLocation[96];
+    char weatherApiKey[48];
+    uint16_t weatherSyncMinutes;
     uint8_t locale;  // LocaleId
     uint8_t fileManagerMode;  // FileManagerMode
     bool showSystemFilesEnabled;
@@ -158,7 +169,7 @@ struct ConfigFieldMeta {
     bool isString() const { return type == ConfigType::kText || type == ConfigType::kChoice; }
 };
 
-inline constexpr size_t kConfigFieldCount = 42u;
+inline constexpr size_t kConfigFieldCount = 47u;
 
 size_t configFieldCount();
 ConfigFieldMeta configFieldAt(size_t index);

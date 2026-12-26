@@ -31,6 +31,7 @@ struct RuntimeHooks {
     bool (*onScreenSnapshot)(void* userData, const uint8_t*& data, size_t& bytes,
                              uint16_t& width, uint16_t& height) = nullptr;
     void (*onConfigChanged)(void* userData) = nullptr;
+    void (*onRequestWeatherSync)(void* userData, bool manual) = nullptr;
 };
 
 // Unified zero-heap ScreenStack + Event/Command runtime shared identically by embedded & native_sim (ADR-0004).
@@ -110,6 +111,9 @@ public:
     }
     bool loadedConfig() const { return loadedConfig_; }
     bool syncUtcSeconds(uint32_t utcSeconds);
+    void recordIndoorReading(bool ok, float tempC, float humiPct);
+    void requestWeatherSync(bool manual);
+    void notifyWeatherUpdated();
     bool screenSnapshot(const uint8_t*& data, size_t& bytes, uint16_t& width, uint16_t& height) const;
     bool sleepRequested() const { return sleepRequested_; }
     core::SleepReason requestedSleepReason() const { return sleepReason_; }

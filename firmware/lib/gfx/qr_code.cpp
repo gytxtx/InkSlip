@@ -1,4 +1,5 @@
 #include "qr_code.h"
+#include "progmem.h"
 
 #include <cstring>
 
@@ -102,11 +103,13 @@ bool appendEscapedWifiField(const char* src, char* out, size_t outCap, size_t& p
     return true;
 }
 
-bool appendLiteral(const char* lit, char* out, size_t outCap, size_t& pos) {
-    const size_t n = std::strlen(lit);
-    if (pos + n >= outCap) return false;
-    std::memcpy(out + pos, lit, n);
-    pos += n;
+bool appendLiteralPgm(const char* pgmLit, char* out, size_t outCap, size_t& pos) {
+    for (;;) {
+        const char c = static_cast<char>(INKSLIP_PGM_READ_U8(pgmLit++));
+        if (c == '\0') break;
+        if (pos + 1u >= outCap) return false;
+        out[pos++] = c;
+    }
     return true;
 }
 
@@ -117,15 +120,16 @@ bool QrCode::formatWifiPayload(const char* ssid, const char* pass,
     if (!ssid || ssid[0] == '\0' || !out || outCap < 16) return false;
     size_t pos = 0;
     const bool hasPass = pass && pass[0] != '\0';
-    if (!appendLiteral(hasPass ? "WIFI:T:WPA;S:" : "WIFI:T:nopass;S:", out, outCap, pos)) {
+    if (!appendLiteralPgm(hasPass ? INKSLIP_PSTR("WIFI:T:WPA;S:") : INKSLIP_PSTR("WIFI:T:nopass;S:"),
+                          out, outCap, pos)) {
         return false;
     }
     if (!appendEscapedWifiField(ssid, out, outCap, pos)) return false;
     if (hasPass) {
-        if (!appendLiteral(";P:", out, outCap, pos)) return false;
+        if (!appendLiteralPgm(INKSLIP_PSTR(";P:"), out, outCap, pos)) return false;
         if (!appendEscapedWifiField(pass, out, outCap, pos)) return false;
     }
-    if (!appendLiteral(";;", out, outCap, pos)) return false;
+    if (!appendLiteralPgm(INKSLIP_PSTR(";;"), out, outCap, pos)) return false;
     out[pos] = '\0';
     return true;
 }

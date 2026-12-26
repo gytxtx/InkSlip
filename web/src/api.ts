@@ -16,6 +16,7 @@ import {
   type PublicConfig,
   type SystemInfo,
   type WeatherPayload,
+  type WeatherStatusResponse,
   type WifiSavedNetworksResponse,
   type WifiScanResponse,
 } from './generated/schema';
@@ -78,6 +79,36 @@ let mockMemo: MemoSlip = {
   title: '今日阅读',
   body: '完成第 4 章\n记录三个值得回看的段落',
   qrPayload: 'https://example.invalid/inkslip/demo',
+};
+let mockWeather: WeatherStatusResponse = {
+  hasWeather: true,
+  stale: false,
+  city: '北京',
+  condition: '多云',
+  condCode: 2,
+  tempTenths: 230,
+  minTenths: 180,
+  maxTenths: 280,
+  humidityPct: 62,
+  updatedUtcSec: Math.max(0, Math.floor(Date.now() / 1000) - 1577836800),
+  days: [
+    { labelSlot: 1, condCode: 2, cond: '多云', lowC: 18, highC: 28 },
+    { labelSlot: 2, condCode: 5, cond: '小雨', lowC: 17, highC: 24 },
+    { labelSlot: 3, condCode: 1, cond: '晴', lowC: 19, highC: 30 },
+  ],
+  indoorSupported: true,
+  indoorValid: true,
+  indoorTempTenths: 245,
+  indoorHumiPct: 51,
+  indoorRangeValid: true,
+  indoorMinTempTenths: 220,
+  indoorMaxTempTenths: 256,
+  indoorMinHumiPct: 45,
+  indoorMaxHumiPct: 56,
+  syncState: 'ok',
+  syncLastAttemptUtcSec: Math.max(0, Math.floor(Date.now() / 1000) - 1577836800),
+  syncLastSuccessUtcSec: Math.max(0, Math.floor(Date.now() / 1000) - 1577836800),
+  syncError: '',
 };
 
 function mockSystem(): SystemInfo {
@@ -238,6 +269,37 @@ async function mockJson<T>(
       return { ok: true } as T;
     }
     case 'memoGet': return mockMemo as T;
+    case 'weatherGet': return mockWeather as T;
+    case 'weatherPut': {
+      const p = (options?.body ?? {}) as WeatherPayload;
+      mockWeather = {
+        ...mockWeather,
+        hasWeather: true,
+        stale: false,
+        city: p.city ?? '',
+        condition: p.condition ?? '',
+        condCode: p.condCode ?? 0,
+        tempTenths: p.tempTenths,
+        minTenths: p.minTenths,
+        maxTenths: p.maxTenths,
+        humidityPct: p.humidityPct,
+        updatedUtcSec: p.updatedUtcSec ?? Math.max(0, Math.floor(Date.now() / 1000) - 1577836800),
+        days: p.days ?? [],
+      };
+      return { ok: true } as T;
+    }
+    case 'weatherSync': {
+      const now = Math.max(0, Math.floor(Date.now() / 1000) - 1577836800);
+      mockWeather = {
+        ...mockWeather,
+        stale: false,
+        syncState: 'ok',
+        syncLastAttemptUtcSec: now,
+        syncLastSuccessUtcSec: now,
+        syncError: '',
+      };
+      return { ok: true } as T;
+    }
     case 'wifiScan':
       return { networks: [
         { ssid: 'InkSlip-Lab', rssi: -42, channel: 6, encrypted: true },
@@ -506,8 +568,16 @@ export function installSystemFont(): Promise<OkResponse> {
   return requestJson<OkResponse>(API_ENDPOINTS.fontsInstallSystem);
 }
 
+export function getWeather(): Promise<WeatherStatusResponse> {
+  return requestJson<WeatherStatusResponse>(API_ENDPOINTS.weatherGet);
+}
+
 export function putWeather(payload: WeatherPayload): Promise<OkResponse> {
   return requestJson<OkResponse>(API_ENDPOINTS.weatherPut, { body: payload });
+}
+
+export function syncWeather(): Promise<OkResponse> {
+  return requestJson<OkResponse>(API_ENDPOINTS.weatherSync);
 }
 
 export function getMemo(): Promise<MemoSlip> {

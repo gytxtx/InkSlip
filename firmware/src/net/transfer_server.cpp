@@ -59,7 +59,12 @@ bool TransferServer::begin(uint32_t nowMs) {
     server_.on(PGM_C(api::kPathWifiSetActive), HTTP_PUT, []() { self().handleWifiSetActive(); });
     server_.on(PGM_C(api::kPathOtaUpload), HTTP_POST, []() { self().handleOtaRequest(); },
                []() { self().handleOtaChunk(); });
-    server_.on(PGM_C(api::kPathWeatherPut), HTTP_PUT, []() { self().handleWeatherPut(); });
+    server_.on(PGM_C(api::kPathWeatherGet), HTTP_ANY, []() {
+        if (self().server_.method() == HTTP_GET) self().handleWeatherGet();
+        else if (self().server_.method() == HTTP_PUT) self().handleWeatherPut();
+        else self().sendError(api::kErrMethodNotAllowed, api::kErrMethodNotAllowedStatus);
+    });
+    server_.on(PGM_C(api::kPathWeatherSync), HTTP_POST, []() { self().handleWeatherSync(); });
     server_.on(PGM_C(api::kPathMemoGet), HTTP_GET, []() { self().handleMemoGet(); });
     server_.on(PGM_C(api::kPathMemoPut), HTTP_PUT, []() { self().handleMemoPut(); });
     server_.on(PGM_C(api::kPathSystemCacheClear), HTTP_POST, []() { self().handleCacheClear(); });

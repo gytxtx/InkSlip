@@ -14,6 +14,7 @@
 #include "telemetry.h"
 #include "types.h"
 #include "weather_cache.h"
+#include "weather_provider.h"
 #include "work_arena.h"
 #include "diagnostics.h"
 
@@ -33,6 +34,10 @@ struct AppState {
     float indoorTempC = 0.0f;
     float indoorHumiPct = 0.0f;
     bool indoorValid = false;
+    uint8_t indoorConsecutiveFailures = 0u;
+    services::IndoorRangeTracker indoorRange{};
+    uint16_t indoorSampleGen = 0u;
+    uint16_t weatherGen = 0u;
     bool sdMounted = false;
     bool transferActive = false;
     uint16_t autoTurnSeconds = 0u;
@@ -41,6 +46,7 @@ struct AppState {
     uint32_t readingRunPages = 0u;
     char pendingBookPath[128]{};
     services::WeatherSnapshot weather{};
+    services::WeatherSyncStatus weatherSync{};
     BoardInfo boardInfo{};
 };
 

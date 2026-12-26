@@ -20,6 +20,9 @@
 #define INKSLIP_PGM_MEMCPY(dst, src, n) memcpy_P((dst), (src), (n))
 #define INKSLIP_PGM_STRNCPY(dst, src, n) strncpy_P((dst), (src), (n))
 #define INKSLIP_PGM_STRCMP(ramStr, pgmStr) strcmp_P((ramStr), (pgmStr))
+#define INKSLIP_PGM_STRSTR(ramStr, pgmStr) strstr_P((ramStr), (pgmStr))
+#define INKSLIP_SNPRINTF_P(buf, cap, pgmFmt, ...) snprintf_P((buf), (cap), (pgmFmt), ##__VA_ARGS__)
+#define INKSLIP_PSTR(s) PSTR(s)
 #else
 #define INKSLIP_USE_PROGMEM 0
 #define INKSLIP_PROGMEM
@@ -36,4 +39,7 @@ inline T* pgmReadPtrChecked(T* const* ptr) {
 #define INKSLIP_PGM_MEMCPY(dst, src, n) std::memcpy((dst), (src), (n))
 #define INKSLIP_PGM_STRNCPY(dst, src, n) std::strncpy((dst), (src), (n))
 #define INKSLIP_PGM_STRCMP(ramStr, pgmStr) std::strcmp((ramStr), (pgmStr))
+#define INKSLIP_PGM_STRSTR(ramStr, pgmStr) std::strstr((ramStr), (pgmStr))
+#define INKSLIP_SNPRINTF_P(buf, cap, pgmFmt, ...) std::snprintf((buf), (cap), (pgmFmt), ##__VA_ARGS__)
+#define INKSLIP_PSTR(s) (s)
 #endif

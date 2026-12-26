@@ -89,6 +89,32 @@
       { "key": "updatedUtcSec", "type": "u32", "optional": true },
       { "key": "days", "type": "weatherDay[]", "optional": true }
     ],
+    "weatherStatusResponse": [
+      { "key": "hasWeather", "type": "bool" },
+      { "key": "stale", "type": "bool" },
+      { "key": "city", "type": "string", "optional": true },
+      { "key": "condition", "type": "string", "optional": true },
+      { "key": "condCode", "type": "u32", "optional": true },
+      { "key": "tempTenths", "type": "i32", "optional": true },
+      { "key": "minTenths", "type": "i32", "optional": true },
+      { "key": "maxTenths", "type": "i32", "optional": true },
+      { "key": "humidityPct", "type": "u32", "optional": true },
+      { "key": "updatedUtcSec", "type": "u32", "optional": true },
+      { "key": "days", "type": "weatherDay[]", "optional": true },
+      { "key": "indoorSupported", "type": "bool" },
+      { "key": "indoorValid", "type": "bool" },
+      { "key": "indoorTempTenths", "type": "i32", "optional": true },
+      { "key": "indoorHumiPct", "type": "u32", "optional": true },
+      { "key": "indoorRangeValid", "type": "bool" },
+      { "key": "indoorMinTempTenths", "type": "i32", "optional": true },
+      { "key": "indoorMaxTempTenths", "type": "i32", "optional": true },
+      { "key": "indoorMinHumiPct", "type": "u32", "optional": true },
+      { "key": "indoorMaxHumiPct", "type": "u32", "optional": true },
+      { "key": "syncState", "type": "string", "enum": ["idle", "syncing", "ok", "error"] },
+      { "key": "syncLastAttemptUtcSec", "type": "u32" },
+      { "key": "syncLastSuccessUtcSec", "type": "u32" },
+      { "key": "syncError", "type": "string" }
+    ],
     "fsEntry": [
       { "key": "name", "type": "string" },
       { "key": "size", "type": "u32" },
@@ -306,12 +332,28 @@
       "description": "Install or repair the default 12px External Font under /usr/fonts/."
     },
     {
+      "id": "weatherGet",
+      "method": "GET",
+      "path": "/api/weather",
+      "auth": "token",
+      "requiresCsrfHeader": false,
+      "description": "Read cached outdoor WeatherSnapshot, live IndoorReading (with daily min/max), and last weather sync status."
+    },
+    {
       "id": "weatherPut",
       "method": "PUT",
       "path": "/api/weather",
       "auth": "token",
       "requiresCsrfHeader": true,
       "description": "Push weather forecast payload to /var/state/weather.bin."
+    },
+    {
+      "id": "weatherSync",
+      "method": "POST",
+      "path": "/api/weather/sync",
+      "auth": "token",
+      "requiresCsrfHeader": true,
+      "description": "Trigger an immediate outdoor weather synchronization using the configured provider."
     },
     {
       "id": "memoGet",

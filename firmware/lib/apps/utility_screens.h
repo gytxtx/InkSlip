@@ -25,6 +25,8 @@ private:
     const services::Config* config_ = nullptr;
     uint32_t lastMinute_ = 0;
     uint32_t lastCleanMinute_ = 0;
+    uint16_t lastIndoorGen_ = 0;
+    uint16_t lastWeatherGen_ = 0;
     bool validTime_ = false;
     char headerTitle_[48]{};
 };
@@ -36,6 +38,7 @@ public:
     const char* barTitle() const override;
 
     void onEnter(runtime::ScreenContext& ctx) override;
+    void onResume(runtime::ScreenContext& ctx) override { onEnter(ctx); }
     void onEvent(const core::Event& ev, runtime::ScreenContext& ctx) override;
     void render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                 core::Rect viewport, core::Rect damage) override;
@@ -43,6 +46,9 @@ public:
 private:
     const runtime::AppState* state_ = nullptr;
     const services::Config* config_ = nullptr;
+    uint16_t lastIndoorGen_ = 0;
+    uint16_t lastWeatherGen_ = 0;
+    bool lastStale_ = false;
 };
 
 class TransferScreen final : public runtime::IScreen {
@@ -96,6 +102,9 @@ public:
         kClockMinimal,
         kClockClean,
         kAutoSync,
+        kWeatherSync,
+        kWeatherInterval,
+        kWeatherStatus,
         kManualTime,
         kStandbyMode,
         kAutoSleep,
@@ -158,6 +167,7 @@ private:
     static constexpr uint16_t kDlgLayout = 425u;
     static constexpr uint16_t kDlgOrientation = 426u;
     static constexpr uint16_t kDlgStartupScreen = 427u;
+    static constexpr uint16_t kDlgWeatherInterval = 440u;
     static constexpr uint16_t kDlgRegion = 428u;
     static constexpr uint16_t kDlgRtcChip = 429u;
     static constexpr uint16_t kDlgClockFormat = 430u;

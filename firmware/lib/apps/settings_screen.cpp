@@ -63,6 +63,9 @@ constexpr SettingsScreen::SettingId kGrpTimeItems[] INKSLIP_PROGMEM = {
     SettingsScreen::SettingId::kClockMinimal,
     SettingsScreen::SettingId::kClockClean,
     SettingsScreen::SettingId::kAutoSync,
+    SettingsScreen::SettingId::kWeatherSync,
+    SettingsScreen::SettingId::kWeatherInterval,
+    SettingsScreen::SettingId::kWeatherStatus,
     SettingsScreen::SettingId::kManualTime,
 };
 constexpr SettingsScreen::SettingId kGrpPowerItems[] INKSLIP_PROGMEM = {
@@ -526,6 +529,14 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     save();
                 }
                 break;
+            case kDlgWeatherInterval: {
+                static constexpr uint16_t kIntervals[4] = {30u, 60u, 180u, 360u};
+                if (v >= 0 && v < 4 && kIntervals[v] != ctx.config.weatherSyncMinutes) {
+                    ctx.config.weatherSyncMinutes = kIntervals[v];
+                    save();
+                }
+                break;
+            }
             case kDlgYear:
                 editUtc_.year = v;
                 stepper(kDlgMonth, StrId::kSettingsMonth, editUtc_.month, 1, 12);
@@ -846,6 +857,25 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     ctx.config.autoTimeSyncEnabled = !ctx.config.autoTimeSyncEnabled;
                     save();
                     ctx.compositor.invalidate(list_.rowRect(list_.selected()));
+                    break;
+                case SettingId::kWeatherSync:
+                    ctx.config.weatherSyncEnabled = !ctx.config.weatherSyncEnabled;
+                    save();
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
+                    break;
+                case SettingId::kWeatherInterval: {
+                    const char* opts[4] = {"30m", "60m", "180m", "360m"};
+                    uint8_t cur = 1u;
+                    if (ctx.config.weatherSyncMinutes <= 30u) cur = 0u;
+                    else if (ctx.config.weatherSyncMinutes <= 60u) cur = 1u;
+                    else if (ctx.config.weatherSyncMinutes <= 180u) cur = 2u;
+                    else cur = 3u;
+                    ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::OptionPicker>(
+                        kDlgWeatherInterval, tr(lang, StrId::kWeatherTitle), opts, 4u, cur));
+                    break;
+                }
+                case SettingId::kWeatherStatus:
+                    ctx.commands.push(core::Command::simple(core::CommandType::kSyncWeather));
                     break;
                 case SettingId::kManualTime:
                     editUtc_ = ctx.state.timeValid ? telemetry::DateTime::fromSeconds(ctx.state.utcSeconds)
@@ -1186,6 +1216,23 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                         on ? tr(lang, StrId::kCommonOn) : tr(lang, StrId::kCommonOff),
                         gfx::icons::kRefreshCw16, on, false};
             }
+            case SettingId::kWeatherSync: {
+                const bool on = cfg_ && cfg_->weatherSyncEnabled;
+                return {tr(lang, StrId::kWeatherTitle),
+                        on ? tr(lang, StrId::kCommonOn) : tr(lang, StrId::kCommonOff),
+                        gfx::icons::kCloud16, on, false};
+            }
+            case SettingId::kWeatherInterval: {
+                const uint16_t mins = cfg_ ? cfg_->weatherSyncMinutes : 60u;
+                std::snprintf(valBuf, sizeof(valBuf), tr(lang, StrId::kCommonMinutesFmt),
+                              static_cast<unsigned>(mins));
+                return {tr(lang, StrId::kWeatherTitle), valBuf, gfx::icons::kClock16, false, true};
+            }
+            case SettingId::kWeatherStatus: {
+                const char* st = state_ ? services::weatherSyncStateTag(state_->weatherSync.state) : "";
+                INKSLIP_SNPRINTF_P(valBuf, sizeof(valBuf), INKSLIP_PSTR("%s"), st);
+                return {tr(lang, StrId::kSettingsAutoSync), valBuf, gfx::icons::kRefreshCw16, false, true};
+            }
             case SettingId::kManualTime:
                 return {tr(lang, StrId::kSettingsManualTime), nullptr, gfx::icons::kClock16, false, true};
             case SettingId::kTurnCustom: {
@@ -1281,12 +1328,12 @@ uikit::ListItemView SettingsScreen::infoItem(uint16_t index, char* valBuf, size_
                               static_cast<unsigned>(bi.flashSpeedHz / 1000000u));
                 return {tr(lang, StrId::kDeviceFlashFreq), valBuf, nullptr, false, false};
             case 5:
-                std::snprintf(valBuf, valCap, "%ux%u", static_cast<unsigned>(bi.panelWidth),
-                              static_cast<unsigned>(bi.panelHeight));
+                INKSLIP_SNPRINTF_P(valBuf, valCap, INKSLIP_PSTR("%ux%u"), static_cast<unsigned>(bi.panelWidth),
+                                   static_cast<unsigned>(bi.panelHeight));
                 return {tr(lang, StrId::kDevicePanel), valBuf, nullptr, false, false};
             case 6:
-                std::snprintf(valBuf, valCap, "%ux%u", static_cast<unsigned>(bi.panelPhysWidth),
-                              static_cast<unsigned>(bi.panelPhysHeight));
+                INKSLIP_SNPRINTF_P(valBuf, valCap, INKSLIP_PSTR("%ux%u"), static_cast<unsigned>(bi.panelPhysWidth),
+                                   static_cast<unsigned>(bi.panelPhysHeight));
                 return {tr(lang, StrId::kDevicePanelPhys), valBuf, nullptr, false, false};
             case 7:
                 return {tr(lang, StrId::kDevicePanelDriver),
@@ -1308,10 +1355,10 @@ uikit::ListItemView SettingsScreen::infoItem(uint16_t index, char* valBuf, size_
                 std::snprintf(valBuf, valCap, "%u", static_cast<unsigned>(partCount_));
                 return {tr(lang, StrId::kDeviceSdParts), valBuf, nullptr, false, false};
             case 15:
-                std::snprintf(valBuf, valCap, "%.1f MB", static_cast<double>(lfsTotalKb_) / 1024.0);
+                INKSLIP_SNPRINTF_P(valBuf, valCap, INKSLIP_PSTR("%.1f MB"), static_cast<double>(lfsTotalKb_) / 1024.0);
                 return {tr(lang, StrId::kDeviceLfsTotal), valBuf, nullptr, false, false};
             case 16:
-                std::snprintf(valBuf, valCap, "%.1f MB", static_cast<double>(lfsFreeKb_) / 1024.0);
+                INKSLIP_SNPRINTF_P(valBuf, valCap, INKSLIP_PSTR("%.1f MB"), static_cast<double>(lfsFreeKb_) / 1024.0);
                 return {tr(lang, StrId::kDeviceLfsFree), valBuf, nullptr, false, false};
             case 17:
                 if (sdTotalMb_ > 0u) formatMbSize(valBuf, valCap, static_cast<uint64_t>(sdTotalMb_) * 1024u * 1024u);
@@ -1355,16 +1402,16 @@ uikit::ListItemView SettingsScreen::infoItem(uint16_t index, char* valBuf, size_
             return {tr(lang, StrId::kDeviceUptime), valBuf, nullptr, false, false};
         }
         case 6:
-            if (heapValid_) std::snprintf(valBuf, valCap, "%lu KB", static_cast<unsigned long>(freeHeapKb_));
+            if (heapValid_) INKSLIP_SNPRINTF_P(valBuf, valCap, INKSLIP_PSTR("%lu KB"), static_cast<unsigned long>(freeHeapKb_));
             return {tr(lang, StrId::kDeviceFreeHeap), valBuf, nullptr, false, false};
         case 7:
-            if (heapValid_) std::snprintf(valBuf, valCap, "%lu KB", static_cast<unsigned long>(maxBlockKb_));
+            if (heapValid_) INKSLIP_SNPRINTF_P(valBuf, valCap, INKSLIP_PSTR("%lu KB"), static_cast<unsigned long>(maxBlockKb_));
             return {tr(lang, StrId::kDeviceMaxBlock), valBuf, nullptr, false, false};
         case 8:
-            if (heapValid_) std::snprintf(valBuf, valCap, "%lu KB", static_cast<unsigned long>(minHeapKb_));
+            if (heapValid_) INKSLIP_SNPRINTF_P(valBuf, valCap, INKSLIP_PSTR("%lu KB"), static_cast<unsigned long>(minHeapKb_));
             return {tr(lang, StrId::kDeviceMinHeap), valBuf, nullptr, false, false};
         case 9:
-            if (stackValid_) std::snprintf(valBuf, valCap, "%lu KB", static_cast<unsigned long>(stackKb_));
+            if (stackValid_) INKSLIP_SNPRINTF_P(valBuf, valCap, INKSLIP_PSTR("%lu KB"), static_cast<unsigned long>(stackKb_));
             return {tr(lang, StrId::kDeviceStackFree), valBuf, nullptr, false, false};
         case 10:
             std::snprintf(valBuf, valCap, "%lu", static_cast<unsigned long>(partialRefreshes_));

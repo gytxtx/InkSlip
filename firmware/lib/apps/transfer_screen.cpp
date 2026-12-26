@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "display_numerals.h"
+#include "progmem.h"
 #include "qr_code.h"
 #include "system_bar.h"
 
@@ -28,9 +29,9 @@ void TransferScreen::onEnter(runtime::ScreenContext& ctx) {
     arenaRef_ = &ctx.arena;
     runtime::TransferWorkspace* ws = ctx.arena.acquireTransfer(core::AppId::kTransfer, &wsHandle_);
     if (ws && ws->pairingPin[0] == '\0') {
-        std::snprintf(ws->apSsid, sizeof(ws->apSsid), "InkSlip-AP");
-        std::snprintf(ws->url, sizeof(ws->url), "http://192.168.4.1");
-        std::snprintf(ws->pairingPin, sizeof(ws->pairingPin), "000000");
+        INKSLIP_PGM_STRNCPY(ws->apSsid, INKSLIP_PSTR("InkSlip-AP"), sizeof(ws->apSsid) - 1u);
+        INKSLIP_PGM_STRNCPY(ws->url, INKSLIP_PSTR("http://192.168.4.1"), sizeof(ws->url) - 1u);
+        INKSLIP_PGM_STRNCPY(ws->pairingPin, INKSLIP_PSTR("000000"), sizeof(ws->pairingPin) - 1u);
         ws->isApMode = true;
     }
     showWifiQr_ = false;
@@ -134,9 +135,9 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         cy = static_cast<int16_t>(cy + badgeH + (large ? 14 : 6));
 
         char line[96];
-        std::snprintf(line, sizeof(line), "%s: %s",
-                      tr(lang, ws->isApMode ? StrId::kTransferApLabel : StrId::kTransferLanLabel),
-                      ws->isApMode ? ws->apSsid : ws->staIp);
+        INKSLIP_SNPRINTF_P(line, sizeof(line), INKSLIP_PSTR("%s: %s"),
+                           tr(lang, ws->isApMode ? StrId::kTransferApLabel : StrId::kTransferLanLabel),
+                           ws->isApMode ? ws->apSsid : ws->staIp);
         font.drawTextEllipsis(canvas, marginX, cy, infoW, line, true);
         cy = static_cast<int16_t>(cy + (large ? 22 : 15));
 

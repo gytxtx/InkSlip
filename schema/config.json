@@ -385,6 +385,57 @@
       "description": "Optional custom SNTP server hostname."
     },
     {
+      "id": "weatherSyncEnabled",
+      "type": "bool",
+      "access": "public",
+      "group": "network",
+      "default": false,
+      "description": "Enable automatic and manual online outdoor weather synchronization over Wi-Fi STA."
+    },
+    {
+      "id": "weatherProvider",
+      "type": "choice",
+      "enumName": "WeatherProvider",
+      "access": "public",
+      "group": "network",
+      "default": "seniverse",
+      "choices": [
+        { "name": "seniverse", "cppName": "kSeniverse", "value": 0 },
+        { "name": "amap", "cppName": "kAmap", "value": 1 },
+        { "name": "custom_http", "cppName": "kCustomHttp", "value": 2 }
+      ],
+      "description": "Pure-HTTP outdoor weather provider."
+    },
+    {
+      "id": "weatherLocation",
+      "type": "text",
+      "access": "public",
+      "group": "network",
+      "default": "",
+      "capacity": 96,
+      "description": "Weather query target: city/pinyin/ip (Seniverse), 6-digit adcode (AMap), or http:// JSON URL (Custom HTTP)."
+    },
+    {
+      "id": "weatherApiKey",
+      "type": "text",
+      "access": "write_only",
+      "group": "network",
+      "default": "",
+      "capacity": 48,
+      "description": "Provider API key for Seniverse or AMap (never returned by GET /api/config)."
+    },
+    {
+      "id": "weatherSyncMinutes",
+      "type": "u16",
+      "access": "public",
+      "group": "network",
+      "default": 60,
+      "min": 30,
+      "max": 360,
+      "allowedValues": [30, 60, 180, 360],
+      "description": "Automatic outdoor weather synchronization interval in minutes."
+    },
+    {
       "id": "locale",
       "type": "choice",
       "enumName": "LocaleId",

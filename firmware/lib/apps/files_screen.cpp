@@ -61,9 +61,9 @@ const char* FilesScreen::barTitle() const {
                               services::i18n::tr(lang, services::i18n::StrId::kFilesSdPartitionFmt),
                               static_cast<unsigned>(num));
                 if (info.state == core::PartitionState::kMounted && info.label[0] != '\0') {
-                    std::snprintf(simpleTitle_, sizeof(simpleTitle_), "%.24s - %.11s", base, info.label);
+                    INKSLIP_SNPRINTF_P(simpleTitle_, sizeof(simpleTitle_), INKSLIP_PSTR("%.20s - %.11s"), base, info.label);
                 } else {
-                    std::snprintf(simpleTitle_, sizeof(simpleTitle_), "%s", base);
+                    INKSLIP_SNPRINTF_P(simpleTitle_, sizeof(simpleTitle_), INKSLIP_PSTR("%s"), base);
                 }
                 return simpleTitle_;
             }

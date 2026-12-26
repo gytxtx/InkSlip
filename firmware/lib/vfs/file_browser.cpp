@@ -1,5 +1,6 @@
 #include "file_browser.h"
 #include "fhs_paths.h"
+#include "progmem.h"
 
 #include <cstdio>
 #include <cstring>
@@ -39,38 +40,41 @@ bool isFoundRecoveryDir(const char* name) {
            name[9] == '\0';
 }
 
+int strCaseCmpPgm(const char* ram, const char* pgm) {
+    while (*ram) {
+        char ca = *ram++;
+        char cb = static_cast<char>(INKSLIP_PGM_READ_U8(pgm++));
+        if (!cb) return static_cast<unsigned char>(ca);
+        if (ca >= 'A' && ca <= 'Z') ca = static_cast<char>(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'Z') cb = static_cast<char>(cb - 'A' + 'a');
+        if (ca != cb) return static_cast<unsigned char>(ca) - static_cast<unsigned char>(cb);
+    }
+    return -static_cast<int>(INKSLIP_PGM_READ_U8(pgm));
+}
+
 bool isHiddenSystemEntry(const core::VfsDirEntry& entry) {
     if (entry.isHidden) return true;
     const char* name = entry.name;
     if (!name || name[0] == '\0' || name[0] == '.') return true;
     if (entry.isDir) {
-        static constexpr const char* kSystemDirs[] = {
-            "System Volume Information",
-            "$RECYCLE.BIN",
-            "RECYCLER",
-            "Recycled",
-            "LOST.DIR",
-            "lost+found",
-            "__MACOSX",
-        };
-        for (const char* sys : kSystemDirs) {
-            if (strCaseCmp(name, sys) == 0) return true;
+        if (strCaseCmpPgm(name, INKSLIP_PSTR("System Volume Information")) == 0 ||
+            strCaseCmpPgm(name, INKSLIP_PSTR("$RECYCLE.BIN")) == 0 ||
+            strCaseCmpPgm(name, INKSLIP_PSTR("RECYCLER")) == 0 ||
+            strCaseCmpPgm(name, INKSLIP_PSTR("Recycled")) == 0 ||
+            strCaseCmpPgm(name, INKSLIP_PSTR("LOST.DIR")) == 0 ||
+            strCaseCmpPgm(name, INKSLIP_PSTR("lost+found")) == 0 ||
+            strCaseCmpPgm(name, INKSLIP_PSTR("__MACOSX")) == 0) {
+            return true;
         }
         return isFoundRecoveryDir(name);
     }
-    static constexpr const char* kSystemFiles[] = {
-        "Thumbs.db",
-        "ehthumbs.db",
-        "ehthumbs_vista.db",
-        "desktop.ini",
-        "pagefile.sys",
-        "hiberfil.sys",
-        "swapfile.sys",
-    };
-    for (const char* sys : kSystemFiles) {
-        if (strCaseCmp(name, sys) == 0) return true;
-    }
-    return false;
+    return strCaseCmpPgm(name, INKSLIP_PSTR("Thumbs.db")) == 0 ||
+           strCaseCmpPgm(name, INKSLIP_PSTR("ehthumbs.db")) == 0 ||
+           strCaseCmpPgm(name, INKSLIP_PSTR("ehthumbs_vista.db")) == 0 ||
+           strCaseCmpPgm(name, INKSLIP_PSTR("desktop.ini")) == 0 ||
+           strCaseCmpPgm(name, INKSLIP_PSTR("pagefile.sys")) == 0 ||
+           strCaseCmpPgm(name, INKSLIP_PSTR("hiberfil.sys")) == 0 ||
+           strCaseCmpPgm(name, INKSLIP_PSTR("swapfile.sys")) == 0;
 }
 
 }  // namespace

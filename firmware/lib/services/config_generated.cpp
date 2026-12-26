@@ -69,6 +69,12 @@ static const ConfigChoice kChoices_sdMaxFrequency[] INKSLIP_PROGMEM = {
     {"400khz", 2u},
 };
 
+static const ConfigChoice kChoices_weatherProvider[] INKSLIP_PROGMEM = {
+    {"seniverse", 0u},
+    {"amap", 1u},
+    {"custom_http", 2u},
+};
+
 static const ConfigChoice kChoices_locale[] INKSLIP_PROGMEM = {
     {"zh-CN", 0u},
     {"en", 1u},
@@ -88,6 +94,8 @@ static const ConfigChoice kChoices_startupScreen[] INKSLIP_PROGMEM = {
 static const uint16_t kAllowed_readingFontSizePx[] INKSLIP_PROGMEM = {12u, 14u, 16u, 18u, 20u, 24u};
 
 static const uint16_t kAllowed_autoTurnIntervalSeconds[] INKSLIP_PROGMEM = {0u, 10u, 15u, 20u, 25u, 30u, 35u, 40u, 45u, 50u, 55u, 60u, 65u, 70u, 75u, 80u, 85u, 90u, 95u, 100u, 105u, 110u, 115u, 120u};
+
+static const uint16_t kAllowed_weatherSyncMinutes[] INKSLIP_PROGMEM = {30u, 60u, 180u, 360u};
 
 static const ConfigFieldMeta kFieldMeta[] INKSLIP_PROGMEM = {
     {"readingFontSizePx", ConfigAccess::kPublic, ConfigType::kU8, 0u, static_cast<uint16_t>(offsetof(Config, readingFontSizePx)), 12, 24u, nullptr, kAllowed_readingFontSizePx, 6u},
@@ -125,6 +133,11 @@ static const ConfigFieldMeta kFieldMeta[] INKSLIP_PROGMEM = {
     {"wifiAutoConnectEnabled", ConfigAccess::kPublic, ConfigType::kBool, 1u, static_cast<uint16_t>(offsetof(Config, wifiAutoConnectEnabled)), 0, 1u, nullptr, nullptr, 0u},
     {"autoTimeSyncEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, autoTimeSyncEnabled)), 0, 1u, nullptr, nullptr, 0u},
     {"ntpServer", ConfigAccess::kPublic, ConfigType::kText, 0u, static_cast<uint16_t>(offsetof(Config, ntpServer)), 0, 48u, nullptr, nullptr, 0u},
+    {"weatherSyncEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, weatherSyncEnabled)), 0, 1u, nullptr, nullptr, 0u},
+    {"weatherProvider", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, weatherProvider)), 0, 3u, kChoices_weatherProvider, nullptr, 0u},
+    {"weatherLocation", ConfigAccess::kPublic, ConfigType::kText, 0u, static_cast<uint16_t>(offsetof(Config, weatherLocation)), 0, 96u, nullptr, nullptr, 0u},
+    {"weatherApiKey", ConfigAccess::kWriteOnly, ConfigType::kText, 0u, static_cast<uint16_t>(offsetof(Config, weatherApiKey)), 0, 48u, nullptr, nullptr, 0u},
+    {"weatherSyncMinutes", ConfigAccess::kPublic, ConfigType::kU16, 0u, static_cast<uint16_t>(offsetof(Config, weatherSyncMinutes)), 30, 360u, nullptr, kAllowed_weatherSyncMinutes, 4u},
     {"locale", ConfigAccess::kPublic, ConfigType::kChoice, 1u, static_cast<uint16_t>(offsetof(Config, locale)), 0, 2u, kChoices_locale, nullptr, 0u},
     {"fileManagerMode", ConfigAccess::kPublic, ConfigType::kChoice, 0u, static_cast<uint16_t>(offsetof(Config, fileManagerMode)), 0, 2u, kChoices_fileManagerMode, nullptr, 0u},
     {"showSystemFilesEnabled", ConfigAccess::kPublic, ConfigType::kBool, 0u, static_cast<uint16_t>(offsetof(Config, showSystemFilesEnabled)), 0, 1u, nullptr, nullptr, 0u},
@@ -271,6 +284,11 @@ void configInitDefaults(Config& cfg, bool preserveUserState) {
     }
     cfg.autoTimeSyncEnabled = false;
     std::memset(cfg.ntpServer, 0, sizeof(cfg.ntpServer));
+    cfg.weatherSyncEnabled = false;
+    cfg.weatherProvider = 0u;
+    std::memset(cfg.weatherLocation, 0, sizeof(cfg.weatherLocation));
+    std::memset(cfg.weatherApiKey, 0, sizeof(cfg.weatherApiKey));
+    cfg.weatherSyncMinutes = 60u;
     if (!preserveUserState) {
         cfg.locale = 0u;
     }

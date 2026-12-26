@@ -5,6 +5,7 @@
 #include "config_generated.h"
 #include "i18n_generated.h"
 #include "icons.h"
+#include "progmem.h"
 #include "weather_cache.h"
 
 namespace apps::detail {
@@ -40,7 +41,7 @@ inline const uint8_t* weatherIconByCode(uint8_t condCode, bool size24) {
 
 inline void formatUtcZone(char* out, size_t cap, int16_t minutes) {
     const unsigned mag = minutes < 0 ? static_cast<unsigned>(-minutes) : static_cast<unsigned>(minutes);
-    std::snprintf(out, cap, "UTC%c%02u:%02u", minutes < 0 ? '-' : '+', mag / 60u, mag % 60u);
+    INKSLIP_SNPRINTF_P(out, cap, INKSLIP_PSTR("UTC%c%02u:%02u"), minutes < 0 ? '-' : '+', mag / 60u, mag % 60u);
 }
 
 inline void formatTempDigits(float tempC, char* out, size_t cap) {

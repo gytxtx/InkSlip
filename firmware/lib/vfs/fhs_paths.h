@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include "progmem.h"
 #include "types.h"
 
 namespace vfs {
@@ -167,30 +168,30 @@ inline bool joinPath(const char* dir, const char* name, char* out, size_t cap) {
 inline bool bookStatePath(const char* bookVfsPath, char* out, size_t cap) {
     if (!bookVfsPath || !bookVfsPath[0] || !out) return false;
     const uint32_t h = core::fnv1a32(bookVfsPath);
-    const int n = std::snprintf(out, cap, "%s/%08lx.state", kBookStateDir, static_cast<unsigned long>(h));
+    const int n = INKSLIP_SNPRINTF_P(out, cap, INKSLIP_PSTR("%s/%08lx.state"), kBookStateDir, static_cast<unsigned long>(h));
     return n > 0 && static_cast<size_t>(n) < cap;
 }
 
 inline bool bookStatePathByIdentity(uint32_t contentKey, uint32_t fileSize, char* out, size_t cap) {
     if (!out) return false;
-    const int n = std::snprintf(out, cap, "%s/c%08lx_%08lx.state", kBookStateDir,
-                                static_cast<unsigned long>(contentKey),
-                                static_cast<unsigned long>(fileSize));
+    const int n = INKSLIP_SNPRINTF_P(out, cap, INKSLIP_PSTR("%s/c%08lx_%08lx.state"), kBookStateDir,
+                                     static_cast<unsigned long>(contentKey),
+                                     static_cast<unsigned long>(fileSize));
     return n > 0 && static_cast<size_t>(n) < cap;
 }
 
 inline bool pageIndexPath(const char* bookVfsPath, char* out, size_t cap) {
     if (!bookVfsPath || !bookVfsPath[0] || !out) return false;
     const uint32_t h = core::fnv1a32(bookVfsPath);
-    const int n = std::snprintf(out, cap, "%s/%08lx.ridx", kPageIndexDir, static_cast<unsigned long>(h));
+    const int n = INKSLIP_SNPRINTF_P(out, cap, INKSLIP_PSTR("%s/%08lx.ridx"), kPageIndexDir, static_cast<unsigned long>(h));
     return n > 0 && static_cast<size_t>(n) < cap;
 }
 
 inline bool pageIndexPathByIdentity(uint32_t contentKey, uint32_t fileSize, char* out, size_t cap) {
     if (!out) return false;
-    const int n = std::snprintf(out, cap, "%s/c%08lx_%08lx.ridx", kPageIndexDir,
-                                static_cast<unsigned long>(contentKey),
-                                static_cast<unsigned long>(fileSize));
+    const int n = INKSLIP_SNPRINTF_P(out, cap, INKSLIP_PSTR("%s/c%08lx_%08lx.ridx"), kPageIndexDir,
+                                     static_cast<unsigned long>(contentKey),
+                                     static_cast<unsigned long>(fileSize));
     return n > 0 && static_cast<size_t>(n) < cap;
 }
 

@@ -15,6 +15,77 @@ bool AppRuntime::syncUtcSeconds(uint32_t utcSeconds) {
     return hooks_.onSyncUtcSeconds(hooks_.userData, utcSeconds);
 }
 
+void AppRuntime::recordIndoorReading(bool ok, float tempC, float humiPct) {
+    auto roundTenths = [](float c) -> int {
+        return static_cast<int>(c >= 0.0f ? (c * 10.0f + 0.5f) : (c * 10.0f - 0.5f));
+    };
+    auto roundPct = [](float h) -> int {
+        if (h < 0.0f) return 0;
+        if (h > 100.0f) return 100;
+        return static_cast<int>(h + 0.5f);
+    };
+    if (ok) {
+        const bool wasValid = state_.indoorValid;
+        const int prevT = roundTenths(state_.indoorTempC);
+        const int prevH = roundPct(state_.indoorHumiPct);
+        const bool hadRange = state_.indoorRange.hasData();
+        const int prevMinT = hadRange ? roundTenths(state_.indoorRange.minTemp()) : 0;
+        const int prevMaxT = hadRange ? roundTenths(state_.indoorRange.maxTemp()) : 0;
+
+        state_.indoorConsecutiveFailures = 0u;
+        state_.indoorTempC = tempC;
+        state_.indoorHumiPct = humiPct;
+        state_.indoorValid = true;
+
+        uint16_t localDayKey = 0u;
+        if (state_.timeValid) {
+            const telemetry::DateTime local = services::localTime(config_, state_.utcSeconds);
+            if (local.valid()) {
+                localDayKey = static_cast<uint16_t>(
+                    (static_cast<uint32_t>(local.year >= 2020u ? (local.year - 2020u) : 0u) * 372u) +
+                    (static_cast<uint32_t>(local.month) * 31u) + local.day + 1u);
+            }
+        }
+        state_.indoorRange.observe(localDayKey, tempC, humiPct);
+
+        const int curT = roundTenths(tempC);
+        const int curH = roundPct(humiPct);
+        const int curMinT = roundTenths(state_.indoorRange.minTemp());
+        const int curMaxT = roundTenths(state_.indoorRange.maxTemp());
+        if (!wasValid || curT != prevT || curH != prevH || !hadRange ||
+            curMinT != prevMinT || curMaxT != prevMaxT) {
+            ++state_.indoorSampleGen;
+        }
+        return;
+    }
+
+    if (state_.indoorConsecutiveFailures < 255u) {
+        ++state_.indoorConsecutiveFailures;
+    }
+    // Degrade to invalid after 3 consecutive failures (ADR-0029).
+    if (state_.indoorConsecutiveFailures >= 3u) {
+        if (state_.indoorValid) {
+            state_.indoorValid = false;
+            ++state_.indoorSampleGen;
+            recordError(core::Status::Fail(core::ErrorCode::kIoError));
+        } else if (state_.indoorConsecutiveFailures == 3u) {
+            recordError(core::Status::Fail(core::ErrorCode::kIoError));
+        }
+    }
+}
+
+void AppRuntime::requestWeatherSync(bool manual) {
+    if (hooks_.onRequestWeatherSync) {
+        hooks_.onRequestWeatherSync(hooks_.userData, manual);
+    }
+}
+
+void AppRuntime::notifyWeatherUpdated() {
+    ++state_.weatherGen;
+    syncSystemBar();
+    compositor_.invalidate(compositor_.contentRect());
+}
+
 bool AppRuntime::screenSnapshot(const uint8_t*& data, size_t& bytes, uint16_t& width,
                                 uint16_t& height) const {
     if (!hooks_.onScreenSnapshot) return false;
@@ -405,11 +476,15 @@ void AppRuntime::syncSystemBar() {
     bar.battery = compositor::BatteryIndicator::from(config_.systemBarBatteryEnabled && state_.batteryValid,
                                                       state_.batteryPct, state_.batteryVolts, config_.batteryDisplay);
     bar.sdMounted = config_.systemBarSdEnabled && state_.sdMounted;
-    if (config_.systemBarNetworkEnabled && state_.transferActive) {
-        const auto* ws = arena_.transfer();
+    if (config_.systemBarNetworkEnabled) {
         using compositor::NetworkStatus;
-        bar.network = !ws || ws->staConnecting ? NetworkStatus::kConnecting
-                       : ws->isApMode ? NetworkStatus::kAp : NetworkStatus::kSta;
+        if (state_.transferActive) {
+            const auto* ws = arena_.transfer();
+            bar.network = !ws || ws->staConnecting ? NetworkStatus::kConnecting
+                           : ws->isApMode ? NetworkStatus::kAp : NetworkStatus::kSta;
+        } else if (state_.weatherSync.state == services::WeatherSyncState::kSyncing) {
+            bar.network = NetworkStatus::kConnecting;
+        }
     }
     if (config_.systemBarClockEnabled && state_.timeValid && (!top || top->wantsSystemBarClock())) {
         services::formatTime(config_, state_.utcSeconds, bar.clockText);
@@ -657,6 +732,9 @@ void AppRuntime::processCommands() {
             case core::CommandType::kReboot:
                 if (!persistTop()) break;
                 if (hooks_.onReboot) hooks_.onReboot(hooks_.userData);
+                break;
+            case core::CommandType::kSyncWeather:
+                requestWeatherSync(true);
                 break;
             case core::CommandType::kNone:
                 break;

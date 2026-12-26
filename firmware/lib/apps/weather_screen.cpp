@@ -5,6 +5,8 @@
 #include <cstring>
 
 #include "display_numerals.h"
+#include "display_time.h"
+#include "progmem.h"
 #include "system_bar.h"
 
 namespace apps {
@@ -23,16 +25,35 @@ const char* WeatherScreen::barTitle() const {
 void WeatherScreen::onEnter(runtime::ScreenContext& ctx) {
     state_ = &ctx.state;
     config_ = &ctx.config;
+    lastIndoorGen_ = ctx.state.indoorSampleGen;
+    lastWeatherGen_ = ctx.state.weatherGen;
+    lastStale_ = ctx.state.timeValid && ctx.state.weather.isStale(ctx.state.utcSeconds);
 }
 
 void WeatherScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
     state_ = &ctx.state;
     config_ = &ctx.config;
-    if (ev.type == core::EventType::kAction) {
+    if (ev.type == core::EventType::kTick) {
+        const bool stale = ctx.state.timeValid && ctx.state.weather.isStale(ctx.state.utcSeconds);
+        if (ctx.state.weatherGen != lastWeatherGen_ || stale != lastStale_) {
+            lastWeatherGen_ = ctx.state.weatherGen;
+            lastIndoorGen_ = ctx.state.indoorSampleGen;
+            lastStale_ = stale;
+            ctx.compositor.invalidate(ctx.compositor.contentRect());
+        } else if (ctx.state.indoorSampleGen != lastIndoorGen_) {
+            lastIndoorGen_ = ctx.state.indoorSampleGen;
+            const core::Rect vp = ctx.compositor.viewport();
+            const int16_t indoorH = (vp.h >= 200) ? 32 : 24;
+            const int16_t bottomRuleY = static_cast<int16_t>(vp.h - indoorH);
+            ctx.compositor.invalidate({0, bottomRuleY, vp.w, indoorH});
+        }
+    } else if (ev.type == core::EventType::kAction) {
         if (ev.data.action == core::Action::kBack) {
             ctx.commands.push(core::Command::simple(core::CommandType::kPopScreen));
         } else if (ev.data.action == core::Action::kConfirm) {
             ctx.commands.push(core::Command::replaceApp(core::AppId::kClock));
+        } else if (ev.data.action == core::Action::kNext) {
+            ctx.commands.push(core::Command::simple(core::CommandType::kSyncWeather));
         }
     }
 }
@@ -119,6 +140,32 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                                   static_cast<uint16_t>(leftW > 8 ? leftW : 8), line2, true);
         }
 
+        // Freshness / sync status line (ASCII separators, zero overlap with bottom rule)
+        char statusLine[32]{};
+        if (state_->weatherSync.state == services::WeatherSyncState::kSyncing) {
+            INKSLIP_PGM_STRNCPY(statusLine, INKSLIP_PSTR("Sync..."), sizeof(statusLine) - 1u);
+        } else if (w.updatedUtcSec != 0u && state_->timeValid && config_) {
+            char tBuf[9]{};
+            services::formatTime(*config_, w.updatedUtcSec, tBuf);
+            tBuf[5] = '\0';
+            if (w.isStale(state_->utcSeconds)) {
+                INKSLIP_SNPRINTF_P(statusLine, sizeof(statusLine), INKSLIP_PSTR("%s  Stale"), tBuf);
+            } else {
+                INKSLIP_SNPRINTF_P(statusLine, sizeof(statusLine), INKSLIP_PSTR("%s"), tBuf);
+            }
+        } else if (state_->weatherSync.state == services::WeatherSyncState::kError &&
+                   state_->weatherSync.error != services::WeatherSyncError::kNone) {
+            INKSLIP_SNPRINTF_P(statusLine, sizeof(statusLine), INKSLIP_PSTR("Err - %.16s"),
+                               services::weatherSyncErrorTag(state_->weatherSync.error));
+        }
+        if (statusLine[0]) {
+            const int16_t stY = static_cast<int16_t>(curY + (large ? 80 : 62));
+            if (stY + 12 <= bottomRuleY) {
+                font.drawTextEllipsis(canvas, marginX, stY,
+                                      static_cast<uint16_t>(leftW > 8 ? leftW : 8), statusLine, true);
+            }
+        }
+
         // Crisp 1px vertical divider separating current weather from 3-day forecast
         canvas.drawVLine(splitX, static_cast<int16_t>(top + 6),
                          static_cast<int16_t>(upperH - 12), true);
@@ -186,15 +233,44 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         stripRight = static_cast<int16_t>(clkX - 24);
     }
 
-    char inBuf[64];
-    if (state_ && state_->indoorValid) {
-        std::snprintf(inBuf, sizeof(inBuf), "%s %.1f%s  %.0f%%",
-                      tr(lang, StrId::kClockIndoor),
-                      static_cast<double>(state_->indoorTempC),
-                      uikit::kUnitCelsius,
-                      static_cast<double>(state_->indoorHumiPct));
+    char inBuf[72];
+    const bool hasSensor = state_ && ((state_->boardCaps & core::kCapTempHumi) != 0u);
+    if (!hasSensor) {
+        INKSLIP_SNPRINTF_P(inBuf, sizeof(inBuf), INKSLIP_PSTR("%s N/A"), tr(lang, StrId::kClockIndoor));
+    } else if (state_->indoorValid) {
+        if (state_->indoorRange.hasData()) {
+            if (large) {
+                INKSLIP_SNPRINTF_P(inBuf, sizeof(inBuf), INKSLIP_PSTR("%s %.1f%s  %.0f%%  %.1f/%.1f%s"),
+                                   tr(lang, StrId::kClockIndoor),
+                                   static_cast<double>(state_->indoorTempC),
+                                   uikit::kUnitCelsius,
+                                   static_cast<double>(state_->indoorHumiPct),
+                                   static_cast<double>(state_->indoorRange.minTemp()),
+                                   static_cast<double>(state_->indoorRange.maxTemp()),
+                                   uikit::kUnitCelsius);
+            } else {
+                const int minC = static_cast<int>(state_->indoorRange.minTemp() >= 0.0f
+                                                      ? state_->indoorRange.minTemp() + 0.5f
+                                                      : state_->indoorRange.minTemp() - 0.5f);
+                const int maxC = static_cast<int>(state_->indoorRange.maxTemp() >= 0.0f
+                                                      ? state_->indoorRange.maxTemp() + 0.5f
+                                                      : state_->indoorRange.maxTemp() - 0.5f);
+                INKSLIP_SNPRINTF_P(inBuf, sizeof(inBuf), INKSLIP_PSTR("%s %.1f%s  %.0f%% (%d/%d)"),
+                                   tr(lang, StrId::kClockIndoor),
+                                   static_cast<double>(state_->indoorTempC),
+                                   uikit::kUnitCelsius,
+                                   static_cast<double>(state_->indoorHumiPct),
+                                   minC, maxC);
+            }
+        } else {
+            INKSLIP_SNPRINTF_P(inBuf, sizeof(inBuf), INKSLIP_PSTR("%s %.1f%s  %.0f%%"),
+                               tr(lang, StrId::kClockIndoor),
+                               static_cast<double>(state_->indoorTempC),
+                               uikit::kUnitCelsius,
+                               static_cast<double>(state_->indoorHumiPct));
+        }
     } else {
-        std::snprintf(inBuf, sizeof(inBuf), "%s --", tr(lang, StrId::kClockIndoor));
+        INKSLIP_SNPRINTF_P(inBuf, sizeof(inBuf), INKSLIP_PSTR("%s --"), tr(lang, StrId::kClockIndoor));
     }
     if (stripRight > marginX + 24) {
         font.drawTextEllipsis(canvas, static_cast<int16_t>(marginX + 20), stripTextY,

@@ -27,6 +27,7 @@ enum class CommandType : uint8_t {
     kReboot = 15,
     kReplaceApp = 16,
     kSetUtc = 17,
+    kSyncWeather = 18,
 };
 
 struct Command {

@@ -18,6 +18,8 @@
 #include "resource_package.h"
 #include "telemetry.h"
 #include "weather_cache.h"
+#include "weather_provider.h"
+#include "api_codecs.h"
 #include "wifi_history.h"
 
 namespace {
@@ -26,7 +28,7 @@ namespace {
 class MemVfs final : public core::IVfsBackend {
 public:
     static constexpr size_t kMaxNodes = 16;
-    static constexpr size_t kMaxBytes = 1024;
+    static constexpr size_t kMaxBytes = 2048;
     bool failConfigPublish = false;
 
     bool isMounted() const override { return true; }
@@ -642,6 +644,105 @@ void test_auto_turn_and_reading_run_services() {
     TEST_ASSERT_FALSE(rr.inReader());
 }
 
+void test_weather_provider_requests_parsers_and_backoff() {
+    // 1. Exponential backoff: 0 -> interval, 1 -> 5m, 2 -> 15m, >=3 -> 60m (capped by interval)
+    TEST_ASSERT_EQUAL_UINT32(60u * 60000u, services::weatherSyncRetryDelayMs(60u, 0u));
+    TEST_ASSERT_EQUAL_UINT32(5u * 60000u, services::weatherSyncRetryDelayMs(60u, 1u));
+    TEST_ASSERT_EQUAL_UINT32(15u * 60000u, services::weatherSyncRetryDelayMs(60u, 2u));
+    TEST_ASSERT_EQUAL_UINT32(60u * 60000u, services::weatherSyncRetryDelayMs(60u, 3u));
+    TEST_ASSERT_EQUAL_UINT32(30u * 60000u, services::weatherSyncRetryDelayMs(30u, 3u));
+
+    // 2. Request building & UTF-8 URL encoding & HTTPS rejection
+    services::HttpRequestSpec req{};
+    services::WeatherSyncError err = services::WeatherSyncError::kNone;
+    TEST_ASSERT_TRUE(services::buildWeatherRequest(
+        services::WeatherProvider::kSeniverse, "\xE5\x8C\x97\xE4\xBA\xAC", "demo_key", 0u, req, err));
+    TEST_ASSERT_EQUAL_STRING("api.seniverse.com", req.host);
+    TEST_ASSERT_EQUAL_UINT16(80u, req.port);
+    TEST_ASSERT_TRUE(std::strstr(req.path, "/v3/weather/now.json?key=demo_key&location=%E5%8C%97%E4%BA%AC") != nullptr);
+
+    TEST_ASSERT_TRUE(services::buildWeatherRequest(
+        services::WeatherProvider::kAmap, "110000", "amap_key", 1u, req, err));
+    TEST_ASSERT_EQUAL_STRING("restapi.amap.com", req.host);
+    TEST_ASSERT_TRUE(std::strstr(req.path, "extensions=all") != nullptr);
+
+    TEST_ASSERT_FALSE(services::buildWeatherRequest(
+        services::WeatherProvider::kCustomHttp, "https://example.com/w.json", "", 0u, req, err));
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::WeatherSyncError::kHttpsUnsupported),
+                            static_cast<uint8_t>(err));
+
+    TEST_ASSERT_TRUE(services::buildWeatherRequest(
+        services::WeatherProvider::kCustomHttp, "http://192.168.1.5:8080/weather?c=sh", "", 0u, req, err));
+    TEST_ASSERT_EQUAL_STRING("192.168.1.5", req.host);
+    TEST_ASSERT_EQUAL_UINT16(8080u, req.port);
+    TEST_ASSERT_EQUAL_STRING("/weather?c=sh", req.path);
+
+    // 3. Seniverse now + daily atomic parse
+    services::WeatherSnapshot snap = services::WeatherSnapshot::empty();
+    snap.humidityPct = 0xFFu;
+    const char* senNow =
+        R"({"results":[{"location":{"id":"WX4FBXXFKE4F","name":"北京","country":"CN"},"now":{"text":"多云","code":"4","temperature":"23"},"last_update":"2026-06-06T12:00:00+08:00"}]})";
+    const char* senDaily =
+        R"({"results":[{"location":{"name":"北京"},"daily":[{"date":"2026-06-06","text_day":"多云","code_day":"4","high":"28","low":"18","humidity":"65"},{"date":"2026-06-07","text_day":"小雨","code_day":"13","high":"24","low":"17","humidity":"80"},{"date":"2026-06-08","text_day":"晴","code_day":"0","high":"30","low":"19","humidity":"45"}]}]})";
+    TEST_ASSERT_TRUE(services::parseSeniverseNow(senNow, snap));
+    TEST_ASSERT_TRUE(services::parseSeniverseDaily(senDaily, snap));
+    TEST_ASSERT_TRUE(services::finalizeSyncedWeather(snap, 123456u));
+    TEST_ASSERT_EQUAL_STRING("北京", snap.city);
+    TEST_ASSERT_EQUAL_INT16(230, snap.tempTenths);
+    TEST_ASSERT_EQUAL_INT16(180, snap.minTenths);
+    TEST_ASSERT_EQUAL_INT16(280, snap.maxTenths);
+    TEST_ASSERT_EQUAL_UINT8(65u, snap.humidityPct);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::WeatherCondCode::kCloudy), snap.condCode);
+    TEST_ASSERT_EQUAL_UINT8(3u, snap.forecastCount);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::WeatherCondCode::kDrizzle), snap.dayCondCodes[1]);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::WeatherDaySlot::kTomorrow), snap.dayLabelSlots[1]);
+
+    // 4. AMap live + forecast parse
+    services::WeatherSnapshot amap = services::WeatherSnapshot::empty();
+    amap.humidityPct = 0xFFu;
+    const char* amapLive =
+        R"({"status":"1","count":"1","info":"OK","lives":[{"province":"上海","city":"上海市","adcode":"310000","weather":"雷阵雨","temperature":"26","temperature_float":"26.4","humidity":"78"}]})";
+    const char* amapFc =
+        R"({"status":"1","forecasts":[{"city":"上海市","casts":[{"date":"2026-06-06","dayweather":"雷阵雨","daytemp":"29","nighttemp":"21"},{"date":"2026-06-07","dayweather":"阴","daytemp":"25","nighttemp":"20"},{"date":"2026-06-08","dayweather":"晴","daytemp":"31","nighttemp":"22"}]}]})";
+    TEST_ASSERT_TRUE(services::parseAmapLive(amapLive, amap));
+    TEST_ASSERT_TRUE(services::parseAmapForecast(amapFc, amap));
+    TEST_ASSERT_TRUE(services::finalizeSyncedWeather(amap, 0u));  // !timeValid allowed
+    TEST_ASSERT_EQUAL_INT16(264, amap.tempTenths);
+    TEST_ASSERT_EQUAL_UINT8(78u, amap.humidityPct);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::WeatherCondCode::kStorm), amap.condCode);
+    TEST_ASSERT_EQUAL_UINT8(3u, amap.forecastCount);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::WeatherCondCode::kOvercast), amap.dayCondCodes[1]);
+    TEST_ASSERT_FALSE(amap.isStale(999999u));  // updatedUtcSec == 0 is not falsely marked stale
+
+    // 5. writeWeatherStatusJson serialization
+    services::IndoorRangeTracker range;
+    range.observe(100u, 22.4f, 48.0f);
+    range.observe(100u, 25.1f, 54.0f);
+    services::WeatherSyncStatus st{};
+    st.state = services::WeatherSyncState::kOk;
+    st.lastAttemptUtcSec = 123456u;
+    st.lastSuccessUtcSec = 123456u;
+    struct BufCtx {
+        char data[768]{};
+        size_t len = 0u;
+    } outBuf{};
+    auto sink = [](void* ctx, const char* chunk, size_t len) -> bool {
+        auto* b = static_cast<BufCtx*>(ctx);
+        if (b->len + len >= sizeof(b->data)) return false;
+        std::memcpy(b->data + b->len, chunk, len);
+        b->len += len;
+        b->data[b->len] = '\0';
+        return true;
+    };
+    services::ChunkedJsonWriter<128> w;
+    w.begin(sink, &outBuf);
+    TEST_ASSERT_TRUE(services::writeWeatherStatusJson(snap, false, true, true, 245, 51u, range, st, w));
+    TEST_ASSERT_TRUE(w.finish());
+    TEST_ASSERT_TRUE(std::strstr(outBuf.data, "\"hasWeather\":true") != nullptr);
+    TEST_ASSERT_TRUE(std::strstr(outBuf.data, "\"indoorMinTempTenths\":224") != nullptr);
+    TEST_ASSERT_TRUE(std::strstr(outBuf.data, "\"syncState\":\"ok\"") != nullptr);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_input_state_machine_and_keymaps);
@@ -651,6 +752,7 @@ int main() {
     RUN_TEST(test_wifi_history_limit_selection_forget_and_record_persistence);
     RUN_TEST(test_wifi_history_legacy_config_migration_and_policy);
     RUN_TEST(test_weather_and_memo_slip_dual_copy_stores);
+    RUN_TEST(test_weather_provider_requests_parsers_and_backoff);
     RUN_TEST(test_lunar_telemetry_and_power_policy);
     RUN_TEST(test_resource_package_validation_space_and_atomic_recovery);
     RUN_TEST(test_i18n_catalog_lookup_and_locale_helpers);

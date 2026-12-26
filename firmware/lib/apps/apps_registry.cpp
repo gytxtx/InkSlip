@@ -199,7 +199,7 @@ void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
             pct = static_cast<uint8_t>((static_cast<uint64_t>(off) * 100u) / st.size);
         }
         char pctBuf[8];
-        std::snprintf(pctBuf, sizeof(pctBuf), "%u%%", static_cast<unsigned>(pct));
+        INKSLIP_SNPRINTF_P(pctBuf, sizeof(pctBuf), INKSLIP_PSTR("%u%%"), static_cast<unsigned>(pct));
         const uint16_t pw = font.measureText(pctBuf);
         const int16_t barY = static_cast<int16_t>(bodyTop + (large ? 28 : 20));
         const int16_t px = static_cast<int16_t>(rightEdge - static_cast<int16_t>(pw));
@@ -222,9 +222,9 @@ void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                           static_cast<unsigned>(totalMin % 60u));
         }
         char runLine[64]{};
-        std::snprintf(runLine, sizeof(runLine), "%s %s  P:%lu",
-                      tr(lang, StrId::kReaderReadingTimeLabel), dur,
-                      static_cast<unsigned long>(state.readingRunPages));
+        INKSLIP_SNPRINTF_P(runLine, sizeof(runLine), INKSLIP_PSTR("%s %s  P:%lu"),
+                           tr(lang, StrId::kReaderReadingTimeLabel), dur,
+                           static_cast<unsigned long>(state.readingRunPages));
         font.drawTextEllipsis(canvas, contentX,
                               static_cast<int16_t>(bodyTop + (large ? 52 : 34)),
                               static_cast<uint16_t>(contentW > 12 ? contentW : 12), runLine, true);

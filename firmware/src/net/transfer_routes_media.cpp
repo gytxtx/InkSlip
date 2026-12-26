@@ -1,4 +1,5 @@
 #include "net/transfer_server_internal.h"
+#include "net/weather_sync.h"
 
 namespace net {
 
@@ -234,6 +235,28 @@ void TransferServer::handleWallpaperDelete() {
     sendOk();
 }
 
+void TransferServer::handleWeatherGet() {
+    if (!authorize(services::AuthLevel::kToken, false)) return;
+    const auto& st = rt_.state();
+    const bool stale = st.timeValid && st.weather.isStale(st.utcSeconds);
+    const bool indoorSupported = (st.boardCaps & core::kCapTempHumi) != 0u;
+    const int16_t indoorTempTenths = static_cast<int16_t>(
+        st.indoorTempC >= 0.0f ? (st.indoorTempC * 10.0f + 0.5f)
+                               : (st.indoorTempC * 10.0f - 0.5f));
+    const uint8_t indoorHumiPct = st.indoorHumiPct < 0.0f
+                                      ? 0u
+                                      : (st.indoorHumiPct > 100.0f
+                                             ? 100u
+                                             : static_cast<uint8_t>(st.indoorHumiPct + 0.5f));
+    beginJson(200u);
+    JsonWriter w;
+    w.begin(sink, this);
+    (void)services::writeWeatherStatusJson(st.weather, stale, indoorSupported, st.indoorValid,
+                                           indoorTempTenths, indoorHumiPct, st.indoorRange,
+                                           st.weatherSync, w);
+    endJson(w);
+}
+
 void TransferServer::handleWeatherPut() {
     if (!authorize(services::AuthLevel::kToken, true)) return;
     if (!rt_.vfs()) {
@@ -256,7 +279,13 @@ void TransferServer::handleWeatherPut() {
         return;
     }
     rt_.mutableState().weather = snap;
-    rt_.compositor().invalidate(rt_.compositor().contentRect());
+    rt_.notifyWeatherUpdated();
+    sendOk();
+}
+
+void TransferServer::handleWeatherSync() {
+    if (!authorize(services::AuthLevel::kToken, true)) return;
+    requestWeatherSync(rt_, true, platform::millisNow());
     sendOk();
 }
 

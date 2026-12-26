@@ -130,7 +130,9 @@ private:
     void handleWallpaperChunk();
     void handleWallpaperRequest();
     void handleWallpaperDelete();
+    void handleWeatherGet();
     void handleWeatherPut();
+    void handleWeatherSync();
     void handleMemoGet();
     void handleMemoPut();
     void handleOtaChunk();

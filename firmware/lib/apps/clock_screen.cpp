@@ -7,6 +7,7 @@
 #include "display_numerals.h"
 #include "display_time.h"
 #include "lunar_calendar.h"
+#include "progmem.h"
 #include "system_bar.h"
 
 namespace apps {
@@ -65,12 +66,12 @@ void ClockScreen::refreshHeaderTitle() {
         }
     }
     if (lunarStr[0]) {
-        std::snprintf(headerTitle_, sizeof(headerTitle_), "%02u-%02u %s  %.18s",
-                      static_cast<unsigned>(dt.month), static_cast<unsigned>(dt.day), wd, lunarStr);
+        INKSLIP_SNPRINTF_P(headerTitle_, sizeof(headerTitle_), INKSLIP_PSTR("%02u-%02u %s  %.18s"),
+                           static_cast<unsigned>(dt.month), static_cast<unsigned>(dt.day), wd, lunarStr);
     } else {
-        std::snprintf(headerTitle_, sizeof(headerTitle_), "%04u-%02u-%02u %s",
-                      static_cast<unsigned>(dt.year), static_cast<unsigned>(dt.month),
-                      static_cast<unsigned>(dt.day), wd);
+        INKSLIP_SNPRINTF_P(headerTitle_, sizeof(headerTitle_), INKSLIP_PSTR("%04u-%02u-%02u %s"),
+                           static_cast<unsigned>(dt.year), static_cast<unsigned>(dt.month),
+                           static_cast<unsigned>(dt.day), wd);
     }
 }
 
@@ -84,6 +85,8 @@ void ClockScreen::onEnter(runtime::ScreenContext& ctx) {
     config_ = &ctx.config;
     validTime_ = ctx.state.timeValid;
     lastCleanMinute_ = lastMinute_ = ctx.state.utcSeconds / 60u;
+    lastIndoorGen_ = ctx.state.indoorSampleGen;
+    lastWeatherGen_ = ctx.state.weatherGen;
     refreshHeaderTitle();
 }
 
@@ -95,10 +98,18 @@ void ClockScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
         if (minute != lastMinute_ || validTime_ != ctx.state.timeValid) {
             validTime_ = ctx.state.timeValid;
             lastMinute_ = minute;
+            lastIndoorGen_ = ctx.state.indoorSampleGen;
+            lastWeatherGen_ = ctx.state.weatherGen;
             const bool clean = minute - lastCleanMinute_ >= ctx.config.clockFullCleanMinutes;
             if (clean) lastCleanMinute_ = minute;
             refreshHeaderTitle();
             ctx.compositor.invalidateFull(clean);
+        } else if (!ctx.config.clockMinimalEnabled &&
+                   (ctx.state.indoorSampleGen != lastIndoorGen_ ||
+                    ctx.state.weatherGen != lastWeatherGen_)) {
+            lastIndoorGen_ = ctx.state.indoorSampleGen;
+            lastWeatherGen_ = ctx.state.weatherGen;
+            ctx.compositor.invalidate(ctx.compositor.contentRect());
         }
     } else if (ev.type == core::EventType::kAction) {
         if (ev.data.action == core::Action::kBack) {
@@ -190,7 +201,7 @@ void ClockScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         const int16_t baseY = static_cast<int16_t>(inValY + static_cast<int16_t>(medH) - 12);
         const uint16_t uw = uikit::drawDegreeC(canvas, font, unitX, baseY, true);
         char humi[12];
-        std::snprintf(humi, sizeof(humi), "%.0f%%", static_cast<double>(state_->indoorHumiPct));
+        INKSLIP_SNPRINTF_P(humi, sizeof(humi), INKSLIP_PSTR("%.0f%%"), static_cast<double>(state_->indoorHumiPct));
         const uint16_t hw = font.measureText(humi);
         const int16_t hx = static_cast<int16_t>(rightEnd - static_cast<int16_t>(hw));
         if (hx > unitX + static_cast<int16_t>(uw) + 4) {

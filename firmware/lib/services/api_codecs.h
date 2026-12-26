@@ -12,6 +12,7 @@
 #include "memo_slip.h"
 #include "progmem.h"
 #include "weather_cache.h"
+#include "weather_provider.h"
 #include "telemetry.h"
 
 namespace services {
@@ -341,6 +342,104 @@ inline bool parseMemoSlipJson(const char* json, MemoSlip& out) {
         return false;
     }
     return cur.atEnd();
+}
+
+template <size_t N>
+inline bool writeWeatherStatusJson(const WeatherSnapshot& snap, bool stale,
+                                   bool indoorSupported, bool indoorValid,
+                                   int16_t indoorTempTenths, uint8_t indoorHumiPct,
+                                   const IndoorRangeTracker& indoorRange,
+                                   const WeatherSyncStatus& sync,
+                                   ChunkedJsonWriter<N>& w) {
+    w.objectStart();
+    const bool hasW = snap.hasData();
+    json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseHasWeather);
+    w.boolean(hasW);
+    json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseStale);
+    w.boolean(hasW && stale);
+    if (hasW) {
+        json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseCity);
+        w.str(snap.city);
+        json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseCondition);
+        w.str(snap.condition);
+        json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseCondCode);
+        w.u32(snap.condCode);
+        json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseTempTenths);
+        w.i32(snap.tempTenths);
+        if (snap.minTenths != WeatherSnapshot::kTempUnset) {
+            json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseMinTenths);
+            w.i32(snap.minTenths);
+        }
+        if (snap.maxTenths != WeatherSnapshot::kTempUnset) {
+            json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseMaxTenths);
+            w.i32(snap.maxTenths);
+        }
+        if (snap.humidityPct <= 100u) {
+            json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseHumidityPct);
+            w.u32(snap.humidityPct);
+        }
+        json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseUpdatedUtcSec);
+        w.u32(snap.updatedUtcSec);
+        json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseDays);
+        w.arrayStart();
+        for (uint8_t i = 0u; i < snap.forecastCount && i < 3u; ++i) {
+            w.objectStart();
+            json_detail::writeKeyPgm(w, api::kModelWeatherDayLabel);
+            w.str(snap.days[i].label);
+            json_detail::writeKeyPgm(w, api::kModelWeatherDayCond);
+            w.str(snap.days[i].cond);
+            json_detail::writeKeyPgm(w, api::kModelWeatherDayLowC);
+            w.i32(snap.days[i].lowC);
+            json_detail::writeKeyPgm(w, api::kModelWeatherDayHighC);
+            w.i32(snap.days[i].highC);
+            json_detail::writeKeyPgm(w, api::kModelWeatherDayCondCode);
+            w.u32(snap.dayCondCodes[i]);
+            json_detail::writeKeyPgm(w, api::kModelWeatherDayLabelSlot);
+            w.u32(snap.dayLabelSlots[i]);
+            w.objectEnd();
+        }
+        w.arrayEnd();
+    }
+    json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseIndoorSupported);
+    w.boolean(indoorSupported);
+    json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseIndoorValid);
+    w.boolean(indoorValid);
+    if (indoorValid) {
+        json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseIndoorTempTenths);
+        w.i32(indoorTempTenths);
+        json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseIndoorHumiPct);
+        w.u32(indoorHumiPct);
+    }
+    json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseIndoorRangeValid);
+    w.boolean(indoorRange.hasData());
+    if (indoorRange.hasData()) {
+        auto toTenths = [](float c) -> int32_t {
+            return static_cast<int32_t>(c >= 0.0f ? (c * 10.0f + 0.5f) : (c * 10.0f - 0.5f));
+        };
+        auto toPct = [](float h) -> uint32_t {
+            if (h < 0.0f) return 0u;
+            if (h > 100.0f) return 100u;
+            return static_cast<uint32_t>(h + 0.5f);
+        };
+        json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseIndoorMinTempTenths);
+        w.i32(toTenths(indoorRange.minTemp()));
+        json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseIndoorMaxTempTenths);
+        w.i32(toTenths(indoorRange.maxTemp()));
+        json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseIndoorMinHumiPct);
+        w.u32(toPct(indoorRange.minHumi()));
+        json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseIndoorMaxHumiPct);
+        w.u32(toPct(indoorRange.maxHumi()));
+    }
+    json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseSyncState);
+    w.str(weatherSyncStateTag(sync.state));
+    json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseSyncLastAttemptUtcSec);
+    w.u32(sync.lastAttemptUtcSec);
+    json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseSyncLastSuccessUtcSec);
+    w.u32(sync.lastSuccessUtcSec);
+    json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseSyncError);
+    w.str(weatherSyncErrorTag(sync.error));
+    w.objectEnd();
+    return w.ok();
 }
 
 template <size_t N>

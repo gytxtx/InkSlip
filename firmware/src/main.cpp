@@ -386,9 +386,11 @@ int main(int argc, char** argv) {
 #include "drivers/vfs_littlefs.h"
 #include "drivers/vfs_sd.h"
 #include "net/transfer_server.h"
+#include "net/weather_sync.h"
 #include "panels/panel_il3820.h"
 #include "platform/platform_hal.h"
 #include "platform/runtime_telemetry.h"
+#include "progmem.h"
 #include "config_store.h"
 #if defined(INKSLIP_BRINGUP) && defined(FIRMWARE_TARGET_ESP8266)
 #include "platform/bringup_esp8266.h"
@@ -517,6 +519,7 @@ core::Status handleSleep(void*, core::SleepReason reason, bool clearScreen) {
     gLittleFs.finishReads();
     gTransferStartPending = false;
     gTransferStopPending = false;
+    net::abortWeatherSync(gRuntime);
     net::stopTransfer();
     gSd.setReadOnly(true);
     auto status = prepareStandby(reason, clearScreen);
@@ -567,6 +570,9 @@ void setup() {
     hooks.onScreenSnapshot = screenSnapshot;
     hooks.onReboot = handleReboot;
     hooks.onConfigChanged = handleConfigChanged;
+    hooks.onRequestWeatherSync = [](void*, bool manual) {
+        net::requestWeatherSync(gRuntime, manual, platform::millisNow());
+    };
 
     gRuntime.init(&gVfs, board::kBoardCaps, hooks);
     gRuntime.setTelemetry(&gTelemetry);
@@ -619,17 +625,19 @@ void setup() {
             (void)gBatFilter.add(bootBattery, discarded);
         }
         float bootTemp = 0.0f, bootHumi = 0.0f;
-        if (gSensors.readIndoor(bootTemp, bootHumi)) {
-            st.indoorTempC = bootTemp;
-            st.indoorHumiPct = bootHumi;
-            st.indoorValid = true;
-        }
+        const bool bootIndoorOk = gSensors.readIndoor(bootTemp, bootHumi);
+        gRuntime.recordIndoorReading(bootIndoorOk, bootTemp, bootHumi);
     }
 
     gfx::Canvas canvas = gFb.makeCanvas();
     canvas.clear(true);
     gRuntime.start(canvas.bounds(), nowMs);
-    if (!configOk) gRuntime.compositor().showToast("Check LittleFS / config", nowMs, 4000u);
+    if (!configOk) {
+        char cfgMsg[28];
+        INKSLIP_PGM_STRNCPY(cfgMsg, INKSLIP_PSTR("Check LittleFS / config"), sizeof(cfgMsg) - 1u);
+        cfgMsg[sizeof(cfgMsg) - 1u] = '\0';
+        gRuntime.compositor().showToast(cfgMsg, nowMs, 4000u);
+    }
     gfx::FontRenderer font = makeFont();
     gRuntime.render(canvas, font, gPanel);
     gLittleFs.finishReads();
@@ -661,12 +669,14 @@ void loop() {
         net::stopTransfer();
     } else if (gTransferStartPending) {
         gTransferStartPending = false;
+        net::abortWeatherSync(gRuntime);
         gSd.refresh();
         gSd.setReadOnly(false);
         (void)net::startTransfer(gRuntime, nowMs);  // failure toasts and queues kExitTransfer
     }
     gSd.retryPendingAbort();
     net::tickTransfer(nowMs);
+    net::tickWeatherSync(gRuntime, nowMs);
     if (!gTransferStartPending && !gTransferStopPending && !net::transferActive()) {
         const services::Config& cfg = gRuntime.config();
         if (!gSdConfigured || gAppliedSdEnabled != cfg.sdEnabled ||
@@ -691,11 +701,8 @@ void loop() {
     if (!panelBusy && nowMs - gLastSensorMs >= plan.sensorIntervalMs) {
         gLastSensorMs = nowMs;
         float t = 0.0f, h = 0.0f;
-        if (gSensors.readIndoor(t, h)) {
-            st.indoorTempC = t;
-            st.indoorHumiPct = h;
-            st.indoorValid = true;
-        }
+        const bool ok = gSensors.readIndoor(t, h);
+        gRuntime.recordIndoorReading(ok, t, h);
     }
 
     gRuntime.tick(nowMs);
@@ -722,7 +729,7 @@ void loop() {
     }
 #endif
     gLittleFs.finishReads();
-    const bool stillBusy = gPanel.isBusy();
+    const bool stillBusy = gPanel.isBusy() || net::weatherSyncActive();
 #if defined(FIRMWARE_TARGET_ESP8266)
     // Core 3.1.2 restores F_CPU before every loop(). Slow only the idle wait,
     // after all timing-sensitive SPI, I2C, panel and filesystem work is done.

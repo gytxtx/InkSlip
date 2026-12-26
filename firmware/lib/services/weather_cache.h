@@ -113,31 +113,34 @@ public:
 class IndoorRangeTracker {
 public:
     void observe(uint16_t localDayKey, float tempC, float humiPct) {
+        const int16_t t = static_cast<int16_t>(tempC >= 0.0f ? (tempC * 10.0f + 0.5f)
+                                                             : (tempC * 10.0f - 0.5f));
+        const uint8_t h = humiPct < 0.0f ? 0u : (humiPct > 100.0f ? 100u : static_cast<uint8_t>(humiPct + 0.5f));
         if (!hasData_ || (localDayKey != 0 && dayKey_ != localDayKey)) {
             dayKey_ = localDayKey;
-            minTemp_ = maxTemp_ = tempC;
-            minHumi_ = maxHumi_ = humiPct;
+            minTempTenths_ = maxTempTenths_ = t;
+            minHumiPct_ = maxHumiPct_ = h;
             hasData_ = true;
             return;
         }
-        if (tempC < minTemp_) minTemp_ = tempC;
-        if (tempC > maxTemp_) maxTemp_ = tempC;
-        if (humiPct < minHumi_) minHumi_ = humiPct;
-        if (humiPct > maxHumi_) maxHumi_ = humiPct;
+        if (t < minTempTenths_) minTempTenths_ = t;
+        if (t > maxTempTenths_) maxTempTenths_ = t;
+        if (h < minHumiPct_) minHumiPct_ = h;
+        if (h > maxHumiPct_) maxHumiPct_ = h;
     }
 
     bool hasData() const { return hasData_; }
-    float minTemp() const { return minTemp_; }
-    float maxTemp() const { return maxTemp_; }
-    float minHumi() const { return minHumi_; }
-    float maxHumi() const { return maxHumi_; }
+    float minTemp() const { return static_cast<float>(minTempTenths_) * 0.1f; }
+    float maxTemp() const { return static_cast<float>(maxTempTenths_) * 0.1f; }
+    float minHumi() const { return static_cast<float>(minHumiPct_); }
+    float maxHumi() const { return static_cast<float>(maxHumiPct_); }
 
 private:
     uint16_t dayKey_ = 0;
-    float minTemp_ = 0;
-    float maxTemp_ = 0;
-    float minHumi_ = 0;
-    float maxHumi_ = 0;
+    int16_t minTempTenths_ = 0;
+    int16_t maxTempTenths_ = 0;
+    uint8_t minHumiPct_ = 0;
+    uint8_t maxHumiPct_ = 0;
     bool hasData_ = false;
 };
 

@@ -16,6 +16,7 @@ export type QuickHoldAction = "sleep" | "transfer" | "full_clean";
 export type RtcChip = "bl8025t" | "rx8025t";
 export type RightKeyPin = "auto" | "gpio3" | "gpio5";
 export type SdMaxFrequency = "4mhz" | "1mhz" | "400khz";
+export type WeatherProvider = "seniverse" | "amap" | "custom_http";
 export type LocaleId = "zh-CN" | "en";
 export type FileManagerMode = "directory" | "simple";
 export type StartupScreen = "launcher" | "reader" | "last";
@@ -55,6 +56,10 @@ export interface PublicConfig {
   wifiAutoConnectEnabled: boolean;
   autoTimeSyncEnabled: boolean;
   ntpServer: string;
+  weatherSyncEnabled: boolean;
+  weatherProvider: WeatherProvider;
+  weatherLocation: string;
+  weatherSyncMinutes: number;
   locale: LocaleId;
   fileManagerMode: FileManagerMode;
   showSystemFilesEnabled: boolean;
@@ -97,6 +102,11 @@ export interface ConfigPatch {
   wifiAutoConnectEnabled?: boolean;
   autoTimeSyncEnabled?: boolean;
   ntpServer?: string;
+  weatherSyncEnabled?: boolean;
+  weatherProvider?: WeatherProvider;
+  weatherLocation?: string;
+  weatherApiKey?: string;
+  weatherSyncMinutes?: number;
   locale?: LocaleId;
   fileManagerMode?: FileManagerMode;
   showSystemFilesEnabled?: boolean;
@@ -138,6 +148,10 @@ export const PUBLIC_CONFIG_DEFAULTS: PublicConfig = {
   wifiAutoConnectEnabled: true,
   autoTimeSyncEnabled: false,
   ntpServer: "",
+  weatherSyncEnabled: false,
+  weatherProvider: "seniverse",
+  weatherLocation: "",
+  weatherSyncMinutes: 60,
   locale: "zh-CN",
   fileManagerMode: "simple",
   showSystemFilesEnabled: false,
@@ -194,6 +208,11 @@ export const CONFIG_FIELD_SPECS: readonly ConfigFieldSpec[] = [
   { id: "wifiAutoConnectEnabled", type: "bool", access: "public", group: "network", defaultValue: true, preserveOnReset: true },
   { id: "autoTimeSyncEnabled", type: "bool", access: "public", group: "network", defaultValue: false },
   { id: "ntpServer", type: "text", access: "public", group: "network", defaultValue: "", maxLength: 47 },
+  { id: "weatherSyncEnabled", type: "bool", access: "public", group: "network", defaultValue: false },
+  { id: "weatherProvider", type: "choice", access: "public", group: "network", defaultValue: "seniverse", choices: ["seniverse", "amap", "custom_http"] },
+  { id: "weatherLocation", type: "text", access: "public", group: "network", defaultValue: "", maxLength: 95 },
+  { id: "weatherApiKey", type: "text", access: "write_only", group: "network", defaultValue: "", maxLength: 47 },
+  { id: "weatherSyncMinutes", type: "u16", access: "public", group: "network", defaultValue: 60, min: 30, max: 360, allowedValues: [30, 60, 180, 360] },
   { id: "locale", type: "choice", access: "public", group: "system", defaultValue: "zh-CN", choices: ["zh-CN", "en"], preserveOnReset: true },
   { id: "fileManagerMode", type: "choice", access: "public", group: "system", defaultValue: "simple", choices: ["directory", "simple"] },
   { id: "showSystemFilesEnabled", type: "bool", access: "public", group: "system", defaultValue: false },
@@ -249,7 +268,9 @@ export const API_ENDPOINTS = {
   fontsList: { id: "fontsList", method: "GET", path: "/api/fonts", auth: "token", requiresCsrfHeader: false },
   fontsSetActive: { id: "fontsSetActive", method: "PUT", path: "/api/fonts/active", auth: "token", requiresCsrfHeader: true },
   fontsInstallSystem: { id: "fontsInstallSystem", method: "POST", path: "/api/fonts/system", auth: "token", requiresCsrfHeader: true },
+  weatherGet: { id: "weatherGet", method: "GET", path: "/api/weather", auth: "token", requiresCsrfHeader: false },
   weatherPut: { id: "weatherPut", method: "PUT", path: "/api/weather", auth: "token", requiresCsrfHeader: true },
+  weatherSync: { id: "weatherSync", method: "POST", path: "/api/weather/sync", auth: "token", requiresCsrfHeader: true },
   memoGet: { id: "memoGet", method: "GET", path: "/api/standby/memo", auth: "token", requiresCsrfHeader: false },
   memoPut: { id: "memoPut", method: "PUT", path: "/api/standby/memo", auth: "token", requiresCsrfHeader: true },
   wallpaperPut: { id: "wallpaperPut", method: "PUT", path: "/api/standby/wallpaper", auth: "token", requiresCsrfHeader: true },
@@ -278,6 +299,7 @@ export type ApiErrorCode = (typeof API_ERRORS)[keyof typeof API_ERRORS]['code'];
 
 export type PartitionInfoState = "mounted" | "unsupported_fs" | "mount_failed" | "limit_exceeded";
 export type SystemInfoWifiMode = "off" | "sta_connecting" | "sta_connected" | "ap";
+export type WeatherStatusResponseSyncState = "idle" | "syncing" | "ok" | "error";
 
 export interface ErrorBody {
   error: string;
@@ -347,6 +369,33 @@ export interface WeatherPayload {
   humidityPct?: number;
   updatedUtcSec?: number;
   days?: WeatherDay[];
+}
+
+export interface WeatherStatusResponse {
+  hasWeather: boolean;
+  stale: boolean;
+  city?: string;
+  condition?: string;
+  condCode?: number;
+  tempTenths?: number;
+  minTenths?: number;
+  maxTenths?: number;
+  humidityPct?: number;
+  updatedUtcSec?: number;
+  days?: WeatherDay[];
+  indoorSupported: boolean;
+  indoorValid: boolean;
+  indoorTempTenths?: number;
+  indoorHumiPct?: number;
+  indoorRangeValid: boolean;
+  indoorMinTempTenths?: number;
+  indoorMaxTempTenths?: number;
+  indoorMinHumiPct?: number;
+  indoorMaxHumiPct?: number;
+  syncState: WeatherStatusResponseSyncState;
+  syncLastAttemptUtcSec: number;
+  syncLastSuccessUtcSec: number;
+  syncError: string;
 }
 
 export interface FsEntry {
