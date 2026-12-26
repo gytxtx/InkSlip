@@ -42,6 +42,11 @@ public:
         return viewport.h >= 200 ? kLargeHeight : kHeight;
     }
 
+    // Shared horizontal content margin so headers, dividers, lists, and standby chrome align.
+    static int16_t marginXFor(core::Rect viewport) {
+        return viewport.w >= 360 ? 10 : 6;
+    }
+
     void setEnabled(bool enabled) { disabled_ = !enabled; }
     bool visible() const { return !disabled_; }
 

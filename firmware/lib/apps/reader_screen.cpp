@@ -68,7 +68,7 @@ void drawSubViewHeader(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
                        const char* title, const char* rightText) {
     const int16_t h = compositor::SystemBar::heightFor(vp);
     canvas.fillRect(0, 0, vp.w, h, false);
-    const int16_t marginX = vp.w >= 360 ? 10 : 6;
+    const int16_t marginX = compositor::SystemBar::marginXFor(vp);
     const int16_t textY = static_cast<int16_t>((h - 2 - 12) / 2);
 
     const uint8_t prevPx = font.pixelSize();
@@ -144,7 +144,7 @@ void ReaderScreen::drawMenuSummary(gfx::Canvas& canvas, const gfx::FontRenderer&
     using services::i18n::tr;
     const auto lang = activeLang(cfgRef_);
     const bool narrow = box.w < 200;
-    const int16_t x = box.w >= 360 ? 10 : 6;
+    const int16_t x = compositor::SystemBar::marginXFor(box);
     const int16_t y = box.y + 8;
     const int16_t right = box.right() - x;
     const int16_t timeY = narrow ? y + 45 : y;
@@ -217,8 +217,12 @@ void ReaderScreen::ReaderMenuOverlay::render(gfx::Canvas& canvas, const gfx::Fon
     canvas.drawHLine(box.x, static_cast<int16_t>(divY + 1), box.w, true);
 
     owner_->drawMenuSummary(canvas, font, box);
-    divY += summaryHeight(viewport);
-    canvas.drawDottedHLine(6, divY, box.w - 12, 2, true);
+    divY = static_cast<int16_t>(divY + summaryHeight(viewport));
+    const int16_t marginX = compositor::SystemBar::marginXFor(viewport);
+    if (box.w > marginX * 2) {
+        canvas.drawDottedHLine(static_cast<int16_t>(box.x + marginX), divY,
+                               static_cast<int16_t>(box.w - marginX * 2), 2, true);
+    }
     const char* labels[kItemCount] = {
         tr(lang, StrId::kReaderTocShort),
         tr(lang, StrId::kReaderJump),
@@ -240,25 +244,29 @@ void ReaderScreen::ReaderMenuOverlay::render(gfx::Canvas& canvas, const gfx::Fon
         };
         const uint8_t prevPx = font.pixelSize();
         font.setTargetPixelSize(12);
-        const int16_t startY = static_cast<int16_t>(divY + 5);
+        const int16_t zoneTop = static_cast<int16_t>(divY + 3);
+        const int16_t zoneH = static_cast<int16_t>(box.bottom() - 3 - zoneTop);
+        const int16_t startY = static_cast<int16_t>(zoneTop + (zoneH - kItemCount * 22 + 2) / 2);
         for (uint8_t i = 0; i < kItemCount; ++i) {
-            const core::Rect rr{4, static_cast<int16_t>(startY + i * 22),
-                                static_cast<int16_t>(box.w - 8), 20};
+            const core::Rect rr{static_cast<int16_t>(box.x + marginX),
+                                static_cast<int16_t>(startY + i * 22),
+                                static_cast<int16_t>(box.w - marginX * 2), 20};
             const bool sel = (i == focus_);
             const bool ink = !sel;
             canvas.fillRect(rr, sel);
             canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rr.x + 4),
-                                         static_cast<int16_t>(rr.y + 2), icons16[i], 16, 16, ink);
+                                         static_cast<int16_t>(rr.y + (rr.h - 16) / 2),
+                                         icons16[i], 16, 16, ink);
             int16_t rightLimit = static_cast<int16_t>(rr.right() - 4);
             if (i < 4u) {
-                canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rightLimit - 14),
-                                             static_cast<int16_t>(rr.y + 2),
+                canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rightLimit - 16),
+                                             static_cast<int16_t>(rr.y + (rr.h - 16) / 2),
                                              gfx::icons::kChevronRight16, 16, 16, ink);
-                rightLimit = static_cast<int16_t>(rightLimit - 16);
+                rightLimit = static_cast<int16_t>(rightLimit - 20);
             }
             const int16_t tx = static_cast<int16_t>(rr.x + 24);
             if (rightLimit > tx) {
-                font.drawTextEllipsis(canvas, tx, static_cast<int16_t>(rr.y + 4),
+                font.drawTextEllipsis(canvas, tx, static_cast<int16_t>(rr.y + (rr.h - 12) / 2),
                                       static_cast<uint16_t>(rightLimit - tx), labels[i], ink);
             }
         }
@@ -275,11 +283,10 @@ void ReaderScreen::ReaderMenuOverlay::render(gfx::Canvas& canvas, const gfx::Fon
         gfx::icons::kMoon16,
         bookmarked ? gfx::icons::kBookmarkCheck20 : gfx::icons::kBookmark20,
     };
-    const int16_t marginX = viewport.w >= 360 ? 10 : 4;
     const int16_t gap = viewport.w >= 360 ? 6 : 3;
     const int16_t availW = static_cast<int16_t>(box.w - marginX * 2);
     const int32_t spanW = static_cast<int32_t>(availW) + gap;
-    const int16_t tileH = static_cast<int16_t>(box.bottom() - (divY + 6) - 4);
+    const int16_t tileH = static_cast<int16_t>(box.bottom() - (divY + 6) - 6);
     const int16_t tileY = static_cast<int16_t>(divY + 6);
     for (uint8_t i = 0; i < kItemCount; ++i) {
         const int16_t x0 = static_cast<int16_t>(marginX + (static_cast<int32_t>(i) * spanW) / kItemCount);
@@ -1319,8 +1326,8 @@ void ReaderScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 
     runtime::ReaderWorkspace* ws = workspace();
     if (!ws || !ws->doc.isOpen()) {
-        const core::Rect body = {8, static_cast<int16_t>(viewport.h / 2 - 30),
-                                 static_cast<int16_t>(viewport.w - 16), 60};
+        const core::Rect body = {8, static_cast<int16_t>(viewport.h / 2 - 29),
+                                 static_cast<int16_t>(viewport.w - 16), 58};
         if (body.intersects(damage)) {
             const uint8_t prevPx = font.pixelSize();
             font.setTargetPixelSize(12);
@@ -1347,8 +1354,8 @@ void ReaderScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     }
 
     if (page_.readError) {
-        const core::Rect body = {8, static_cast<int16_t>(viewport.h / 2 - 18),
-                                 static_cast<int16_t>(viewport.w - 16), 36};
+        const core::Rect body = {8, static_cast<int16_t>(viewport.h / 2 - 14),
+                                 static_cast<int16_t>(viewport.w - 16), 28};
         if (body.intersects(damage)) {
             const uint8_t prevPx = font.pixelSize();
             font.setTargetPixelSize(12);
@@ -1368,7 +1375,7 @@ void ReaderScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 void ReaderScreen::drawReaderStatusBar(runtime::ReaderWorkspace& ws, gfx::Canvas& canvas,
                                        const gfx::FontRenderer& font, core::Rect viewport) {
     const int16_t sbH = statusBarHeightFor(viewport);
-    const int16_t marginX = viewport.w >= 360 ? 10 : 6;
+    const int16_t marginX = compositor::SystemBar::marginXFor(viewport);
     const int16_t barY = static_cast<int16_t>(viewport.h - sbH);
     canvas.fillRect(0, barY, viewport.w, sbH, false);
     if (viewport.w > marginX * 2) {

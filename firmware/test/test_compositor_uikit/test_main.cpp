@@ -295,6 +295,55 @@ void test_tilegrid_adapts_to_both_viewports() {
     const auto d = g42.moveFocus(1);
     TEST_ASSERT_TRUE(d.changed);
     TEST_ASSERT_FALSE(d.damage.empty());
+
+    // Incomplete trailing row (5 items in a 3-col grid -> 2nd row has 2 items) is centered horizontally.
+    uikit::TileGrid five;
+    five.configure({10, 36, 380, 200}, 5, 64, 64);
+    if (five.cols() > 1u) {
+        const core::Rect first = five.tileRect(0);
+        const core::Rect row1First = five.tileRect(five.cols());
+        const core::Rect lastInRow = five.tileRect(4u);
+        const int16_t leftGap = static_cast<int16_t>(row1First.x - 10);
+        const int16_t rightGap = static_cast<int16_t>(390 - lastInRow.right());
+        TEST_ASSERT_LESS_OR_EQUAL_INT16(1, leftGap > rightGap ? leftGap - rightGap : rightGap - leftGap);
+        TEST_ASSERT_GREATER_THAN_INT16(first.x - 10, leftGap);
+    }
+
+    // Full rows stay flush with area_.x / area_.right() so the outer grid edges stay aligned.
+    uikit::TileGrid six;
+    six.configure({10, 36, 380, 200}, 6, 64, 64);
+    TEST_ASSERT_EQUAL_INT16(10, six.tileRect(0).x);
+    TEST_ASSERT_EQUAL_INT16(390, six.tileRect(six.cols() - 1u).right());
+}
+
+void test_listview_chevron_aligns_with_row_right_margin() {
+    gfx::StaticFramebuffer<296, 128> fb;
+    auto canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    font.setTargetPixelSize(12);
+    uikit::ListView list;
+    list.configure({0, 18, 296, 110}, 2, 21);
+
+    const core::Rect rr = list.rowRect(0);
+    canvas.clear(true);
+    const uikit::ListItemView item{"File", nullptr, nullptr, false, true};
+    // Draw unfocused row via a render where row 1 is selected.
+    list.setSelected(1u);
+    list.render(canvas, font, rr, [&](uint16_t) { return item; });
+
+    gfx::StaticFramebuffer<296, 128> expectedFb;
+    auto expected = expectedFb.makeCanvas();
+    expected.clear(true);
+    // padX = 6 on 296px width; chevron's 16x16 bitmap box ends flush at rr.right() - padX.
+    expected.drawBitmap1BppProgmem(rr.right() - 6 - 16,
+                                   static_cast<int16_t>(rr.y + (rr.h - 16) / 2),
+                                   gfx::icons::kChevronRight16, 16, 16, true);
+    for (int16_t y = rr.y; y < rr.bottom() - 1; ++y) {
+        for (int16_t x = rr.right() - 24; x < rr.right(); ++x) {
+            TEST_ASSERT_EQUAL(expected.getPixel(x, y), canvas.getPixel(x, y));
+        }
+    }
 }
 
 void test_standard_dialogs_and_overlay_slot_budget() {
@@ -595,6 +644,7 @@ int main() {
     RUN_TEST(test_listview_focus_only_damages_two_rows);
     RUN_TEST(test_listview_configure_clamps_scroll_when_count_shrinks);
     RUN_TEST(test_tilegrid_adapts_to_both_viewports);
+    RUN_TEST(test_listview_chevron_aligns_with_row_right_margin);
     RUN_TEST(test_standard_dialogs_and_overlay_slot_budget);
     RUN_TEST(test_partial_redraw_matches_full_redraw_byte_for_byte_and_flush_recovery);
     RUN_TEST(test_async_panel_busy_completion_and_timeout_recovery);

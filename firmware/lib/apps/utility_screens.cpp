@@ -155,7 +155,7 @@ void ClockScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const int16_t top = compositor::SystemBar::heightFor(viewport);
     const core::Rect content{0, top, viewport.w, static_cast<int16_t>(viewport.h - top)};
     const bool large = (viewport.h >= 200);
-    const int16_t marginX = viewport.w >= 360 ? 10 : 6;
+    const int16_t marginX = compositor::SystemBar::marginXFor(viewport);
     const bool minimal = config_ && config_->clockMinimalEnabled;
     const int16_t splitX = minimal ? viewport.w : static_cast<int16_t>((viewport.w * 56) / 100);
 
@@ -310,7 +310,7 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 
     const int16_t top = compositor::SystemBar::heightFor(viewport);
     const bool large = (viewport.h >= 200);
-    const int16_t marginX = large ? 10 : 6;
+    const int16_t marginX = compositor::SystemBar::marginXFor(viewport);
     const int16_t indoorH = large ? 32 : 24;
     const int16_t bottomRuleY = static_cast<int16_t>(viewport.h - indoorH);
     const int16_t upperH = static_cast<int16_t>(bottomRuleY - top);
@@ -319,16 +319,15 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     font.setTargetPixelSize(12);
 
     if (!state_ || !state_->weather.hasData()) {
-        canvas.drawBitmap1BppProgmem(static_cast<int16_t>(marginX + 6),
-                                     static_cast<int16_t>(top + upperH / 2 - 12),
-                                     gfx::icons::kWeather24, 24, 24, true);
-        font.drawTextEllipsis(canvas, static_cast<int16_t>(marginX + 38),
-                              static_cast<int16_t>(top + upperH / 2 - 12),
-                              static_cast<uint16_t>(viewport.w - marginX * 2 - 42),
+        // 24x24 icon paired with two 12px lines (line step 16) -> 40px group, centered vertically.
+        const int16_t groupTop = static_cast<int16_t>(top + (upperH - 40) / 2);
+        canvas.drawBitmap1BppProgmem(marginX, groupTop, gfx::icons::kWeather24, 24, 24, true);
+        font.drawTextEllipsis(canvas, static_cast<int16_t>(marginX + 32), groupTop,
+                              static_cast<uint16_t>(viewport.w - marginX * 2 - 32),
                               tr(lang, StrId::kWeatherNoData), true);
-        font.drawTextEllipsis(canvas, static_cast<int16_t>(marginX + 38),
-                              static_cast<int16_t>(top + upperH / 2 + 6),
-                              static_cast<uint16_t>(viewport.w - marginX * 2 - 42),
+        font.drawTextEllipsis(canvas, static_cast<int16_t>(marginX + 32),
+                              static_cast<int16_t>(groupTop + 16),
+                              static_cast<uint16_t>(viewport.w - marginX * 2 - 32),
                               tr(lang, StrId::kWeatherSyncHint), true);
     } else {
         const auto& w = state_->weather;
@@ -525,7 +524,7 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const int16_t top = compositor::SystemBar::heightFor(viewport);
     const core::Rect content{0, top, viewport.w, static_cast<int16_t>(viewport.h - top)};
     const bool large = (viewport.h >= 200);
-    const int16_t marginX = large ? 10 : 6;
+    const int16_t marginX = compositor::SystemBar::marginXFor(viewport);
 
     const int16_t maxQrW = static_cast<int16_t>((viewport.w * 40) / 100);
     const int16_t qrSide = content.h < maxQrW ? content.h : maxQrW;
@@ -559,9 +558,16 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         const uint8_t prevPx = font.pixelSize();
         font.setTargetPixelSize(12);
 
-        // High-contrast inverted mode header strip with Lucide icon
+        // High-contrast inverted mode header strip with Lucide icon. Balance the left info block
+        // vertically against the centered QR code, reserving space for the bottom hint strip.
         const int16_t badgeH = large ? 22 : 18;
-        int16_t cy = static_cast<int16_t>(content.y + (large ? 12 : 4));
+        const int16_t medH = static_cast<int16_t>(
+            gfx::displayNumeralsHeight(gfx::DisplayNumeralSize::kMedium));
+        const int16_t infoBlockH = static_cast<int16_t>(badgeH + (large ? 14 : 6) + 15 + (large ? 26 : 18) + medH);
+        const int16_t bandBottom = static_cast<int16_t>(viewport.h - (large ? 34 : 24));
+        const int16_t availableInfoH = static_cast<int16_t>(bandBottom - content.y);
+        const int16_t infoOffsetY = availableInfoH > infoBlockH ? (availableInfoH - infoBlockH) / 2 : 0;
+        int16_t cy = static_cast<int16_t>(content.y + infoOffsetY);
         const core::Rect badgeRect{marginX, cy, static_cast<int16_t>(infoW), badgeH};
         canvas.fillRect(badgeRect, true);
         const uint8_t* modeIcon = (showWifiQr_ && ws->isApMode) ? gfx::icons::kWifi16 : gfx::icons::kLink16;
@@ -595,7 +601,6 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         } else {
             std::snprintf(pinFmt, sizeof(pinFmt), "%s", ws->pairingPin);
         }
-        const uint8_t medH = gfx::displayNumeralsHeight(gfx::DisplayNumeralSize::kMedium);
         const char* pinLbl = tr(lang, StrId::kTransferPinLabel);
         const uint16_t lblW = font.measureText(pinLbl);
         const uint16_t pinW = gfx::measureDisplayNumerals(pinFmt, gfx::DisplayNumeralSize::kMedium);
@@ -603,13 +608,12 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
             font.drawText(canvas, marginX, cy, pinLbl, true);
             cy = static_cast<int16_t>(cy + 16);
             gfx::drawDisplayNumerals(canvas, marginX, cy, pinFmt, gfx::DisplayNumeralSize::kMedium, true);
-            cy = static_cast<int16_t>(cy + static_cast<int16_t>(medH));
+            cy = static_cast<int16_t>(cy + medH);
         } else if (static_cast<uint16_t>(lblW + 8u + pinW) <= infoW) {
-            font.drawText(canvas, marginX, static_cast<int16_t>(cy + static_cast<int16_t>(medH) - 12),
-                          pinLbl, true);
+            font.drawText(canvas, marginX, static_cast<int16_t>(cy + medH - 12), pinLbl, true);
             gfx::drawDisplayNumerals(canvas, static_cast<int16_t>(marginX + static_cast<int16_t>(lblW) + 8),
                                      cy, pinFmt, gfx::DisplayNumeralSize::kMedium, true);
-            cy = static_cast<int16_t>(cy + static_cast<int16_t>(medH));
+            cy = static_cast<int16_t>(cy + medH);
         } else {
             std::snprintf(line, sizeof(line), "%s: %s", pinLbl, pinFmt);
             font.drawTextEllipsis(canvas, marginX, cy, infoW, line, true);

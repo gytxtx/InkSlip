@@ -67,9 +67,7 @@ core::Rect drawDialogFrame(gfx::Canvas& canvas, const gfx::FontRenderer& font, c
         }
     }
     if (frame.w > 12) {
-        canvas.drawHLine(static_cast<int16_t>(frame.x + 6),
-                         static_cast<int16_t>(frame.y + kHeaderDivY),
-                         static_cast<int16_t>(frame.w - 12), true);
+        canvas.drawHLine(frame.x, static_cast<int16_t>(frame.y + kHeaderDivY), frame.w, true);
     }
     font.setTargetPixelSize(prevPx);
     return frame;
@@ -468,7 +466,7 @@ void StepperDialog::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                       arrowY, ">", true);
     }
 
-    // Min/max labels flanking the progress bar.
+    // Min/max labels flanking the progress bar, aligned with the header's 8px inner margin.
     char minStr[12];
     char maxStr[12];
     formatStepperValue(minStr, sizeof(minStr), min_, format_, false);
@@ -476,12 +474,12 @@ void StepperDialog::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const uint16_t minW = font.measureText(minStr);
     const uint16_t maxW = font.measureText(maxStr);
     const int16_t labelY = static_cast<int16_t>(barY - 2);
-    font.drawText(canvas, static_cast<int16_t>(frame.x + 10), labelY, minStr, true);
-    font.drawText(canvas, static_cast<int16_t>(frame.right() - 10 - static_cast<int16_t>(maxW)),
+    font.drawText(canvas, static_cast<int16_t>(frame.x + 8), labelY, minStr, true);
+    font.drawText(canvas, static_cast<int16_t>(frame.right() - 8 - static_cast<int16_t>(maxW)),
                   labelY, maxStr, true);
 
-    const int16_t barX = static_cast<int16_t>(frame.x + 14 + static_cast<int16_t>(minW));
-    const int16_t barEnd = static_cast<int16_t>(frame.right() - 14 - static_cast<int16_t>(maxW));
+    const int16_t barX = static_cast<int16_t>(frame.x + 12 + static_cast<int16_t>(minW));
+    const int16_t barEnd = static_cast<int16_t>(frame.right() - 12 - static_cast<int16_t>(maxW));
     if (barEnd > barX + 16) {
         const core::Rect bar{barX, barY, static_cast<int16_t>(barEnd - barX), 8};
         const uint32_t span = static_cast<uint32_t>(static_cast<int32_t>(max_) - static_cast<int32_t>(min_));

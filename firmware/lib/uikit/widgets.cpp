@@ -95,9 +95,9 @@ void ListView::drawRow(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
     int16_t rightLimit = static_cast<int16_t>(rr.right() - padX);
     if (item.chevron) {
         const int16_t cy = static_cast<int16_t>(rr.y + (rr.h - 16) / 2);
-        canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rightLimit - 12), cy,
+        canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rightLimit - 16), cy,
                                      gfx::icons::kChevronRight16, 16, 16, ink);
-        rightLimit = static_cast<int16_t>(rightLimit - 14);
+        rightLimit = static_cast<int16_t>(rightLimit - 20);
     }
 
     if (item.secondary && item.secondary[0]) {
@@ -206,8 +206,15 @@ core::Rect TileGrid::tileRect(uint16_t index) const {
     // Distribute remainder pixels evenly so outer edges align pixel-perfectly with area_.
     const int32_t spanW = static_cast<int32_t>(area_.w) + gap_;
     const int32_t spanH = static_cast<int32_t>(area_.h) + gap_;
-    const int16_t x0 = static_cast<int16_t>(area_.x + (static_cast<int32_t>(c) * spanW) / cols_);
-    const int16_t x1 = static_cast<int16_t>(area_.x + (static_cast<int32_t>(c + 1u) * spanW) / cols_ - gap_);
+    // Center an incomplete trailing row instead of leaving a ragged empty slot on the right.
+    const uint16_t rowStart = static_cast<uint16_t>(r * cols_);
+    const uint16_t rowItems = static_cast<uint16_t>(count_ - rowStart);
+    const uint16_t rowCount = rowItems < cols_ ? rowItems : static_cast<uint16_t>(cols_);
+    const int32_t rowOffsetX = rowCount < cols_
+                                   ? ((static_cast<int32_t>(cols_ - rowCount) * spanW) / (2 * cols_))
+                                   : 0;
+    const int16_t x0 = static_cast<int16_t>(area_.x + rowOffsetX + (static_cast<int32_t>(c) * spanW) / cols_);
+    const int16_t x1 = static_cast<int16_t>(area_.x + rowOffsetX + (static_cast<int32_t>(c + 1u) * spanW) / cols_ - gap_);
     const int16_t y0 = static_cast<int16_t>(area_.y + (static_cast<int32_t>(r) * spanH) / rows_);
     const int16_t y1 = static_cast<int16_t>(area_.y + (static_cast<int32_t>(r + 1u) * spanH) / rows_ - gap_);
     return {

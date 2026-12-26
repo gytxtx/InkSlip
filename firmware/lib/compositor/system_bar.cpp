@@ -63,7 +63,7 @@ void SystemBar::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const core::Rect bar = bounds(viewport);
     canvas.fillRect(bar, false);
 
-    const int16_t marginX = viewport.w >= 360 ? 10 : 6;
+    const int16_t marginX = marginXFor(viewport);
     const int16_t contentH = static_cast<int16_t>(bar.h - 2);
     const int16_t textY = static_cast<int16_t>((contentH - 12) / 2);
 

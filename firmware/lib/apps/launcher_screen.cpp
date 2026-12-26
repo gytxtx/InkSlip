@@ -69,7 +69,7 @@ void LauncherScreen::onResume(runtime::ScreenContext& ctx) {
 void LauncherScreen::syncLayout(core::Rect viewport) {
     lastViewport_ = viewport;
     const bool large = (viewport.h >= 200);
-    const int16_t marginX = viewport.w >= 360 ? 10 : 6;
+    const int16_t marginX = compositor::SystemBar::marginXFor(viewport);
     const int16_t top = static_cast<int16_t>(compositor::SystemBar::heightFor(viewport) + (large ? 14 : 6));
     const int16_t resumeH = large ? 50 : 26;
     const int16_t bottomMargin = large ? 14 : 6;
