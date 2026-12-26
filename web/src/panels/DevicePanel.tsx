@@ -2,7 +2,7 @@ import { useRef, useState } from 'preact/hooks';
 import { getSystemScreen, uploadOta } from '../api';
 import { apiErrorText } from '../utils/errors';
 import { wifiModeLabel } from '../components/DeviceAside';
-import { Download, Monitor, RefreshCw, Upload } from '../components/Icons';
+import { Download, Monitor, RefreshCw, Upload, ICON_SIZE } from '../components/Icons';
 import { Button, FileButton } from '../components/ui/Button';
 import { Card, CardHead } from '../components/ui/Card';
 import { EmptyState, ProgressBar, StatGrid, type StatItem } from '../components/ui/Feedback';
@@ -132,15 +132,15 @@ export function DevicePanel({
         <CardHead
           title={t.screen.title}
           description={t.screen.hint}
-          icon={<Monitor size={15} />}
+          icon={<Monitor size={ICON_SIZE.md} />}
           actions={
             <>
               <Button disabled={screenBusy} onClick={() => void refreshScreen()}>
-                <RefreshCw size={14} />
+                <RefreshCw size={ICON_SIZE.sm} />
                 {screenBusy ? t.screen.refreshing : t.screen.refresh}
               </Button>
               <Button disabled={!hasScreen} onClick={exportPng}>
-                <Download size={14} />
+                <Download size={ICON_SIZE.sm} />
                 {t.screen.exportPng}
               </Button>
             </>
@@ -150,7 +150,7 @@ export function DevicePanel({
           <canvas ref={canvasRef} style={{ display: hasScreen ? 'block' : 'none' }} />
           {!hasScreen && (
             <EmptyState
-              icon={<Monitor size={22} />}
+              icon={<Monitor size={ICON_SIZE.lg} />}
               title={screenBusy ? t.screen.refreshing : t.screen.empty}
             />
           )}
@@ -169,7 +169,7 @@ export function DevicePanel({
                   accept=".bin"
                   onFiles={(files) => setOtaFile(files[0] ?? null)}
                 >
-                  <Upload size={14} />
+                  <Upload size={ICON_SIZE.sm} />
                 </FileButton>
                 <Button
                   variant="primary"

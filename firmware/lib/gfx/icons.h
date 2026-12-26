@@ -32,6 +32,7 @@ extern const uint8_t kLayout20[60];  // lucide: type
 extern const uint8_t kBook20[60];  // lucide: library
 extern const uint8_t kBookmark20[60];  // lucide: bookmark
 extern const uint8_t kBookmarkCheck20[60];  // lucide: bookmark-check
+extern const uint8_t kMoon20[60];  // lucide: moon
 
 // 16x16 icons (2 bytes/row, 32 bytes each)
 extern const uint8_t kFolder16[32];  // lucide: folder

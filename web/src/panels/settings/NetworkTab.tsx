@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Lock, Wifi } from '../../components/Icons';
+import { Eye, EyeOff, Lock, Wifi, ICON_SIZE } from '../../components/Icons';
 import { Badge } from '../../components/ui/Feedback';
 import { Button, IconButton } from '../../components/ui/Button';
 import { FieldGroup, TextField, ToggleField } from '../../components/ui/Form';
@@ -57,7 +57,7 @@ export function NetworkTab({
               label={showPassword ? t.settings.hidePassword : t.settings.showPassword}
               onClick={onToggleShowPassword}
             >
-              {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+              {showPassword ? <EyeOff size={ICON_SIZE.md} /> : <Eye size={ICON_SIZE.md} />}
             </IconButton>
           </div>
           {errors.wifiPassword ? (
@@ -79,7 +79,7 @@ export function NetworkTab({
         <div class="field field--full">
           <div class="files-row">
             <Button disabled={scanning} onClick={onScan}>
-              <Wifi size={14} />
+              <Wifi size={ICON_SIZE.sm} />
               {scanning ? t.settings.scanningWifi : t.settings.scanWifiBtn}
             </Button>
           </div>
@@ -94,7 +94,7 @@ export function NetworkTab({
                     disabled={!net.ssid}
                     onClick={() => onPickNetwork(net.ssid)}
                   >
-                    <Wifi size={15} class="row-icon" />
+                    <Wifi size={ICON_SIZE.md} class="row-icon" />
                     <span class="row-body">
                       <span class="row-title">{net.ssid || t.settings.hiddenSsid}</span>
                       <span class="row-meta">
@@ -104,7 +104,7 @@ export function NetworkTab({
                     {net.encrypted && (
                       <span class="row-badges">
                         <span class="wifi-lock" title={t.settings.encryptedNetwork}>
-                          <Lock size={12} />
+                          <Lock size={ICON_SIZE.xs} />
                           <span class="sr-only">{t.settings.encryptedNetwork}</span>
                         </span>
                       </span>
@@ -128,7 +128,7 @@ export function NetworkTab({
               <div class="rows">
                 {savedNetworks.map((net) => (
                   <div class="wifi-row" key={net.ssid}>
-                    <Wifi size={15} class="row-icon" />
+                    <Wifi size={ICON_SIZE.md} class="row-icon" />
                     <span class="row-body">
                       <span class="row-title">{net.ssid}</span>
                       {net.active && <Badge tone="teal">{t.settings.savedWifiActive}</Badge>}

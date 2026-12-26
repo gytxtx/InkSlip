@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { ApiError, authenticate, MOCK_ENABLED } from '../api';
 import { SUPPORTED_LOCALES, type LocaleCode, type Messages } from '../i18n';
 import type { ThemeMode } from '../types';
-import { Eye, EyeOff, Globe, Lock, Moon, Sun } from './Icons';
+import { Eye, EyeOff, Globe, Lock, Moon, Sun, ICON_SIZE } from './Icons';
 import { Button, IconButton } from './ui/Button';
 
 interface PinGateProps {
@@ -90,10 +90,10 @@ export function PinGate({
           </div>
           <div class="auth-tools">
             <IconButton label={nextThemeLabel} onClick={onToggleTheme}>
-              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+              {theme === 'dark' ? <Sun size={ICON_SIZE.md} /> : <Moon size={ICON_SIZE.md} />}
             </IconButton>
             <IconButton label={nextLocale.nativeName} onClick={onToggleLocale}>
-              <Globe size={16} />
+              <Globe size={ICON_SIZE.md} />
             </IconButton>
           </div>
         </header>
@@ -119,7 +119,7 @@ export function PinGate({
             label={showPin ? t.settings.hidePassword : t.settings.showPassword}
             onClick={() => setShowPin((v) => !v)}
           >
-            {showPin ? <EyeOff size={16} /> : <Eye size={16} />}
+            {showPin ? <EyeOff size={ICON_SIZE.md} /> : <Eye size={ICON_SIZE.md} />}
           </IconButton>
         </div>
 
@@ -131,7 +131,7 @@ export function PinGate({
 
         <div class="auth-actions">
           <Button type="submit" variant="primary" disabled={busy || lockSec > 0}>
-            <Lock size={14} />
+            <Lock size={ICON_SIZE.sm} />
             {busy ? t.auth.pinVerifying : t.auth.pinSubmit}
           </Button>
         </div>

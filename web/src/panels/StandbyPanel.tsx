@@ -10,7 +10,7 @@ import {
   putWeather,
   syncWeather,
 } from '../api';
-import { CloudSun, Image, RefreshCw, Save, Trash2, Upload } from '../components/Icons';
+import { CloudSun, Image, RefreshCw, Save, Trash2, Upload, ICON_SIZE } from '../components/Icons';
 import { Button, FileButton } from '../components/ui/Button';
 import { Card, CardFoot } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/Feedback';
@@ -334,8 +334,8 @@ export function StandbyPanel({
 
   const tabItems: TabItem<SubTab>[] = [
     { id: 'memo', label: t.standby.tabMemo },
-    { id: 'wallpaper', label: t.standby.tabWallpaper, icon: <Image size={13} /> },
-    { id: 'weather', label: t.weather.cardTitle, icon: <CloudSun size={13} /> },
+    { id: 'wallpaper', label: t.standby.tabWallpaper, icon: <Image size={ICON_SIZE.sm} /> },
+    { id: 'weather', label: t.weather.cardTitle, icon: <CloudSun size={ICON_SIZE.sm} /> },
   ];
 
   const ditherOptions = DITHER_ALGOS.map((value) => ({
@@ -419,7 +419,7 @@ export function StandbyPanel({
           </div>
           <CardFoot>
             <Button variant="primary" type="submit" disabled={busy || memoOver}>
-              <Save size={14} />
+              <Save size={ICON_SIZE.sm} />
               {busyAction === t.standby.memoSavingBtn ? busyAction : t.standby.memoSaveBtn}
             </Button>
             {busyAction && busyAction !== t.standby.memoSavingBtn && (
@@ -437,7 +437,7 @@ export function StandbyPanel({
               <canvas ref={canvasRef} />
             ) : (
               <EmptyState
-                icon={<Image size={22} />}
+                icon={<Image size={ICON_SIZE.lg} />}
                 title={t.standby.wallEmpty(width, height)}
                 hint={t.standby.wallEmptyHint}
               />
@@ -472,10 +472,10 @@ export function StandbyPanel({
               accept="image/*"
               onFiles={(files) => pickImage(files[0])}
             >
-              <Upload size={14} />
+              <Upload size={ICON_SIZE.sm} />
             </FileButton>
             <Button variant="danger" disabled={busy} onClick={handleClearWall}>
-              <Trash2 size={14} />
+              <Trash2 size={ICON_SIZE.sm} />
               {t.standby.wallClearBtn}
             </Button>
             <Button
@@ -483,7 +483,7 @@ export function StandbyPanel({
               disabled={busy || !packedWall}
               onClick={() => void handleUploadWall()}
             >
-              <Save size={14} />
+              <Save size={ICON_SIZE.sm} />
               {busyAction === t.standby.wallSavingBtn ? busyAction : t.standby.wallSaveBtn}
             </Button>
             {busyAction && (
@@ -545,11 +545,11 @@ export function StandbyPanel({
             </div>
             <CardFoot>
               <Button variant="secondary" type="button" disabled={busy} onClick={() => void handleSyncNow()}>
-                <RefreshCw size={14} />
+                <RefreshCw size={ICON_SIZE.sm} />
                 {busyAction === t.weather.syncingNowBtn ? busyAction : t.weather.syncNowBtn}
               </Button>
               <Button variant="primary" type="submit" disabled={busy}>
-                <Save size={14} />
+                <Save size={ICON_SIZE.sm} />
                 {busyAction === t.weather.savingSyncCfgBtn ? busyAction : t.weather.saveSyncCfgBtn}
               </Button>
             </CardFoot>
@@ -641,7 +641,7 @@ export function StandbyPanel({
             </div>
             <CardFoot>
               <Button variant="primary" type="submit" disabled={busy}>
-                <Save size={14} />
+                <Save size={ICON_SIZE.sm} />
                 {busyAction === t.weather.savingManualBtn ? busyAction : t.weather.manualSaveBtn}
               </Button>
             </CardFoot>

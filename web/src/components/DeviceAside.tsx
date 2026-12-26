@@ -2,7 +2,7 @@ import type { SystemActionName } from '../api';
 import type { SystemInfo } from '../generated/schema';
 import type { Messages } from '../i18n';
 import { formatBytes, formatUtcTime } from '../utils/format';
-import { Clock3, Eraser, LogOut, Moon, Power, RefreshCw, Trash2 } from './Icons';
+import { Clock3, Eraser, LogOut, Moon, Power, RefreshCw, Trash2, ICON_SIZE } from './Icons';
 import { Badge } from './ui/Feedback';
 
 export interface DeviceAsideProps {
@@ -97,7 +97,7 @@ export function DeviceAsideContent({
         <div class="aside-title">{t.overview.groupRoutine}</div>
         <div class="action-list">
           <button type="button" class="action-item" disabled={busy} onClick={onRefresh}>
-            <RefreshCw size={15} />
+            <RefreshCw size={ICON_SIZE.md} />
             <span>{t.common.refresh}</span>
           </button>
           <button
@@ -107,7 +107,7 @@ export function DeviceAsideContent({
             disabled={busy}
             onClick={onSyncTime}
           >
-            <Clock3 size={15} />
+            <Clock3 size={ICON_SIZE.md} />
             <span>{t.overview.syncTime}</span>
           </button>
           <button
@@ -116,7 +116,7 @@ export function DeviceAsideContent({
             disabled={busy}
             onClick={() => onAction('exitTransfer')}
           >
-            <LogOut size={15} />
+            <LogOut size={ICON_SIZE.md} />
             <span>{t.actions.exitTransfer}</span>
           </button>
           <button
@@ -125,7 +125,7 @@ export function DeviceAsideContent({
             disabled={busy}
             onClick={() => onAction('sleep')}
           >
-            <Moon size={15} />
+            <Moon size={ICON_SIZE.md} />
             <span>{t.actions.sleep}</span>
           </button>
         </div>
@@ -135,7 +135,7 @@ export function DeviceAsideContent({
         <div class="aside-title">{t.overview.groupMaintenance}</div>
         <div class="action-list">
           <button type="button" class="action-item" disabled={busy} onClick={onClearCache}>
-            <Trash2 size={15} />
+            <Trash2 size={ICON_SIZE.md} />
             <span>{t.actions.clearCache}</span>
           </button>
           <button
@@ -144,7 +144,7 @@ export function DeviceAsideContent({
             disabled={busy}
             onClick={() => onAction('storageClear')}
           >
-            <Eraser size={15} />
+            <Eraser size={ICON_SIZE.md} />
             <span>{t.actions.storageClear}</span>
           </button>
           <button
@@ -153,7 +153,7 @@ export function DeviceAsideContent({
             disabled={busy}
             onClick={() => onAction('reboot')}
           >
-            <Power size={15} />
+            <Power size={ICON_SIZE.md} />
             <span>{t.actions.reboot}</span>
           </button>
         </div>

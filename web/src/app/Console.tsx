@@ -5,7 +5,7 @@ import {
   syncSystemTime,
   type SystemActionName,
 } from '../api';
-import { CloudOff } from '../components/Icons';
+import { CloudOff, ICON_SIZE } from '../components/Icons';
 import { DeviceAside, DeviceAsideContent, type DeviceAsideProps } from '../components/DeviceAside';
 import { PageHeader, MobileHeader, MobileTabs, Sidebar } from '../components/Shell';
 import { Button } from '../components/ui/Button';
@@ -251,7 +251,7 @@ export function Console({
 
           {!online && (
             <Banner
-              icon={<CloudOff size={15} />}
+              icon={<CloudOff size={ICON_SIZE.md} />}
               action={
                 <Button variant="ghost" size="sm" onClick={() => void refresh()}>
                   {t.common.refresh}

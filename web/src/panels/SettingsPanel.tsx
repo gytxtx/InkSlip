@@ -8,7 +8,7 @@ import {
   scanWifi,
   setActiveWifi,
 } from '../api';
-import { RotateCcw, Save } from '../components/Icons';
+import { RotateCcw, Save, ICON_SIZE } from '../components/Icons';
 import { Button } from '../components/ui/Button';
 import { Card, CardFoot } from '../components/ui/Card';
 import { Badge } from '../components/ui/Feedback';
@@ -309,7 +309,7 @@ export function SettingsPanel({
           title={t.settings.resetCfmMsg}
           onClick={handleReset}
         >
-          <RotateCcw size={14} />
+          <RotateCcw size={ICON_SIZE.sm} />
           {resetting ? t.settings.resettingBtn : t.settings.resetBtn}
         </Button>
         {dirtyCount > 0 && (
@@ -329,7 +329,7 @@ export function SettingsPanel({
           title={errorCount > 0 ? t.settings.fixErrors(errorCount) : undefined}
           onClick={() => void handleSave()}
         >
-          <Save size={14} />
+          <Save size={ICON_SIZE.sm} />
           {saving ? t.settings.savingBtn : t.settings.saveBtn}
         </Button>
       </CardFoot>

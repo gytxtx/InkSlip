@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
-import { AlertTriangle, Check, Info, X } from '../Icons';
+import { AlertTriangle, Check, Info, X, ICON_SIZE } from '../Icons';
 import type { ConfirmState, ToastMessage } from '../../types';
 import { Button, IconButton } from './Button';
 
@@ -85,7 +85,7 @@ export function Dialog({
         <header class="dialog-head">
           <h2>{title}</h2>
           <IconButton label={closeLabel} onClick={onClose} disabled={busy}>
-            <X size={16} />
+            <X size={ICON_SIZE.md} />
           </IconButton>
         </header>
         <div class="dialog-body">{children}</div>
@@ -154,10 +154,10 @@ export function Toast({
       role={toast.tone === 'err' ? 'alert' : 'status'}
       aria-live="polite"
     >
-      <Icon size={15} />
+      <Icon size={ICON_SIZE.md} />
       <span>{toast.text}</span>
       <button type="button" aria-label={closeLabel} onClick={onClose}>
-        <X size={14} />
+        <X size={ICON_SIZE.sm} />
       </button>
     </div>
   );

@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
   Sun,
   Type,
+  ICON_SIZE,
 } from './Icons';
 import { IconButton } from './ui/Button';
 
@@ -23,11 +24,11 @@ export interface NavItem {
 
 export function buildNavItems(t: Messages): NavItem[] {
   return [
-    { id: 'files', label: t.nav.files, icon: <Folder size={17} /> },
-    { id: 'fonts', label: t.nav.fonts, icon: <Type size={17} /> },
-    { id: 'standby', label: t.nav.standby, icon: <Image size={17} /> },
-    { id: 'device', label: t.nav.device, icon: <Cpu size={17} /> },
-    { id: 'settings', label: t.nav.settings, icon: <Settings2 size={17} /> },
+    { id: 'files', label: t.nav.files, icon: <Folder size={ICON_SIZE.md} /> },
+    { id: 'fonts', label: t.nav.fonts, icon: <Type size={ICON_SIZE.md} /> },
+    { id: 'standby', label: t.nav.standby, icon: <Image size={ICON_SIZE.md} /> },
+    { id: 'device', label: t.nav.device, icon: <Cpu size={ICON_SIZE.md} /> },
+    { id: 'settings', label: t.nav.settings, icon: <Settings2 size={ICON_SIZE.md} /> },
   ];
 }
 
@@ -87,15 +88,15 @@ export function Sidebar({
 
       <div class="side-foot">
         <button type="button" class="nav-item" onClick={onToggleTheme}>
-          {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+          {theme === 'dark' ? <Sun size={ICON_SIZE.md} /> : <Moon size={ICON_SIZE.md} />}
           <span>{nextThemeLabel(theme, t)}</span>
         </button>
         <button type="button" class="nav-item" onClick={onToggleLocale}>
-          <Globe size={15} />
+          <Globe size={ICON_SIZE.md} />
           <span>{nextLocaleLabel(locale)}</span>
         </button>
         <button type="button" class="nav-item" onClick={onLock}>
-          <Lock size={15} />
+          <Lock size={ICON_SIZE.md} />
           <span>{t.auth.lockSession}</span>
         </button>
       </div>
@@ -132,16 +133,16 @@ export function MobileHeader({
       </div>
       <div class="mobile-actions">
         <IconButton label={t.overview.quickActions} onClick={onOpenQuick}>
-          <SlidersHorizontal size={17} />
+          <SlidersHorizontal size={ICON_SIZE.md} />
         </IconButton>
         <IconButton label={nextThemeLabel(theme, t)} onClick={onToggleTheme}>
-          {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+          {theme === 'dark' ? <Sun size={ICON_SIZE.md} /> : <Moon size={ICON_SIZE.md} />}
         </IconButton>
         <IconButton label={nextLocaleLabel(locale)} onClick={onToggleLocale}>
-          <Globe size={17} />
+          <Globe size={ICON_SIZE.md} />
         </IconButton>
         <IconButton label={t.auth.lockSession} onClick={onLock}>
-          <Lock size={17} />
+          <Lock size={ICON_SIZE.md} />
         </IconButton>
       </div>
     </header>

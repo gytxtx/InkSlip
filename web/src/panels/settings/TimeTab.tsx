@@ -1,4 +1,4 @@
-import { Clock3 } from '../../components/Icons';
+import { Clock3, ICON_SIZE } from '../../components/Icons';
 import { Button } from '../../components/ui/Button';
 import { FieldGroup, SelectField, TextField, ToggleField } from '../../components/ui/Form';
 import type { PublicConfig } from '../../generated/schema';
@@ -46,7 +46,7 @@ export function TimeTab({ t, draft, setField, errors }: SettingsFormProps) {
           />
           <span class="input-suffix input-suffix--standalone">{t.settings.unitMinutes}</span>
           <Button title={t.settings.useBrowserTz} onClick={applyBrowserTimezone}>
-            <Clock3 size={14} />
+            <Clock3 size={ICON_SIZE.sm} />
             {t.settings.useBrowserTz}
           </Button>
         </div>

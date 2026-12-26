@@ -405,6 +405,7 @@ ICON_TUNING: Dict[Tuple[int, str], IconTune] = {
         pixel_add=((15, 4),),  # Uniform 2px top cap on slanted 4th book spine
     ),
     (20, "kBookmark20"): IconTune(scale_boost=1.06, radius=0.89),
+    (20, "kMoon20"): IconTune(scale_boost=1.06, radius=0.93, hint_x=False, hint_y=False),
     (20, "kBookmarkCheck20"): IconTune(
         scale_boost=1.06, radius=0.89,
         pixel_del=(
@@ -846,6 +847,7 @@ def get_icon_specs() -> List[Tuple[str, int, List[Tuple[str, str]]]]:
         ("kBook20", "library"),
         ("kBookmark20", "bookmark"),
         ("kBookmarkCheck20", "bookmark-check"),
+        ("kMoon20", "moon"),
     ]
     spec_16 = [
         ("kFolder16", "folder"),

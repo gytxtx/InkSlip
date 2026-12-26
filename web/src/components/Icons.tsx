@@ -42,3 +42,15 @@ export {
   Wifi,
   X,
 } from 'lucide-preact';
+
+// Shared icon sizes (px). Keep usage aligned with surrounding context:
+// - `xs` (12): inline badges, sort indicators, and compact inline hints
+// - `sm` (14): buttons, tabs, toasts, and secondary inline actions
+// - `md` (16): icon buttons, nav items, list rows, cards, dialogs, and inputs
+// - `lg` (20): prominent empty-state illustrations
+export const ICON_SIZE = {
+  xs: 12,
+  sm: 14,
+  md: 16,
+  lg: 20,
+} as const;

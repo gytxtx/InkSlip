@@ -167,7 +167,7 @@ void ReaderScreen::ReaderMenuOverlay::render(gfx::Canvas& canvas, const gfx::Fon
         gfx::icons::kProgress20,
         gfx::icons::kLayout20,
         gfx::icons::kBook20,
-        gfx::icons::kMoon16,
+        gfx::icons::kMoon20,
         bookmarked ? gfx::icons::kBookmarkCheck20 : gfx::icons::kBookmark20,
     };
     const int16_t gap = viewport.w >= 360 ? 6 : 3;
@@ -179,7 +179,7 @@ void ReaderScreen::ReaderMenuOverlay::render(gfx::Canvas& canvas, const gfx::Fon
         const int16_t x0 = static_cast<int16_t>(marginX + (static_cast<int32_t>(i) * spanW) / kItemCount);
         const int16_t x1 = static_cast<int16_t>(marginX + (static_cast<int32_t>(i + 1u) * spanW) / kItemCount - gap);
         const core::Rect trRect{x0, tileY, static_cast<int16_t>(x1 > x0 ? x1 - x0 : 1), tileH};
-        uikit::drawModeTile(canvas, font, trRect, icons20[i], i == 4 ? 16u : 20u, labels[i], i == focus_);
+        uikit::drawModeTile(canvas, font, trRect, icons20[i], 20u, labels[i], i == focus_);
     }
 }
 

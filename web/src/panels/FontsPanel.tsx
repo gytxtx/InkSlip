@@ -6,7 +6,7 @@ import {
   uploadFsFile,
 } from '../api';
 import { apiErrorText } from '../utils/errors';
-import { Check, RefreshCw, Type, Upload } from '../components/Icons';
+import { Check, RefreshCw, Type, Upload, ICON_SIZE } from '../components/Icons';
 import { Button, FileButton, IconButton } from '../components/ui/Button';
 import { Card, CardHead } from '../components/ui/Card';
 import { Badge, EmptyState, ProgressBar } from '../components/ui/Feedback';
@@ -110,7 +110,7 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
       <CardHead
         title={t.fonts.title}
         description={t.fonts.desc}
-        icon={<Type size={15} />}
+        icon={<Type size={ICON_SIZE.md} />}
         actions={
           <>
             <FileButton
@@ -120,13 +120,13 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
               disabled={busy}
               onFiles={(files) => void handleUpload(files)}
             >
-              <Upload size={14} />
+              <Upload size={ICON_SIZE.sm} />
             </FileButton>
             <Button disabled={busy} onClick={handleInstallSystem}>
               {t.fonts.installSystem}
             </Button>
             <IconButton label={t.common.refresh} onClick={() => void refresh()} disabled={loading}>
-              <RefreshCw size={15} />
+              <RefreshCw size={ICON_SIZE.md} />
             </IconButton>
           </>
         }
@@ -144,7 +144,7 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
 
       {entries.length === 0 ? (
         <EmptyState
-          icon={<Type size={22} />}
+          icon={<Type size={ICON_SIZE.lg} />}
           title={loading ? t.fonts.loading : t.fonts.empty}
         />
       ) : (
@@ -155,7 +155,7 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
             return (
               <div class="row row--font" key={entry.path}>
                 <div class="row-name">
-                  <Type size={16} class={entry.valid ? 'row-icon' : 'row-icon--muted'} />
+                  <Type size={ICON_SIZE.md} class={entry.valid ? 'row-icon' : 'row-icon--muted'} />
                   <span class="row-body">
                     <span class="row-title">{entry.path}</span>
                     <span class="row-meta">{formatBytes(entry.size)}</span>
@@ -168,7 +168,7 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
                 <span class="row-size">{formatBytes(entry.size)}</span>
                 <div class="row-actions">
                   {isActive ? (
-                    <Badge icon={<Check size={12} />}>{t.fonts.activeReading}</Badge>
+                    <Badge icon={<Check size={ICON_SIZE.xs} />}>{t.fonts.activeReading}</Badge>
                   ) : (
                     <Button
                       size="sm"
@@ -179,7 +179,7 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
                     </Button>
                   )}
                   {isActiveUi ? (
-                    <Badge icon={<Check size={12} />}>{t.fonts.activeUi}</Badge>
+                    <Badge icon={<Check size={ICON_SIZE.xs} />}>{t.fonts.activeUi}</Badge>
                   ) : (
                     <Button
                       size="sm"

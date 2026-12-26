@@ -28,6 +28,7 @@ import {
   Trash2,
   Upload,
   X,
+  ICON_SIZE,
 } from '../components/Icons';
 import { Button, FileButton, IconButton } from '../components/ui/Button';
 import { CardFoot } from '../components/ui/Card';
@@ -129,8 +130,8 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
   }
 
   function renderSortIcon(key: SortKey) {
-    if (sortBy !== key) return <ArrowUpDown size={12} />;
-    return sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />;
+    if (sortBy !== key) return <ArrowUpDown size={ICON_SIZE.xs} />;
+    return sortDir === 'asc' ? <ArrowUp size={ICON_SIZE.xs} /> : <ArrowDown size={ICON_SIZE.xs} />;
   }
 
   function rootLabel(root: string): string {
@@ -351,7 +352,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
     return {
       id: root,
       label: rootLabel(root),
-      icon: isSdPartitionPath(root) ? <HardDrive size={13} /> : <Folder size={13} />,
+      icon: isSdPartitionPath(root) ? <HardDrive size={ICON_SIZE.sm} /> : <Folder size={ICON_SIZE.sm} />,
       title: root,
     };
   });
@@ -383,7 +384,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
                   setPathEditing(false);
                 }}
               >
-                <ArrowLeft size={14} />
+                <ArrowLeft size={ICON_SIZE.sm} />
                 <input
                   aria-label={dir}
                   value={pathInput}
@@ -414,7 +415,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
                   </div>
                 )}
                 <IconButton label={dir} onClick={() => setPathEditing(true)}>
-                  <Pencil size={13} />
+                  <Pencil size={ICON_SIZE.sm} />
                 </IconButton>
               </>
             )}
@@ -427,24 +428,24 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
               multiple
               onFiles={(files) => void uploadList(files)}
             >
-              <Upload size={14} />
+              <Upload size={ICON_SIZE.sm} />
             </FileButton>
             <IconButton label={t.files.newFolder} onClick={() => setMkdirOpen(true)}>
-              <FolderPlus size={16} />
+              <FolderPlus size={ICON_SIZE.md} />
             </IconButton>
             <IconButton
               label={t.common.refresh}
               onClick={() => void refresh(dir)}
               disabled={loading}
             >
-              <RefreshCw size={15} />
+              <RefreshCw size={ICON_SIZE.md} />
             </IconButton>
           </div>
         </div>
 
         <div class="files-row">
           <div class="search-field">
-            <Search size={14} />
+            <Search size={ICON_SIZE.sm} />
             <input
               ref={searchRef}
               value={query}
@@ -454,7 +455,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
             />
             {query && (
               <IconButton label={t.aria.clearSearch} onClick={() => setQuery('')}>
-                <X size={14} />
+                <X size={ICON_SIZE.sm} />
               </IconButton>
             )}
           </div>
@@ -495,7 +496,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
 
       {filtered.length === 0 ? (
         <EmptyState
-          icon={<Folder size={22} />}
+          icon={<Folder size={ICON_SIZE.lg} />}
           title={loading ? t.files.readingDir : query ? t.files.noMatch : t.files.emptyDir}
         />
       ) : (
@@ -515,9 +516,9 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
                   }
                 >
                   {entry.isDir ? (
-                    <Folder size={16} class="row-icon" />
+                    <Folder size={ICON_SIZE.md} class="row-icon" />
                   ) : (
-                    <FileText size={16} class="row-icon--muted" />
+                    <FileText size={ICON_SIZE.md} class="row-icon--muted" />
                   )}
                   <span class="row-body">
                     <span class="row-title">{entry.name}</span>
@@ -531,7 +532,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
                       label={t.library.manageBookmarks}
                       onClick={() => void handleInspectBook(entry)}
                     >
-                      <BookOpen size={15} />
+                      <BookOpen size={ICON_SIZE.md} />
                     </IconButton>
                   )}
                   {!entry.isDir && (
@@ -539,14 +540,14 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
                       label={t.files.actDownload}
                       onClick={() => void handleDownload(entry)}
                     >
-                      <Download size={15} />
+                      <Download size={ICON_SIZE.md} />
                     </IconButton>
                   )}
                   <IconButton label={t.files.actRename} onClick={() => openRename(entry)}>
-                    <Pencil size={15} />
+                    <Pencil size={ICON_SIZE.md} />
                   </IconButton>
                   <IconButton label={t.files.actPurge} danger onClick={() => handleDelete(entry)}>
-                    <Trash2 size={15} />
+                    <Trash2 size={ICON_SIZE.md} />
                   </IconButton>
                 </div>
                 <div class="row-actions row-actions--mobile">
@@ -554,7 +555,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
                     label={`${t.files.moreActions} - ${entry.name}`}
                     onClick={() => setActionEntry(entry)}
                   >
-                    <MoreHorizontal size={17} />
+                    <MoreHorizontal size={ICON_SIZE.md} />
                   </IconButton>
                 </div>
               </div>
@@ -585,7 +586,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
                   void handleInspectBook(target);
                 }}
               >
-                <BookOpen size={16} />
+                <BookOpen size={ICON_SIZE.md} />
                 <span>{t.library.manageBookmarks}</span>
               </button>
             )}
@@ -599,7 +600,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
                   void handleDownload(target);
                 }}
               >
-                <Download size={16} />
+                <Download size={ICON_SIZE.md} />
                 <span>{t.files.actDownload}</span>
               </button>
             )}
@@ -612,7 +613,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
                 openRename(target);
               }}
             >
-              <Pencil size={16} />
+              <Pencil size={ICON_SIZE.md} />
               <span>{t.files.actRename}</span>
             </button>
             <button
@@ -624,7 +625,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
                 handleDelete(target);
               }}
             >
-              <Trash2 size={16} />
+              <Trash2 size={ICON_SIZE.md} />
               <span>{t.files.actPurge}</span>
             </button>
           </div>
@@ -696,7 +697,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
                 class="push"
                 onClick={() => handleResetBookState(bookState)}
               >
-                <Trash2 size={14} />
+                <Trash2 size={ICON_SIZE.sm} />
                 {t.library.resetProgress}
               </Button>
               <Button onClick={() => setBookState(null)}>{t.common.close}</Button>
