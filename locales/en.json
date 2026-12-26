@@ -38,10 +38,10 @@
         "off": "Off",
         "auto": "Auto",
         "run": "Run",
-        "minutesFmt": "%u m",
+        "minutesFmt": "%u min",
         "secondsFmt": "%u s",
-        "pagesFmt": "%u p",
-        "everyPagesFmt": "every %u p",
+        "pagesFmt": "%u pages",
+        "everyPagesFmt": "Every %u pg",
         "fontSizeFmt": "%u px"
       },
       "launcher": {
@@ -59,51 +59,52 @@
         "mark": "Mark",
         "marked": "Marked",
         "typeShort": "Layout",
-        "scanning": "Scanning",
-        "noChapter": "No chapter",
-        "bookmarked": "Bookmarked",
+        "scanning": "Scanning TOC",
+        "noChapter": "Detecting chapters",
+        "bookmarked": "Bookmark saved",
         "bookmarkRemoved": "Bookmark removed",
-        "bookmarkFull": "Bookmarks full",
+        "bookmarkFull": "Bookmark limit reached (16)",
         "type": "Typography",
         "books": "Books",
         "tocShort": "TOC",
         "chaptersTitle": "Chapters",
-        "noChapters": "No chapters detected",
-        "scanningChaptersFmt": "Scanning chapters %u%%",
+        "noChapters": "No chapter headings found",
+        "scanningChaptersFmt": "Scanning TOC %u%%",
         "jumpPercent": "Jump by Progress",
         "jumpPage": "Jump to Page",
         "bookmarksTitle": "Bookmarks",
         "noBookmarks": "No bookmarks",
         "jumpPercentDoneFmt": "Jumped to %u%%",
-        "jumpPageDoneFmt": "Jumped to P.%u",
+        "jumpPageDoneFmt": "Now on page %u",
         "bookInfo": "Book Info",
         "encoding": "Encoding",
         "encodingAuto": "Auto Detect",
         "encodingUtf8": "UTF-8",
         "encodingUtf16Le": "UTF-16LE",
         "encodingUtf16Be": "UTF-16BE",
-        "encodingApplied": "Encoding applied",
-        "encodingInvalid": "Invalid text encoding",
-        "encodingBinary": "Likely binary file",
+        "encodingApplied": "Text encoding updated",
+        "encodingInvalid": "Unsupported or invalid encoding",
+        "encodingBinary": "Binary file cannot be read",
         "encodingUnsupported": "UTF-32 unsupported",
         "noBookOpen": "No book open",
         "noBookHint": "Hold Right to browse files",
-        "emptyBook": "Empty book",
-        "firstPage": "First page",
-        "endOfBook": "End of book",
+        "emptyBook": "Book is empty",
+        "firstPage": "Already at first page",
+        "endOfBook": "Already at last page",
         "indexingPrev": "Indexing previous pages",
-        "rebuildingPrev": "Rebuilding previous pages",
+        "rebuildingPrev": "Rebuilding previous index",
         "indexingFmt": "Indexing  %u%%",
-        "autoTurnStopped": "Auto turn stopped",
-        "autoTurnCapReached": "Auto turn paused (30m cap)",
-        "readingTimeLabel": "Reading",
-        "limit": "First 64 chapters only",
-        "noAdjacent": "No adjacent chapter",
+        "autoTurnStopped": "Auto turn off",
+        "autoTurnCapReached": "Auto turn paused after 30 min",
+        "readingTimeLabel": "Session",
+        "limit": "Only first 64 chapters indexed",
+        "noAdjacent": "At chapter boundary",
         "jumpWaitFmt": "Index %u / %u  Back cancels",
-        "jumpPastEnd": "Page beyond end",
-        "turnFmt": "Auto turn %u s",
+        "jumpPastEnd": "Target page past end",
+        "turnFmt": "Auto turn: %u s/page",
         "prevChapter": "Prev Chapter",
-        "nextChapter": "Next Chapter"
+        "nextChapter": "Next Chapter",
+        "chapterScanBusy": "Scanning TOC, retry soon"
       },
       "files": {
         "title": "Files",
@@ -113,11 +114,11 @@
         "useFont": "Use as Reading Font",
         "useUiFont": "Use as UI Font",
         "deleteTitle": "Delete File",
-        "deleteMsg": "Delete selected file?",
+        "deleteMsg": "Delete this file permanently?",
         "deleted": "File deleted",
-        "fontActivated": "Reading font activated",
-        "uiFontActivated": "UI font activated",
-        "emptyDir": "Empty directory",
+        "fontActivated": "Reading font enabled",
+        "uiFontActivated": "UI font enabled",
+        "emptyDir": "This folder is empty",
         "dirTag": "Dir",
         "hintBackUp": "Back: Up",
         "tagReading": "Reading",
@@ -127,12 +128,14 @@
         "fontsDir": "Fonts",
         "sdPartitionFmt": "SD Partition %u",
         "sdRemoved": "SD card removed",
-        "sdUnsupportedFs": "Unsupported format",
-        "sdExfat": "exFAT unsupported",
-        "sdMountFailed": "Mount failed",
-        "sdLimitExceeded": "Partition limit exceeded",
-        "sdIgnoredExtra": "Only the first 4 partitions are supported",
-        "sdTableUnsupported": "Unsupported partition table"
+        "sdUnsupportedFs": "Unsupported SD file system",
+        "sdExfat": "exFAT is not supported",
+        "sdMountFailed": "Failed to mount SD card",
+        "sdLimitExceeded": "Too many SD partitions",
+        "sdIgnoredExtra": "Only first 4 partitions used",
+        "sdTableUnsupported": "Unsupported SD partition table",
+        "openFailed": "Cannot open file (unsupported or unreadable)",
+        "openDirFailed": "Folder unavailable (SD removed?)"
       },
       "clock": {
         "title": "Clock",
@@ -144,20 +147,33 @@
         "title": "Weather",
         "noData": "No weather data",
         "syncHint": "Sync weather in TransferMode",
-        "humiFmt": "RH %u%%"
+        "humiFmt": "RH %u%%",
+        "manualSynced": "Weather synced to cache",
+        "errDisabled": "Online sync is disabled",
+        "errMissingConfig": "Weather config incomplete",
+        "errHttps": "HTTPS weather URL unsupported",
+        "errNoWifi": "Wi-Fi SSID not configured",
+        "errWifiTimeout": "Wi-Fi connection timed out",
+        "errHttpConnect": "Weather server unreachable",
+        "errHttpStatus": "Weather HTTP error status",
+        "errHttpTimeout": "Weather server timed out",
+        "errTooLarge": "Weather response too large",
+        "errParse": "Weather parse failed",
+        "errStorage": "Weather cache write failed",
+        "errCanceled": "Weather sync canceled"
       },
       "transfer": {
         "title": "TransferMode",
         "lanLabel": "LAN",
         "apLabel": "AP",
         "pinLabel": "PIN",
-        "switchHint": "Short: QR  Hold Back: Exit",
-        "backHint": "Hold Back: Stop and exit",
-        "connecting": "Connecting Wi-Fi...",
-        "startFailed": "Wi-Fi start failed",
-        "qrWifi": "AP 1/2 Wi-Fi",
-        "qrWebAp": "AP 2/2 API URL",
-        "qrWebSta": "LAN API URL"
+        "switchHint": "Short: next QR  Hold Back: exit",
+        "backHint": "Hold Back to stop and exit",
+        "connecting": "Connecting to Wi-Fi...",
+        "startFailed": "Wi-Fi failed to start. Reboot to retry",
+        "qrWifi": "Wi-Fi QR (1/2)",
+        "qrWebAp": "Web URL QR (2/2)",
+        "qrWebSta": "LAN Web URL"
       },
       "settings": {
         "title": "Settings",
@@ -201,10 +217,10 @@
         "resetConfig": "Reset Defaults",
         "orientLand": "Landscape",
         "orientPort": "Portrait",
-        "layoutStd": "Std (6L)",
-        "layoutCmp": "Cmp (7L)",
-        "layoutCmf": "Cmf (5L)",
-        "layoutLrg": "Lrg (4L)",
+        "layoutStd": "Standard (6 lines)",
+        "layoutCmp": "Compact (7 lines)",
+        "layoutCmf": "Relaxed (5 lines)",
+        "layoutLrg": "Large (4 lines)",
         "wordKeep": "Keep",
         "wordSplit": "Split",
         "quickSleep": "Standby",
@@ -225,8 +241,8 @@
         "day": "UTC day",
         "hour": "UTC hour",
         "minute": "UTC minute",
-        "synced": "Time set",
-        "syncFailed": "Time or RTC write failed",
+        "synced": "RTC clock synced",
+        "syncFailed": "Clock sync failed (RTC error)",
         "barClock": "Bar time",
         "barStorage": "Bar storage",
         "barNetwork": "Bar network",
@@ -239,13 +255,12 @@
         "standbyMemo": "Memo Slip",
         "standbyWallpaper": "Wallpaper",
         "storageClearTitle": "Storage Clear",
-        "storageClearMsg": "Clear panel pure white and sleep?",
+        "storageClearMsg": "Clear panel white and enter deep sleep",
         "storageClearOk": "Clear",
         "resetTitle": "Reset Defaults",
-        "resetMsg": "Reset settings? Keeps lang/Wi-Fi/pos",
+        "resetMsg": "Reset settings? Keeps language, Wi-Fi, progress",
         "resetOk": "Reset",
-        "cacheCleared": "Cache cleared",
-        "defaultsRestored": "Defaults restored",
+        "defaultsRestored": "Default settings saved and applied",
         "sdEnabled": "MicroSD",
         "sdMaxFreq": "SD max speed",
         "sdFreq4MHz": "4 MHz",
@@ -254,14 +269,17 @@
         "fileManagerMode": "File manager",
         "fmDirectory": "Directory",
         "fmSimple": "Simple",
-        "showSystemFiles": "System files"
+        "showSystemFiles": "System files",
+        "cacheClearFailed": "Cache clear failed",
+        "manualCleanDone": "Full refresh triggered",
+        "cacheCleared": "Cache cleanup done"
       },
       "standby": {
         "header": "InkSlip  Standby",
-        "wakeHint": "Press Left (Reset) key to wake",
-        "noRecentBook": "No recent book",
-        "lowBatTitle": "Low Battery Sleep",
-        "lowBatMsg": "Battery < 3.3V, charge via USB",
+        "wakeHint": "Press Left (Reset) to wake",
+        "noRecentBook": "No recent reading record",
+        "lowBatTitle": "Low Battery Standby",
+        "lowBatMsg": "Battery below 3.3V. Charge now.",
         "memoDefaultTitle": "Memo Slip"
       },
       "device": {
@@ -286,8 +304,8 @@
         "periphRtc": "RTC",
         "periphTemp": "Temp/Humi",
         "periphAdc": "Battery ADC",
-        "present": "Yes",
-        "absent": "No",
+        "present": "Present",
+        "absent": "Absent",
         "cardPresent": "Mounted",
         "cardAbsent": "Absent",
         "fwVersion": "Firmware",
@@ -300,9 +318,9 @@
         "maxBlock": "Largest Block",
         "minHeap": "Min Free Heap",
         "stackFree": "Stack Free",
-        "partialRef": "Partial Ref.",
-        "fullRef": "Full Ref.",
-        "cmdOverflow": "Cmd Overflow",
+        "partialRef": "Partial Refreshes",
+        "fullRef": "Full Refreshes",
+        "cmdOverflow": "Command Overflows",
         "fontReading": "Read Font",
         "fontUi": "UI Font",
         "defaultFont": "Default Font",
@@ -320,16 +338,16 @@
         "fmtBytesMb": "%.1f / %.1f MB",
         "fmtDurHms": "%uh %02um",
         "fmtDurMs": "%um %02us",
-        "panelFail": "Panel Errors"
+        "panelFail": "Panel Failures"
       },
       "error": {
-        "saveFailed": "Save failed - check storage",
-        "deleteFailed": "Delete failed - close active book",
-        "readError": "Read error - storage unavailable",
+        "saveFailed": "Save failed: storage write error",
+        "deleteFailed": "Cannot delete: book is open",
+        "readError": "Read failed: storage unavailable",
         "readErrorHint": "Press Back or Home to recover",
-        "stackFull": "Screen stack full",
-        "sleepAborted": "Save failed - sleep aborted",
-        "standbyFailed": "Sleep failed - retry"
+        "stackFull": "Screen stack full. Go back first",
+        "sleepAborted": "Sleep aborted: progress not saved",
+        "standbyFailed": "Failed to enter standby. Retry"
       }
     },
     "weekdays": [
@@ -421,15 +439,15 @@
       "appSubtitle": "E-Paper Reader Console",
       "switchToLight": "Light mode",
       "switchToDark": "Dark mode",
-      "refresh": "Refresh",
+      "refresh": "Refresh Status",
       "cancel": "Cancel",
       "confirm": "Confirm",
       "save": "Save",
       "close": "Close",
       "off": "Off",
-      "loading": "Loading...",
-      "connError": "Cannot reach device. Check Wi-Fi connection.",
-      "actionFail": "Action failed. Please try again."
+      "loading": "Working...",
+      "connError": "Cannot reach device. Check that you are on its hotspot or LAN Wi-Fi.",
+      "actionFail": "Action failed. Check the device connection and try again."
     },
     "auth": {
       "pinTitle": "Pair Device",
@@ -461,17 +479,17 @@
       "groupRoutine": "Routine",
       "groupMaintenance": "Maintenance & Power",
       "descDevice": "Inspect device status and the live screen, and upgrade firmware on supported boards.",
-      "modeLan": "LAN",
-      "modeAp": "Hotspot",
-      "modeConnecting": "Connecting",
-      "modeOff": "Off",
+      "modeLan": "Connected to LAN",
+      "modeAp": "Hotspot (AP)",
+      "modeConnecting": "Connecting...",
+      "modeOff": "Wi-Fi off",
       "syncTime": "Sync Time",
       "syncTimeHint": "Write browser UTC time to the device clock",
-      "timeSynced": "Time synced",
-      "timeFail": "Time sync failed. Please retry.",
-      "online": "Connected",
+      "timeSynced": "Device clock synced to current UTC time",
+      "timeFail": "Time sync failed. Please try again.",
+      "online": "Online",
       "transferMode": "TransferMode",
-      "offline": "Disconnected",
+      "offline": "Offline",
       "clock": "Device Clock",
       "board": "Board",
       "display": "Display",
@@ -495,28 +513,37 @@
           "m:number"
         ],
         "template": "{m}m"
+      },
+      "syncingTime": "Syncing UTC time...",
+      "refreshingDevice": "Refreshing device status...",
+      "actionBusy": {
+        "params": [
+          "label:string"
+        ],
+        "template": "Running: {label}"
       }
     },
     "screen": {
       "title": "Live Screen",
       "refresh": "Refresh Screen",
       "exportPng": "Export PNG",
-      "unavailable": "Framebuffer unavailable",
+      "unavailable": "Failed to read framebuffer. Check the connection and retry.",
       "savedPng": "Saved screen screenshot PNG",
       "hint": "Captures the live 1-bit framebuffer from the device with PNG export.",
-      "empty": "Click Refresh Screen to capture the current device display"
+      "empty": "Click \"Refresh Screen\" to capture the current display",
+      "refreshing": "Reading screen framebuffer..."
     },
     "actions": {
       "exitTransfer": "Exit Transfer",
       "sleep": "Enter Standby",
-      "storageClear": "Storage Clear",
+      "storageClear": "Storage Clear (Deep Sleep)",
       "reboot": "Reboot Device",
-      "clearCache": "Clear PageIndex",
+      "clearCache": "Clear PageIndex Cache",
       "cfmClearCacheTitle": "Clear PageIndex Cache",
       "cfmClearCacheMsg": "Clears cached pagination indexes in /var/cache/idx. Books and reading progress are kept. Continue?",
-      "clearCacheOk": "Cache clear queued on device",
-      "disconnectNote": "Device executing command. Wi-Fi will disconnect shortly.",
-      "fail": "Failed to send command. Check connection.",
+      "clearCacheOk": "Clear command sent. Device is deleting PageIndex files.",
+      "disconnectNote": "Command accepted. The device is disconnecting Wi-Fi shortly.",
+      "fail": "Command failed to send. The device may be offline.",
       "cfmExitTitle": "Exit TransferMode",
       "cfmExitMsg": "The device will turn off Wi-Fi and leave TransferMode. This page will disconnect. Continue?",
       "cfmSleepTitle": "Enter Standby",
@@ -524,10 +551,17 @@
       "cfmStorageClearTitle": "Storage Clear",
       "cfmStorageClearMsg": "Refresh the panel pure white and enter deep sleep for long-term unpowered storage. Continue?",
       "cfmRebootTitle": "Reboot Device",
-      "cfmRebootMsg": "Progress will be saved and the device will restart immediately. Continue?"
+      "cfmRebootMsg": "Progress will be saved and the device will restart immediately. Continue?",
+      "clearingCache": "Clearing page index cache...",
+      "executing": "Running command...",
+      "busyExitTransfer": "Exiting TransferMode...",
+      "busySleep": "Saving and entering standby...",
+      "busyStorageClear": "Clearing screen white for deep sleep...",
+      "busyReboot": "Rebooting device...",
+      "actionAccepted": "Command sent. The device is carrying it out now."
     },
     "weather": {
-      "cardTitle": "Outdoor Weather Cache",
+      "cardTitle": "Weather",
       "lblCity": "City",
       "phCity": "e.g. Shanghai",
       "lblCond": "Condition",
@@ -535,19 +569,101 @@
       "lblMin": "Low (°C)",
       "lblMax": "High (°C)",
       "lblHumi": "Humidity (%)",
-      "hint": "Pushes weather data immediately to the device weather view.",
-      "syncBtn": "Sync Weather to Device",
-      "syncOk": "Weather synced to device",
-      "syncFail": "Weather sync failed. Please retry."
+      "hint": "Write manual values directly into the device WeatherSnapshot cache (persisted).",
+      "syncBtn": "Push Manual Weather",
+      "syncOk": "Weather written to device cache",
+      "syncFail": "Failed to write weather. Check values and connection.",
+      "indoorLabel": "Indoor sensor",
+      "indoorUnsupported": "No temp/humidity sensor",
+      "indoorInvalid": "No valid reading yet",
+      "syncLabel": "Online sync",
+      "syncIdle": "Not synced yet",
+      "syncSyncing": "Syncing weather in background...",
+      "syncOkState": "Last sync succeeded",
+      "syncErrState": "Last sync failed",
+      "syncStale": "Data is stale",
+      "syncLastSuccess": "Last success",
+      "syncCfgTitle": "Automatic Online Weather Sync",
+      "lblAutoSync": "Sync weather automatically when online",
+      "hintAutoSync": "Fetches outdoor weather over Wi-Fi STA from the selected provider at the chosen interval.",
+      "lblProvider": "Weather Provider",
+      "providerSeniverse": "Seniverse (HTTP)",
+      "providerAmap": "AMap Weather (HTTP)",
+      "providerCustom": "Custom HTTP JSON endpoint",
+      "lblSyncInterval": "Auto Sync Interval",
+      "intervalMin": {
+        "params": [
+          "min:number"
+        ],
+        "template": "{min} min"
+      },
+      "lblLocationUrl": "HTTP JSON URL",
+      "lblLocationAdcode": "City adcode",
+      "lblLocationCity": "Location identifier",
+      "phLocationUrl": "e.g. 192.168.1.10/weather.json",
+      "phLocationAdcode": "e.g. 110000 (Beijing)",
+      "phLocationCity": "e.g. beijing or shanghai",
+      "lblApiKey": "Weather API Key (write-only)",
+      "phApiKey": "Leave blank to keep the saved key",
+      "syncNowBtn": "Sync Now",
+      "syncingNowBtn": "Triggering...",
+      "saveSyncCfgBtn": "Save Sync Config",
+      "savingSyncCfgBtn": "Saving...",
+      "syncTriggered": "Weather sync queued. The device is fetching from the provider in the background.",
+      "syncCfgSaved": "Weather sync settings saved",
+      "syncCfgSaveFail": "Failed to save sync settings. Check required fields and connection.",
+      "manualSaveBtn": "Push Manual Weather",
+      "savingManualBtn": "Writing...",
+      "forecastLbl": {
+        "params": [
+          "idx:number"
+        ],
+        "template": "Day {idx} Forecast"
+      },
+      "forecastRangeLbl": {
+        "params": [
+          "idx:number"
+        ],
+        "template": "Day {idx} Low / High"
+      },
+      "errDisabled": "Online sync is disabled. Enable and save auto sync first.",
+      "errMissingConfig": "Incomplete sync settings. Check city, API key, or URL.",
+      "errHttpsUnsupported": "Only plain HTTP endpoints are supported, not https:// URLs.",
+      "errNoWifiCreds": "No LAN Wi-Fi SSID configured.",
+      "errWifiTimeout": "Wi-Fi connection timed out. Check signal and password.",
+      "errHttpConnect": "Cannot reach weather server. Check network or URL.",
+      "errHttpStatus": "Weather server returned an HTTP error status.",
+      "errHttpTimeout": "Weather server response timed out.",
+      "errResponseTooLarge": "Weather response exceeded the size limit.",
+      "errParseFailed": "Failed to parse weather data. Check JSON field format.",
+      "errStorageFailed": "Failed to write weather cache to storage.",
+      "errCanceled": "Weather sync was canceled.",
+      "errUnknown": "Unknown error",
+      "forecastHint": "Forecast format: low/high in whole °C, separated by a slash"
     },
     "transfer": {
       "emptyFile": "Empty file",
       "uploading": "Uploading...",
-      "uploadOk": "Upload complete",
-      "uploadFail": "Upload failed. Check free space and connection."
+      "uploadOk": "All files uploaded",
+      "uploadFail": "Upload failed or write interrupted. Check free storage.",
+      "uploadingProgress": {
+        "params": [
+          "done:number",
+          "total:number",
+          "name:string"
+        ],
+        "template": "Uploading ({done}/{total}) - {name}"
+      },
+      "uploadPartial": {
+        "params": [
+          "ok:number",
+          "total:number"
+        ],
+        "template": "Partial upload ({ok}/{total} succeeded); stopped remaining files"
+      }
     },
     "library": {
-      "manageBookmarks": "Bookmarks",
+      "manageBookmarks": "Progress & Bookmarks",
       "bookmarksTitle": "Bookmarks & Progress",
       "resetProgress": "Clear Progress & Bookmarks",
       "progressResetOk": "Reading progress and bookmarks cleared",
@@ -581,20 +697,20 @@
       "badgeDir": "Folder",
       "actDownload": "Download",
       "actRename": "Rename / Move",
-      "actPurge": "Delete Permanently",
+      "actPurge": "Delete",
       "mkdirTitle": "New Folder",
       "mkdirPlaceholder": "Folder name (no /)",
       "mkdirOk": "Folder created",
-      "mkdirFail": "Create failed. Name is invalid or already exists.",
+      "mkdirFail": "Could not create folder. Name may be invalid or already exist.",
       "renameTitle": "Rename / Move",
       "renameHint": "Enter a new name or a full path starting with / on the same storage.",
       "renameOk": "Path updated",
-      "renameFail": "Rename failed. Check for conflicts, invalid path, or active file.",
+      "renameFail": "Move/rename failed. Target exists, path is invalid, or crosses mounts.",
       "downloadFail": "Download failed. Please retry.",
       "cfmPurgeTitle": "Delete Permanently",
       "cfmRmdirTitle": "Delete Empty Folder",
-      "delFail": "Delete failed. Check if the file is in use.",
-      "purged": "Permanently deleted",
+      "delFail": "Delete failed. File may be open or directory not empty.",
+      "purged": "Deleted",
       "dropOverlay": "Drop files to upload to this folder",
       "itemCount": {
         "params": [
@@ -614,28 +730,46 @@
           "name:string"
         ],
         "template": "Delete empty folder \"{name}\"?"
-      }
+      },
+      "loadFail": "Failed to list folder. Path unavailable or SD card removed.",
+      "invalidPath": "Path must stay inside books, fonts, or a mounted SD partition.",
+      "downloading": {
+        "params": [
+          "name:string"
+        ],
+        "template": "Downloading {name}..."
+      },
+      "renaming": "Updating path...",
+      "deleting": "Deleting...",
+      "creatingDir": "Creating...",
+      "renamingBtn": "Saving...",
+      "readingDir": "Reading directory...",
+      "downloadingNow": "Downloading..."
     },
     "fonts": {
-      "title": "External Fonts (/fonts/*.rfnt)",
-      "pageDesc": "Manage external fonts in /fonts/ and switch the reading and UI fonts independently.",
-      "desc": "Reading and UI fonts default to /usr/fonts/ and fall back to Emergency Font if missing or invalid. Upload .rfnt files to switch reading and UI fonts independently.",
+      "title": "External Fonts (/fonts/)",
+      "pageDesc": "Manage External Fonts in /fonts/ and select separate Reading and UI fonts.",
+      "desc": "Reading and UI fonts default to /usr/fonts/ and fall back to the built-in Emergency Font when missing. Upload .rfnt to switch here.",
       "nameTooLong": "Font filenames including extension must fit within 63 UTF-8 bytes.",
       "uploadBtn": "Upload .rfnt Font",
       "uploadOk": "Font uploaded to /fonts/",
-      "badgeDefault": "Default",
+      "badgeDefault": "System",
       "badgeInvalid": "Invalid",
       "installSystem": "Restore System Font",
       "cfmInstallSystemTitle": "Restore System Default Font",
       "cfmInstallSystemMsg": "Validates and installs fusion12.rfnt from /mnt/mmcblk0pN/fonts/ or /fonts/ into /usr/fonts/. Continue?",
       "installSystemOk": "System default font installed and verified",
-      "activeReading": "Reading",
-      "activeUi": "UI",
+      "activeReading": "Active for Reading",
+      "activeUi": "Active for UI",
       "useReading": "Use for Reading",
       "useUi": "Use for UI",
       "empty": "No .rfnt External Fonts found in /fonts/",
       "switched": "Font selection saved",
-      "switchFail": "Failed to switch font. Verify the file is valid."
+      "switchFail": "Failed to switch font. Verify the file is valid.",
+      "switching": "Switching font...",
+      "installing": "Installing system font...",
+      "installSystemFail": "System font install failed. fusion12.rfnt may be missing or invalid.",
+      "loading": "Reading font list..."
     },
     "standby": {
       "cardTitle": "Standby & Weather",
@@ -650,7 +784,7 @@
       "memoQrPh": "https://... or short text",
       "memoSaveBtn": "Save Memo Slip",
       "memoSaved": "Memo slip saved to device",
-      "memoSaveFail": "Failed to save memo slip",
+      "memoSaveFail": "Failed to save MemoSlip. Check byte limits and storage.",
       "memoHint": "Shown on sleep when Standby Screen is set to Memo Slip in Settings.",
       "memoOverLimit": "One or more fields exceed the UTF-8 byte limit",
       "byteCount": {
@@ -670,7 +804,7 @@
       "wallUploadBtn": "Upload Standby Wallpaper",
       "wallClearBtn": "Remove",
       "wallUploaded": "Standby wallpaper uploaded",
-      "wallUploadFail": "Wallpaper upload failed. Check size and connection.",
+      "wallUploadFail": "Wallpaper upload failed. Check image size and connection.",
       "wallCleared": "Custom standby wallpaper removed",
       "wallEmptyHint": "Pick a local image to dither offline to 1-bit monochrome and upload.",
       "cfmWallClearTitle": "Clear Custom Wallpaper",
@@ -689,7 +823,11 @@
           "h:number"
         ],
         "template": "Pick a local image below to preview {w} x {h} e-ink output"
-      }
+      },
+      "wallSaveBtn": "Upload Standby Wallpaper",
+      "wallSavingBtn": "Uploading wallpaper...",
+      "memoSavingBtn": "Saving...",
+      "wallClearFail": "Failed to remove wallpaper. Check connection."
     },
     "settings": {
       "title": "Device Settings",
@@ -720,14 +858,14 @@
       "tabSystem": "System",
       "discardBtn": "Discard",
       "saveBtn": "Save Changes",
-      "savingBtn": "Saving...",
-      "saved": "Settings saved",
-      "saveFail": "Save failed. Check device connection.",
+      "savingBtn": "Writing settings...",
+      "saved": "Settings saved and applied on device",
+      "saveFail": "Save failed. Unsaved edits are kept on this page so you can retry.",
       "resetBtn": "Reset Defaults (Keep Language, Wi-Fi & Progress)",
       "resetCfmTitle": "Reset Default Settings",
       "resetCfmMsg": "Restore default settings? Language, Wi-Fi credentials, and reading progress are kept.",
-      "resetOk": "Defaults restored",
-      "resetFail": "Reset failed. Please retry.",
+      "resetOk": "Defaults restored (language, Wi-Fi, and progress kept)",
+      "resetFail": "Failed to reset settings. Check storage state.",
       "unsavedHint": {
         "params": [
           "count:number"
@@ -837,7 +975,7 @@
       "lblNtp": "Custom Time Server",
       "phNtp": "e.g. pool.ntp.org / time.apple.com",
       "scanWifiBtn": "Scan Wi-Fi",
-      "scanningWifi": "Scanning...",
+      "scanningWifi": "Scanning nearby Wi-Fi...",
       "scanEmpty": "No Wi-Fi networks found",
       "scanFail": "Scan failed. Please retry.",
       "encryptedNetwork": "Encrypted",
@@ -891,8 +1029,8 @@
       "savedWifiActive": "Active",
       "savedWifiUse": "Select",
       "savedWifiForget": "Forget",
-      "savedWifiUsed": "Active Wi-Fi network changed",
-      "savedWifiForgot": "Saved Wi-Fi network forgotten",
+      "savedWifiUsed": "Selected Wi-Fi is now active and will be tried first in TransferMode",
+      "savedWifiForgot": "Saved credentials for this Wi-Fi removed",
       "savedWifiSelectFail": "Failed to select Wi-Fi network",
       "savedWifiForgetFail": "Failed to forget Wi-Fi network",
       "cfmForgetWifiTitle": "Forget Wi-Fi",
@@ -923,7 +1061,9 @@
         ],
         "one": "{count} setting is invalid. Fix it before saving.",
         "other": "{count} settings are invalid. Fix them before saving."
-      }
+      },
+      "resettingBtn": "Resetting settings...",
+      "wifiBusy": "Updating Wi-Fi..."
     },
     "ota": {
       "title": "Wireless Firmware Update (OTA)",
@@ -932,7 +1072,7 @@
       "pickBtn": "Choose .bin Firmware",
       "startBtn": "Flash Firmware",
       "cfmTitle": "Confirm Firmware Flash",
-      "ok": "Firmware verified. Device is rebooting; reconnect shortly.",
+      "ok": "Firmware written and verified. Device is rebooting; reconnect shortly.",
       "cfm": {
         "params": [
           "name:string",
@@ -945,13 +1085,42 @@
           "err:string"
         ],
         "template": "OTA failed: {err}"
-      }
+      },
+      "uploading": {
+        "params": [
+          "name:string"
+        ],
+        "template": "Uploading firmware {name}..."
+      },
+      "verifying": "Upload complete. Device is verifying and finalizing...",
+      "startBusy": "Flashing..."
     },
     "aria": {
       "sidebar": "Sidebar",
       "primaryNav": "Primary",
       "mobileNav": "Primary Mobile",
       "clearSearch": "Clear search"
+    },
+    "errors": {
+      "badRequest": "Invalid request parameters. Check value formats and length.",
+      "unauthorized": "Auth token is invalid. Re-enter the Pairing PIN.",
+      "csrfRequired": "Missing X-Reader header. Reload the page.",
+      "forbiddenPath": "Forbidden path. Only books, fonts, and mounted SD partitions are allowed.",
+      "notFound": "Requested item was not found (it may have been moved or deleted).",
+      "methodNotAllowed": "HTTP method is not allowed for this endpoint.",
+      "crossMount": "Cannot move files across storage mounts. Download and re-upload instead.",
+      "rateLimited": "Too many requests. Please wait and retry.",
+      "internal": "Device internal error, often caused by a storage write failure or full disk.",
+      "unsupported": "This feature is not supported on the current board or firmware.",
+      "networkError": "Network connection dropped. Check Wi-Fi signal.",
+      "timeout": "Request timed out. The device may be busy refreshing the panel or writing data.",
+      "aborted": "Request was canceled.",
+      "unknown": {
+        "params": [
+          "code:string"
+        ],
+        "template": "Unrecognized error ({code})"
+      }
     }
   }
 }

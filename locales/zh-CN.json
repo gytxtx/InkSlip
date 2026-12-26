@@ -38,7 +38,7 @@
         "off": "关闭",
         "auto": "自动",
         "run": "执行",
-        "minutesFmt": "%u 分",
+        "minutesFmt": "%u 分钟",
         "secondsFmt": "%u 秒",
         "pagesFmt": "%u 页",
         "everyPagesFmt": "每 %u 页",
@@ -59,17 +59,17 @@
         "mark": "书签",
         "marked": "已标记",
         "typeShort": "排版",
-        "scanning": "扫描中",
-        "noChapter": "暂无章节",
-        "bookmarked": "已加书签",
-        "bookmarkRemoved": "已移除书签",
-        "bookmarkFull": "书签已满",
+        "scanning": "目录扫描中",
+        "noChapter": "章节识别中",
+        "bookmarked": "书签已保存",
+        "bookmarkRemoved": "书签已移除",
+        "bookmarkFull": "书签已满（16 个）",
         "type": "排版",
         "books": "书库",
         "tocShort": "目录",
         "chaptersTitle": "目录",
-        "noChapters": "未检测到章节",
-        "scanningChaptersFmt": "正在扫描目录 %u%%",
+        "noChapters": "未找到章节标题",
+        "scanningChaptersFmt": "目录扫描中 %u%%",
         "jumpPercent": "按进度跳转",
         "jumpPage": "按页码跳转",
         "bookmarksTitle": "书签列表",
@@ -82,28 +82,29 @@
         "encodingUtf8": "UTF-8",
         "encodingUtf16Le": "UTF-16LE",
         "encodingUtf16Be": "UTF-16BE",
-        "encodingApplied": "编码已切换",
-        "encodingInvalid": "编码无法解析",
-        "encodingBinary": "疑似二进制文件",
+        "encodingApplied": "文本编码已切换",
+        "encodingInvalid": "文本编码解析失败",
+        "encodingBinary": "文件疑似二进制，无法阅读",
         "encodingUnsupported": "暂不支持 UTF-32",
         "noBookOpen": "尚未打开书籍",
         "noBookHint": "长按右键浏览文件",
         "emptyBook": "书籍内容为空",
         "firstPage": "已是第一页",
         "endOfBook": "已到最后一页",
-        "indexingPrev": "正在索引前页",
+        "indexingPrev": "正在补建前页索引",
         "rebuildingPrev": "正在重建前页索引",
         "indexingFmt": "索引中  %u%%",
-        "autoTurnStopped": "自动翻页已停止",
-        "autoTurnCapReached": "自动翻页已达 30 分钟上限",
+        "autoTurnStopped": "自动翻页已关闭",
+        "autoTurnCapReached": "自动翻页满 30 分钟，已暂停",
         "readingTimeLabel": "本次阅读",
-        "limit": "仅收录前 64 章",
-        "noAdjacent": "没有相邻章节",
+        "limit": "目录仅收录前 64 章",
+        "noAdjacent": "已到章节边界",
         "jumpWaitFmt": "索引 %u / %u  返回取消",
-        "jumpPastEnd": "目标超出书末",
-        "turnFmt": "自动翻页 %u 秒",
+        "jumpPastEnd": "目标页超出全书范围",
+        "turnFmt": "自动翻页：%u 秒/页",
         "prevChapter": "上一章",
-        "nextChapter": "下一章"
+        "nextChapter": "下一章",
+        "chapterScanBusy": "目录仍在扫描，请稍候"
       },
       "files": {
         "title": "文件",
@@ -113,11 +114,11 @@
         "useFont": "设为阅读字库",
         "useUiFont": "设为界面字库",
         "deleteTitle": "删除文件",
-        "deleteMsg": "确认删除所选文件？",
+        "deleteMsg": "确认删除该文件？此操作不可撤销。",
         "deleted": "文件已删除",
         "fontActivated": "阅读字库已启用",
         "uiFontActivated": "界面字库已启用",
-        "emptyDir": "当前目录为空",
+        "emptyDir": "此目录暂无内容",
         "dirTag": "目录",
         "hintBackUp": "返回: 上级",
         "tagReading": "在读",
@@ -126,13 +127,15 @@
         "booksDir": "书籍",
         "fontsDir": "字库",
         "sdPartitionFmt": "SD 卡分区 %u",
-        "sdRemoved": "SD 卡已移除",
-        "sdUnsupportedFs": "格式不支持",
-        "sdExfat": "不支持 exFAT",
-        "sdMountFailed": "挂载失败",
-        "sdLimitExceeded": "超出分区上限",
-        "sdIgnoredExtra": "仅支持前 4 个分区",
-        "sdTableUnsupported": "分区表不支持"
+        "sdRemoved": "SD 卡已拔出",
+        "sdUnsupportedFs": "SD 文件系统不受支持",
+        "sdExfat": "不支持 exFAT 格式",
+        "sdMountFailed": "SD 卡挂载失败",
+        "sdLimitExceeded": "SD 分区超出支持上限",
+        "sdIgnoredExtra": "仅挂载前 4 个分区",
+        "sdTableUnsupported": "SD 分区表不受支持",
+        "openFailed": "打开失败：文件不可读或格式不支持",
+        "openDirFailed": "无法进入目录，可能已移除"
       },
       "clock": {
         "title": "时钟",
@@ -144,20 +147,33 @@
         "title": "天气",
         "noData": "暂无天气数据",
         "syncHint": "请在传书模式同步天气",
-        "humiFmt": "湿度 %u%%"
+        "humiFmt": "湿度 %u%%",
+        "manualSynced": "天气同步成功，缓存已更新",
+        "errDisabled": "未开启在线天气同步",
+        "errMissingConfig": "天气同步参数不完整",
+        "errHttps": "不支持 HTTPS 天气地址",
+        "errNoWifi": "未配置 Wi-Fi 名称",
+        "errWifiTimeout": "连接 Wi-Fi 超时",
+        "errHttpConnect": "天气服务器连接失败",
+        "errHttpStatus": "天气服务返回错误码",
+        "errHttpTimeout": "天气服务响应超时",
+        "errTooLarge": "天气响应超出大小上限",
+        "errParse": "天气数据解析失败",
+        "errStorage": "天气缓存写入失败",
+        "errCanceled": "天气同步已取消"
       },
       "transfer": {
         "title": "传书模式",
         "lanLabel": "局域网",
         "apLabel": "热点",
         "pinLabel": "配对码",
-        "switchHint": "短按: 切码  长按返回: 退出",
-        "backHint": "长按返回: 停止并退出",
+        "switchHint": "短按切二维码  长按返回退出",
+        "backHint": "长按返回键停止传书并退出",
         "connecting": "正在连接 Wi-Fi...",
-        "startFailed": "Wi-Fi 启动失败",
-        "qrWifi": "热点 1/2 入网码",
-        "qrWebAp": "热点 2/2 API 地址",
-        "qrWebSta": "局域网 API 地址"
+        "startFailed": "Wi-Fi 启动失败，请重启重试",
+        "qrWifi": "热点入网二维码 1/2",
+        "qrWebAp": "传书网页地址 2/2",
+        "qrWebSta": "局域网传书地址"
       },
       "settings": {
         "title": "设置",
@@ -201,10 +217,10 @@
         "resetConfig": "恢复默认",
         "orientLand": "横屏",
         "orientPort": "竖屏",
-        "layoutStd": "标准 (6 行)",
-        "layoutCmp": "紧凑 (7 行)",
-        "layoutCmf": "舒适 (5 行)",
-        "layoutLrg": "大字 (4 行)",
+        "layoutStd": "标准（6 行）",
+        "layoutCmp": "紧凑（7 行）",
+        "layoutCmf": "宽松（5 行）",
+        "layoutLrg": "大字（4 行）",
         "wordKeep": "保持完整",
         "wordSplit": "允许折行",
         "quickSleep": "待机",
@@ -225,8 +241,8 @@
         "day": "UTC 日",
         "hour": "UTC 时",
         "minute": "UTC 分",
-        "synced": "校时完成",
-        "syncFailed": "校时或写入时钟失败",
+        "synced": "RTC 时钟已校准",
+        "syncFailed": "校时未生效：RTC 异常",
         "barClock": "顶栏时间",
         "barStorage": "顶栏存储",
         "barNetwork": "顶栏网络",
@@ -239,13 +255,12 @@
         "standbyMemo": "电子纸条",
         "standbyWallpaper": "自定义壁纸",
         "storageClearTitle": "收纳清屏",
-        "storageClearMsg": "刷白全屏并休眠，适合长期存放",
+        "storageClearMsg": "刷白屏幕并休眠，进度将保存",
         "storageClearOk": "清屏休眠",
         "resetTitle": "恢复默认设置",
-        "resetMsg": "恢复默认配置？保留语言/网络/进度",
+        "resetMsg": "恢复默认设置？保留语言、Wi-Fi 与进度",
         "resetOk": "重置",
-        "cacheCleared": "缓存已清理",
-        "defaultsRestored": "已恢复默认设置",
+        "defaultsRestored": "默认设置已保存并生效",
         "sdEnabled": "MicroSD",
         "sdMaxFreq": "SD 频率上限",
         "sdFreq4MHz": "4 MHz",
@@ -254,14 +269,17 @@
         "fileManagerMode": "文件管理器",
         "fmDirectory": "目录模式",
         "fmSimple": "简易模式",
-        "showSystemFiles": "显示系统文件"
+        "showSystemFiles": "显示系统文件",
+        "cacheClearFailed": "缓存清理失败：存储异常",
+        "manualCleanDone": "已触发全屏刷新",
+        "cacheCleared": "缓存清理完成"
       },
       "standby": {
         "header": "InkSlip  待机",
-        "wakeHint": "按左键（重置键）唤醒",
-        "noRecentBook": "暂无阅读记录",
-        "lowBatTitle": "低电量休眠",
-        "lowBatMsg": "电量低于 3.3V，请充电",
+        "wakeHint": "按左键（重置键）唤醒设备",
+        "noRecentBook": "暂无最近阅读记录",
+        "lowBatTitle": "电量过低，已休眠",
+        "lowBatMsg": "电池低于 3.3V，请及时充电",
         "memoDefaultTitle": "电子纸条"
       },
       "device": {
@@ -286,8 +304,8 @@
         "periphRtc": "外置 RTC",
         "periphTemp": "温湿度传感器",
         "periphAdc": "电量检测",
-        "present": "支持",
-        "absent": "不支持",
+        "present": "已配备",
+        "absent": "未配备",
         "cardPresent": "已挂载",
         "cardAbsent": "未挂载",
         "fwVersion": "固件版本",
@@ -300,9 +318,9 @@
         "maxBlock": "最大可用块",
         "minHeap": "最低剩余堆",
         "stackFree": "栈余量",
-        "partialRef": "局部刷新",
-        "fullRef": "全刷次数",
-        "cmdOverflow": "命令溢出",
+        "partialRef": "局部刷新次数",
+        "fullRef": "全屏刷新次数",
+        "cmdOverflow": "命令队列溢出",
         "fontReading": "阅读字库",
         "fontUi": "界面字库",
         "defaultFont": "默认字库",
@@ -320,16 +338,16 @@
         "fmtBytesMb": "%.1f / %.1f MB",
         "fmtDurHms": "%u 时 %02u 分",
         "fmtDurMs": "%u 分 %02u 秒",
-        "panelFail": "刷新失败"
+        "panelFail": "刷屏失败次数"
       },
       "error": {
-        "saveFailed": "保存失败，请检查存储",
-        "deleteFailed": "删除失败，请先关闭当前书籍",
-        "readError": "读取失败 - 存储不可用",
-        "readErrorHint": "按返回或主页键恢复",
-        "stackFull": "界面栈已满",
-        "sleepAborted": "保存失败 - 已取消休眠",
-        "standbyFailed": "休眠失败 - 请重试"
+        "saveFailed": "保存失败：写入存储异常",
+        "deleteFailed": "删除失败：书籍正在阅读",
+        "readError": "读取失败：存储不可用",
+        "readErrorHint": "按返回键或主页键恢复",
+        "stackFull": "界面层级已满，请先返回",
+        "sleepAborted": "休眠取消：进度未保存",
+        "standbyFailed": "进入待机失败，请重试"
       }
     },
     "weekdays": [
@@ -421,15 +439,15 @@
       "appSubtitle": "墨水屏阅读器管理台",
       "switchToLight": "浅色模式",
       "switchToDark": "深色模式",
-      "refresh": "刷新",
+      "refresh": "刷新状态",
       "cancel": "取消",
       "confirm": "确定",
       "save": "保存",
       "close": "关闭",
       "off": "关闭",
-      "loading": "加载中...",
-      "connError": "无法连接设备，请检查 Wi-Fi 状态",
-      "actionFail": "操作失败，请稍后重试"
+      "loading": "正在处理...",
+      "connError": "连接设备失败，请确认已连上传书热点或同一局域网 Wi-Fi。",
+      "actionFail": "操作未能完成，请检查设备连接后重试"
     },
     "auth": {
       "pinTitle": "配对连接",
@@ -461,17 +479,17 @@
       "groupRoutine": "常用操作",
       "groupMaintenance": "维护与电源",
       "descDevice": "查看设备运行状态与实时屏幕，并在支持的平台上进行固件升级。",
-      "modeLan": "局域网",
-      "modeAp": "设备热点",
-      "modeConnecting": "正在连接",
-      "modeOff": "未启动",
+      "modeLan": "局域网已连接",
+      "modeAp": "热点模式",
+      "modeConnecting": "正在联网",
+      "modeOff": "Wi-Fi 关闭",
       "syncTime": "同步时间",
       "syncTimeHint": "将浏览器当前 UTC 时间写入设备时钟",
-      "timeSynced": "时间已同步",
+      "timeSynced": "设备时钟已同步为当前 UTC 时间",
       "timeFail": "时间同步失败，请重试",
-      "online": "已连接",
+      "online": "在线",
       "transferMode": "传书模式",
-      "offline": "连接断开",
+      "offline": "离线",
       "clock": "设备时钟",
       "board": "设备型号",
       "display": "屏幕分辨率",
@@ -495,28 +513,37 @@
           "m:number"
         ],
         "template": "{m} 分"
+      },
+      "syncingTime": "正在校时并写入时钟...",
+      "refreshingDevice": "正在读取设备状态...",
+      "actionBusy": {
+        "params": [
+          "label:string"
+        ],
+        "template": "正在执行：{label}"
       }
     },
     "screen": {
       "title": "实时屏幕",
       "refresh": "刷新画面",
       "exportPng": "导出 PNG",
-      "unavailable": "暂未获取到帧缓冲画面",
+      "unavailable": "读取帧缓冲失败，请确认设备在线后重试",
       "savedPng": "已导出屏幕截图 PNG",
       "hint": "读取当前 1-bit 墨水屏帧缓冲画面，支持导出 PNG。",
-      "empty": "点击「刷新画面」获取设备当前屏幕快照"
+      "empty": "点击「刷新画面」读取设备当前屏幕快照",
+      "refreshing": "正在读取屏幕画面..."
     },
     "actions": {
       "exitTransfer": "退出传书",
       "sleep": "进入待机",
-      "storageClear": "收纳清屏",
+      "storageClear": "收纳清屏 (Storage Clear)",
       "reboot": "重启设备",
-      "clearCache": "清理分页缓存",
-      "cfmClearCacheTitle": "清理分页索引缓存",
+      "clearCache": "清理分页索引缓存",
+      "cfmClearCacheTitle": "清理分页索引缓存 (PageIndex)",
       "cfmClearCacheMsg": "将清理 /var/cache/idx 下的分页索引缓存，不会删除书籍与阅读进度。确定继续？",
-      "clearCacheOk": "已提交分页缓存清理任务",
-      "disconnectNote": "设备正在执行指令，Wi-Fi 连接即将断开。",
-      "fail": "指令发送失败，请检查设备连接",
+      "clearCacheOk": "清理指令已发送，设备正在删除分页索引文件",
+      "disconnectNote": "指令已执行，设备即将断开当前 Wi-Fi 连接。",
+      "fail": "指令发送失败，设备可能已离线",
       "cfmExitTitle": "退出传书模式",
       "cfmExitMsg": "设备将关闭 Wi-Fi 并返回原界面，本网页会断开连接。确定继续？",
       "cfmSleepTitle": "进入待机",
@@ -524,10 +551,17 @@
       "cfmStorageClearTitle": "收纳清屏",
       "cfmStorageClearMsg": "将屏幕刷新为纯白后进入深度休眠，适合长期断电存放以保护墨水屏。确定继续？",
       "cfmRebootTitle": "重启设备",
-      "cfmRebootMsg": "设备将保存当前进度并立即重启，网页连接会断开。确定继续？"
+      "cfmRebootMsg": "设备将保存当前进度并立即重启，网页连接会断开。确定继续？",
+      "clearingCache": "正在清理分页缓存...",
+      "executing": "正在执行指令...",
+      "busyExitTransfer": "正在退出传书模式...",
+      "busySleep": "正在保存进度并进入待机...",
+      "busyStorageClear": "正在刷白屏幕并准备休眠...",
+      "busyReboot": "正在重启设备...",
+      "actionAccepted": "指令已发送，设备正在执行"
     },
     "weather": {
-      "cardTitle": "室外天气缓存",
+      "cardTitle": "天气",
       "lblCity": "城市",
       "phCity": "例如：上海",
       "lblCond": "天气状况",
@@ -535,19 +569,101 @@
       "lblMin": "最低温 (°C)",
       "lblMax": "最高温 (°C)",
       "lblHumi": "相对湿度 (%)",
-      "hint": "提交后立即同步到设备天气页与待机信息。",
-      "syncBtn": "同步天气到设备",
-      "syncOk": "天气已同步到设备",
-      "syncFail": "天气同步失败，请重试"
+      "hint": "手动填写并立即写入设备天气缓存，重启后仍然保留。",
+      "syncBtn": "推送手动天气",
+      "syncOk": "天气已写入设备缓存",
+      "syncFail": "天气写入失败，请检查数值与连接",
+      "indoorLabel": "室内传感",
+      "indoorUnsupported": "无温湿度传感器",
+      "indoorInvalid": "暂无有效读数",
+      "syncLabel": "在线同步",
+      "syncIdle": "尚未同步",
+      "syncSyncing": "正在后台同步天气...",
+      "syncOkState": "上次同步成功",
+      "syncErrState": "上次同步失败",
+      "syncStale": "数据已过期",
+      "syncLastSuccess": "最近成功",
+      "syncCfgTitle": "在线天气自动同步",
+      "lblAutoSync": "联网后自动同步天气",
+      "hintAutoSync": "设备连接局域网（STA）后按设定间隔从天气源拉取数据。",
+      "lblProvider": "天气数据源",
+      "providerSeniverse": "心知天气 Seniverse (HTTP)",
+      "providerAmap": "高德天气 AMap (HTTP)",
+      "providerCustom": "自定义 HTTP JSON 接口",
+      "lblSyncInterval": "自动同步间隔",
+      "intervalMin": {
+        "params": [
+          "min:number"
+        ],
+        "template": "{min} 分钟"
+      },
+      "lblLocationUrl": "HTTP JSON 地址",
+      "lblLocationAdcode": "城市行政区划代码 (adcode)",
+      "lblLocationCity": "城市拼音或英文标识",
+      "phLocationUrl": "例如 192.168.1.10/weather.json",
+      "phLocationAdcode": "例如 110000（北京）",
+      "phLocationCity": "例如 beijing 或 shanghai",
+      "lblApiKey": "天气 API 密钥（只写）",
+      "phApiKey": "留空则保留设备已保存的密钥",
+      "syncNowBtn": "立即同步",
+      "syncingNowBtn": "正在触发...",
+      "saveSyncCfgBtn": "保存同步设置",
+      "savingSyncCfgBtn": "正在保存...",
+      "syncTriggered": "已触发天气同步，设备正在后台请求数据源",
+      "syncCfgSaved": "天气同步设置已保存",
+      "syncCfgSaveFail": "同步设置保存失败，请检查必填项与连接",
+      "manualSaveBtn": "推送手动天气",
+      "savingManualBtn": "正在写入...",
+      "forecastLbl": {
+        "params": [
+          "idx:number"
+        ],
+        "template": "第 {idx} 天预报"
+      },
+      "forecastRangeLbl": {
+        "params": [
+          "idx:number"
+        ],
+        "template": "第 {idx} 天最低 / 最高温"
+      },
+      "errDisabled": "未开启在线天气同步，请先保存并启用自动同步",
+      "errMissingConfig": "同步参数不完整，请检查城市、API Key 或接口地址",
+      "errHttpsUnsupported": "仅支持纯 HTTP 接口，不支持 https:// 地址",
+      "errNoWifiCreds": "未配置局域网 Wi-Fi 名称（SSID）",
+      "errWifiTimeout": "连接 Wi-Fi 超时，请检查信号与密码",
+      "errHttpConnect": "无法连接天气服务器，请检查网络或地址",
+      "errHttpStatus": "天气服务器返回 HTTP 错误状态码",
+      "errHttpTimeout": "天气服务器响应超时",
+      "errResponseTooLarge": "天气响应内容过大，超出解析上限",
+      "errParseFailed": "天气数据解析失败，请检查 JSON 字段格式",
+      "errStorageFailed": "天气写入设备存储失败",
+      "errCanceled": "天气同步已取消",
+      "errUnknown": "未知错误",
+      "forecastHint": "预报格式：最低温/最高温（摄氏度整数，用斜杠分隔）"
     },
     "transfer": {
       "emptyFile": "文件内容为空",
-      "uploading": "正在上传...",
-      "uploadOk": "上传完成",
-      "uploadFail": "上传失败，请检查存储空间与连接"
+      "uploading": "正在上传文件...",
+      "uploadOk": "全部文件上传完成",
+      "uploadFail": "文件上传中断或写入失败，请检查剩余存储空间",
+      "uploadPartial": {
+        "params": [
+          "ok:number",
+          "total:number"
+        ],
+        "template": "部分上传成功（{ok}/{total}），已中止后续上传"
+      },
+      "uploadingProgress": {
+        "params": [
+          "done:number",
+          "total:number",
+          "name:string"
+        ],
+        "template": "上传 ({done}/{total}) - {name}"
+      }
     },
     "library": {
-      "manageBookmarks": "书签",
+      "manageBookmarks": "阅读进度与书签",
       "bookmarksTitle": "书签与阅读进度",
       "resetProgress": "清除进度与书签",
       "progressResetOk": "阅读进度与书签已清除",
@@ -581,20 +697,20 @@
       "badgeDir": "目录",
       "actDownload": "下载",
       "actRename": "重命名 / 移动",
-      "actPurge": "彻底删除",
+      "actPurge": "删除",
       "mkdirTitle": "新建目录",
       "mkdirPlaceholder": "输入目录名（不含 /）",
       "mkdirOk": "目录已创建",
-      "mkdirFail": "创建失败，目录名无效或已存在",
+      "mkdirFail": "创建目录失败：名称无效、已存在或目录不可写",
       "renameTitle": "重命名 / 移动",
       "renameHint": "输入新名称，或输入同一存储内以 / 开头的目标路径。",
       "renameOk": "路径已更新",
-      "renameFail": "操作失败，目标冲突、路径无效或文件使用中",
+      "renameFail": "移动或重命名失败：目标已存在、路径无效或跨存储分区",
       "downloadFail": "下载失败，请重试",
       "cfmPurgeTitle": "彻底删除",
       "cfmRmdirTitle": "删除空目录",
-      "delFail": "删除失败，请检查文件是否正在使用",
-      "purged": "已彻底删除",
+      "delFail": "删除失败：文件正被阅读器使用或目录非空",
+      "purged": "已删除",
       "dropOverlay": "松开鼠标以上传到当前目录",
       "itemCount": {
         "params": [
@@ -614,31 +730,49 @@
           "name:string"
         ],
         "template": "确认删除空目录「{name}」？"
-      }
+      },
+      "loadFail": "读取目录失败：路径不可访问或存储卡已移除",
+      "invalidPath": "目标路径不在允许的书库、字库或已挂载 SD 分区范围内",
+      "downloading": {
+        "params": [
+          "name:string"
+        ],
+        "template": "正在下载 {name}..."
+      },
+      "renaming": "正在更新路径...",
+      "deleting": "正在删除...",
+      "creatingDir": "正在创建...",
+      "renamingBtn": "正在保存...",
+      "readingDir": "正在读取目录...",
+      "downloadingNow": "正在下载..."
     },
     "fonts": {
-      "title": "外置字库 (/fonts/*.rfnt)",
-      "pageDesc": "管理 /fonts/ 下的外置字库，分别切换阅读字库与界面字库或恢复默认字库。",
-      "desc": "阅读字库与界面字库默认加载 /usr/fonts/，缺失或损坏时均回退至应急字库。上传 .rfnt 后可分别切换阅读字库与界面字库。",
+      "title": "外置字库 (/fonts/)",
+      "pageDesc": "上传与管理 /fonts/ 下的外置字库，并分别指定阅读与界面用字。",
+      "desc": "阅读字库与界面字库默认使用 /usr/fonts/ 系统字库，缺失时回退内置应急字库。上传 .rfnt 后可在此切换。",
       "nameTooLong": "字库文件名（含扩展名）不能超过 63 个 UTF-8 字节。",
       "uploadBtn": "上传 .rfnt 字库",
       "uploadOk": "字库已上传至 /fonts/",
-      "badgeDefault": "默认",
+      "badgeDefault": "系统",
       "badgeInvalid": "校验失败",
       "installSystem": "恢复系统字库",
       "cfmInstallSystemTitle": "恢复系统默认字库",
       "cfmInstallSystemMsg": "将从 /mnt/mmcblk0pN/fonts/fusion12.rfnt 或 /fonts/fusion12.rfnt 校验并安装到 /usr/fonts/。确定继续？",
       "installSystemOk": "系统默认字库已安装并校验通过",
-      "activeReading": "阅读中",
-      "activeUi": "界面中",
+      "activeReading": "阅读使用中",
+      "activeUi": "界面使用中",
       "useReading": "设为阅读",
       "useUi": "设为界面",
       "empty": "未在 /fonts/ 下找到 .rfnt 外置字库",
       "switched": "字库选择已保存",
-      "switchFail": "字库切换失败，请检查文件是否完整"
+      "switchFail": "字库切换失败，请检查文件是否完整",
+      "switching": "正在切换字库...",
+      "installing": "正在安装系统字库...",
+      "installSystemFail": "系统字库安装失败：未找到有效 fusion12.rfnt 或存储空间不足",
+      "loading": "正在读取字库列表..."
     },
     "standby": {
-      "cardTitle": "待机画面与天气",
+      "cardTitle": "待机与天气",
       "desc": "编辑待机电子纸条、1-bit 壁纸与室外天气缓存。",
       "tabMemo": "电子纸条",
       "tabWallpaper": "待机壁纸",
@@ -650,7 +784,7 @@
       "memoQrPh": "https://... 或短文本",
       "memoSaveBtn": "保存纸条",
       "memoSaved": "电子纸条已保存",
-      "memoSaveFail": "电子纸条保存失败",
+      "memoSaveFail": "电子纸条保存失败，请检查字数与存储空间",
       "memoHint": "在设置中将待机画面选为「电子纸条」后，设备休眠时会展示以下内容。",
       "memoOverLimit": "部分字段超出 UTF-8 字节上限，请精简后再保存",
       "byteCount": {
@@ -670,7 +804,7 @@
       "wallUploadBtn": "上传为待机壁纸",
       "wallClearBtn": "移除壁纸",
       "wallUploaded": "待机壁纸已上传",
-      "wallUploadFail": "壁纸上传失败，请检查尺寸与连接",
+      "wallUploadFail": "壁纸上传失败，请检查图像尺寸与设备连接",
       "wallCleared": "已移除自定义待机壁纸",
       "wallEmptyHint": "选择本地图片，在浏览器内离线抖动为 1-bit 黑白位图后上传。",
       "cfmWallClearTitle": "清除自定义壁纸",
@@ -689,7 +823,11 @@
           "h:number"
         ],
         "template": "点击下方「选择本地图片」预览 {w} x {h} 墨水屏效果"
-      }
+      },
+      "wallSaveBtn": "上传为待机壁纸",
+      "wallSavingBtn": "正在上传壁纸...",
+      "memoSavingBtn": "正在保存...",
+      "wallClearFail": "移除壁纸失败，请检查设备连接"
     },
     "settings": {
       "title": "设备设置",
@@ -720,14 +858,14 @@
       "tabSystem": "系统与偏好",
       "discardBtn": "撤销更改",
       "saveBtn": "保存设置",
-      "savingBtn": "正在保存...",
-      "saved": "设置已保存",
-      "saveFail": "保存失败，请检查设备连接",
+      "savingBtn": "正在写入设置...",
+      "saved": "设置已写入设备并生效",
+      "saveFail": "设置保存失败，未写入的修改仍保留在页面中，可重试",
       "resetBtn": "恢复默认设置（保留语言、Wi-Fi 与阅读进度）",
       "resetCfmTitle": "恢复默认设置",
       "resetCfmMsg": "确认恢复默认设置？当前语言、Wi-Fi 配置与阅读进度将被保留。",
-      "resetOk": "已恢复默认设置",
-      "resetFail": "重置失败，请重试",
+      "resetOk": "已恢复默认设置（保留语言、Wi-Fi 与阅读进度）",
+      "resetFail": "恢复默认设置失败，请检查存储状态",
       "unsavedHint": {
         "params": [
           "count:number"
@@ -837,7 +975,7 @@
       "lblNtp": "自定义校时服务器",
       "phNtp": "例如 ntp.aliyun.com / pool.ntp.org",
       "scanWifiBtn": "扫描附近 Wi-Fi",
-      "scanningWifi": "正在扫描...",
+      "scanningWifi": "正在扫描周边 Wi-Fi...",
       "scanEmpty": "未扫描到可用 Wi-Fi",
       "scanFail": "扫描失败，请重试",
       "encryptedNetwork": "已加密",
@@ -891,8 +1029,8 @@
       "savedWifiActive": "当前",
       "savedWifiUse": "选择",
       "savedWifiForget": "忘记",
-      "savedWifiUsed": "已切换当前 Wi-Fi 网络",
-      "savedWifiForgot": "已忘记该 Wi-Fi 网络",
+      "savedWifiUsed": "当前 Wi-Fi 已切换，下次传书将优先连接",
+      "savedWifiForgot": "已删除该 Wi-Fi 的保存凭据",
       "savedWifiSelectFail": "切换 Wi-Fi 网络失败",
       "savedWifiForgetFail": "忘记 Wi-Fi 网络失败",
       "cfmForgetWifiTitle": "忘记 Wi-Fi",
@@ -923,7 +1061,9 @@
         ],
         "one": "有 {count} 项设置无效，请修正后再保存",
         "other": "有 {count} 项设置无效，请修正后再保存"
-      }
+      },
+      "resettingBtn": "正在恢复默认设置...",
+      "wifiBusy": "正在更新 Wi-Fi..."
     },
     "ota": {
       "title": "无线固件升级 (OTA)",
@@ -932,7 +1072,7 @@
       "pickBtn": "选择 .bin 固件",
       "startBtn": "开始升级",
       "cfmTitle": "确认刷入固件",
-      "ok": "固件校验通过，设备正在重启，请稍后重新连接。",
+      "ok": "固件写入并校验完成，设备正在重启，请稍后重新连接网页。",
       "cfm": {
         "params": [
           "name:string",
@@ -945,13 +1085,42 @@
           "err:string"
         ],
         "template": "固件升级失败：{err}"
-      }
+      },
+      "uploading": {
+        "params": [
+          "name:string"
+        ],
+        "template": "正在上传固件 {name}..."
+      },
+      "verifying": "固件上传完成，正在设备端校验并收尾...",
+      "startBusy": "正在升级..."
     },
     "aria": {
       "sidebar": "侧边导航",
       "primaryNav": "主导航",
       "mobileNav": "底部主导航",
       "clearSearch": "清空搜索"
+    },
+    "errors": {
+      "badRequest": "请求参数无效，请检查输入格式与长度",
+      "unauthorized": "配对令牌已失效，请重新验证配对码",
+      "csrfRequired": "缺少请求校验头 X-Reader，请刷新页面",
+      "forbiddenPath": "路径越界：仅允许访问书籍、字库与已挂载 SD 分区",
+      "notFound": "请求的资源不存在（可能已被移动或删除）",
+      "methodNotAllowed": "请求方式不受支持",
+      "crossMount": "不支持跨存储分区移动文件，请先下载再上传",
+      "rateLimited": "操作过于频繁，请稍候重试",
+      "internal": "设备内部处理失败，可能是存储写入失败或存储空间不足",
+      "unsupported": "当前硬件或固件不支持该功能",
+      "networkError": "网络连接中断，请检查 Wi-Fi 信号",
+      "timeout": "请求超时：设备未及时响应，可能正忙于刷屏或写入",
+      "aborted": "请求已取消",
+      "unknown": {
+        "params": [
+          "code:string"
+        ],
+        "template": "未识别的错误（{code}）"
+      }
     }
   }
 }

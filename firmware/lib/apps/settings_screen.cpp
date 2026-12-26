@@ -582,7 +582,6 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
             }
             case kDlgReset:
                 ctx.commands.push(core::Command::simple(core::CommandType::kResetConfig));
-                ctx.commands.push(core::Command::toast(tr(lang, StrId::kSettingsDefaultsRestored)));
                 break;
             case kDlgStorageClear:
                 ctx.commands.push(core::Command::simple(core::CommandType::kStorageClear));
@@ -725,6 +724,8 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     break;
                 case SettingId::kManualClean:
                     ctx.commands.push(core::Command::simple(core::CommandType::kFullRefresh));
+                    ctx.compositor.showToast(tr(lang, StrId::kSettingsManualCleanDone),
+                                             ctx.state.nowMs, 1500u);
                     break;
                 case SettingId::kStandbyMode: {
                     const char* modes[] = {

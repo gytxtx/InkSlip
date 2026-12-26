@@ -24,6 +24,7 @@ import {
 import type { Messages } from '../i18n';
 import type { ConfirmState, ToastTone } from '../types';
 import { utf8ByteLength } from '../utils/format';
+import { apiErrorText } from '../utils/errors';
 import { DisplayTab } from './settings/DisplayTab';
 import { HardwareTab } from './settings/HardwareTab';
 import { NetworkTab } from './settings/NetworkTab';
@@ -102,6 +103,8 @@ export function SettingsPanel({
   const [maxSavedNetworks, setMaxSavedNetworks] = useState(4);
   const [scanning, setScanning] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [wifiBusySsid, setWifiBusySsid] = useState<string | null>(null);
 
   async function loadSavedWifi() {
     try {
@@ -121,8 +124,8 @@ export function SettingsPanel({
       setWifiPassword('');
       onConfigLoaded(cfg);
       await loadSavedWifi();
-    } catch {
-      onToast(t.common.actionFail, 'err');
+    } catch (err) {
+      onToast(apiErrorText(t, err, t.common.actionFail), 'err');
     }
   }
 
@@ -162,8 +165,8 @@ export function SettingsPanel({
       onConfigLoaded(draft);
       await loadSavedWifi();
       onToast(t.settings.saved, 'ok');
-    } catch {
-      onToast(t.settings.saveFail, 'err');
+    } catch (err) {
+      onToast(apiErrorText(t, err, t.settings.saveFail), 'err');
     } finally {
       setSaving(false);
     }
@@ -174,13 +177,17 @@ export function SettingsPanel({
       title: t.settings.resetCfmTitle,
       message: t.settings.resetCfmMsg,
       danger: true,
+      busyLabel: t.settings.resettingBtn,
       onConfirm: async () => {
+        setResetting(true);
         try {
           await resetConfig();
           onToast(t.settings.resetOk, 'ok');
           await load();
-        } catch {
-          onToast(t.settings.resetFail, 'err');
+        } catch (err) {
+          onToast(apiErrorText(t, err, t.settings.resetFail), 'err');
+        } finally {
+          setResetting(false);
         }
       },
     });
@@ -192,8 +199,8 @@ export function SettingsPanel({
       const res = await scanWifi();
       setNetworks(res.networks);
       if (res.networks.length === 0) onToast(t.settings.scanEmpty, 'info');
-    } catch {
-      onToast(t.settings.scanFail, 'err');
+    } catch (err) {
+      onToast(apiErrorText(t, err, t.settings.scanFail), 'err');
     } finally {
       setScanning(false);
     }
@@ -205,6 +212,7 @@ export function SettingsPanel({
   }
 
   async function handleSelectNetwork(ssid: string) {
+    setWifiBusySsid(ssid);
     try {
       await setActiveWifi(ssid);
       const cfg = await getConfig();
@@ -213,8 +221,10 @@ export function SettingsPanel({
       onConfigLoaded(cfg);
       await loadSavedWifi();
       onToast(t.settings.savedWifiUsed, 'ok');
-    } catch {
-      onToast(t.settings.savedWifiSelectFail, 'err');
+    } catch (err) {
+      onToast(apiErrorText(t, err, t.settings.savedWifiSelectFail), 'err');
+    } finally {
+      setWifiBusySsid(null);
     }
   }
 
@@ -223,7 +233,9 @@ export function SettingsPanel({
       title: t.settings.cfmForgetWifiTitle,
       message: t.settings.cfmForgetWifiMsg(ssid),
       danger: true,
+      busyLabel: t.settings.wifiBusy,
       onConfirm: async () => {
+        setWifiBusySsid(ssid);
         try {
           await forgetWifi(ssid);
           const cfg = await getConfig();
@@ -232,8 +244,10 @@ export function SettingsPanel({
           onConfigLoaded(cfg);
           await loadSavedWifi();
           onToast(t.settings.savedWifiForgot, 'ok');
-        } catch {
-          onToast(t.settings.savedWifiForgetFail, 'err');
+        } catch (err) {
+          onToast(apiErrorText(t, err, t.settings.savedWifiForgetFail), 'err');
+        } finally {
+          setWifiBusySsid(null);
         }
       },
     });
@@ -278,6 +292,7 @@ export function SettingsPanel({
           onPickNetwork={pickNetwork}
           savedNetworks={savedNetworks}
           maxSavedNetworks={maxSavedNetworks}
+          wifiBusySsid={wifiBusySsid}
           onSelectNetwork={(ssid) => void handleSelectNetwork(ssid)}
           onForgetNetwork={handleForgetNetwork}
         />
@@ -290,12 +305,12 @@ export function SettingsPanel({
         <Button
           variant="secondary"
           class="push"
-          disabled={saving}
+          disabled={saving || resetting || wifiBusySsid !== null}
           title={t.settings.resetCfmMsg}
           onClick={handleReset}
         >
           <RotateCcw size={14} />
-          {t.settings.resetBtn}
+          {resetting ? t.settings.resettingBtn : t.settings.resetBtn}
         </Button>
         {dirtyCount > 0 && (
           <Button

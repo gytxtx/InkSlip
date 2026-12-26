@@ -1,5 +1,6 @@
 import { useRef, useState } from 'preact/hooks';
-import { ApiError, getSystemScreen, uploadOta } from '../api';
+import { getSystemScreen, uploadOta } from '../api';
+import { apiErrorText } from '../utils/errors';
 import { wifiModeLabel } from '../components/DeviceAside';
 import { Download, Monitor, RefreshCw, Upload } from '../components/Icons';
 import { Button, FileButton } from '../components/ui/Button';
@@ -32,6 +33,7 @@ export function DevicePanel({
 
   const [otaFile, setOtaFile] = useState<File | null>(null);
   const [otaPct, setOtaPct] = useState<number | null>(null);
+  const [otaLabel, setOtaLabel] = useState('');
 
   const res = displayResolution(system?.caps ?? 0);
   const isEsp8266 = (system?.board ?? '').toLowerCase().includes('esp8266');
@@ -52,8 +54,8 @@ export function DevicePanel({
         drawPbmToCanvas(pbm, canvasRef.current);
       }
       setHasScreen(true);
-    } catch {
-      onToast(t.screen.unavailable, 'err');
+    } catch (err) {
+      onToast(apiErrorText(t, err, t.screen.unavailable), 'err');
     } finally {
       setScreenBusy(false);
     }
@@ -75,17 +77,22 @@ export function DevicePanel({
       title: t.ota.cfmTitle,
       message: t.ota.cfm(target.name, formatBytes(target.size)),
       danger: true,
+      busyLabel: t.ota.uploading(target.name),
       onConfirm: async () => {
         setOtaPct(0);
+        setOtaLabel(t.ota.uploading(target.name));
         try {
-          await uploadOta(target, (pct) => setOtaPct(pct));
+          await uploadOta(target, (pct) => {
+            setOtaPct(pct);
+            if (pct >= 100) setOtaLabel(t.ota.verifying);
+          });
           onToast(t.ota.ok, 'ok');
           setOtaFile(null);
         } catch (err) {
-          const code = err instanceof ApiError ? err.code : 'failed';
-          onToast(t.ota.fail(code), 'err');
+          onToast(t.ota.fail(apiErrorText(t, err, t.common.actionFail)), 'err');
         } finally {
           setOtaPct(null);
+          setOtaLabel('');
         }
       },
     });
@@ -130,7 +137,7 @@ export function DevicePanel({
             <>
               <Button disabled={screenBusy} onClick={() => void refreshScreen()}>
                 <RefreshCw size={14} />
-                {t.screen.refresh}
+                {screenBusy ? t.screen.refreshing : t.screen.refresh}
               </Button>
               <Button disabled={!hasScreen} onClick={exportPng}>
                 <Download size={14} />
@@ -141,7 +148,12 @@ export function DevicePanel({
         />
         <div class="canvas-frame">
           <canvas ref={canvasRef} style={{ display: hasScreen ? 'block' : 'none' }} />
-          {!hasScreen && <EmptyState icon={<Monitor size={22} />} title={t.screen.empty} />}
+          {!hasScreen && (
+            <EmptyState
+              icon={<Monitor size={22} />}
+              title={screenBusy ? t.screen.refreshing : t.screen.empty}
+            />
+          )}
         </div>
       </Card>
 
@@ -164,15 +176,15 @@ export function DevicePanel({
                   disabled={!otaFile || otaPct !== null}
                   onClick={startOta}
                 >
-                  {t.ota.startBtn}
+                  {otaPct !== null ? t.ota.startBusy : t.ota.startBtn}
                 </Button>
               </>
             ) : undefined
           }
         />
         {otaPct !== null && (
-          <div class="upload-panel">
-            <ProgressBar value={otaPct} label={otaFile?.name} />
+          <div class="upload-panel" role="status">
+            <ProgressBar value={otaPct} label={otaLabel || t.ota.verifying} />
           </div>
         )}
       </Card>

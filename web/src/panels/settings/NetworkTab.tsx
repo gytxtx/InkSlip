@@ -19,6 +19,7 @@ export function NetworkTab({
   onPickNetwork,
   savedNetworks,
   maxSavedNetworks,
+  wifiBusySsid,
   onSelectNetwork,
   onForgetNetwork,
 }: NetworkTabProps) {
@@ -135,14 +136,15 @@ export function NetworkTab({
                     <span class="wifi-actions">
                       <Button
                         size="sm"
-                        disabled={net.active}
+                        disabled={net.active || wifiBusySsid !== null}
                         onClick={() => onSelectNetwork(net.ssid)}
                       >
-                        {t.settings.savedWifiUse}
+                        {wifiBusySsid === net.ssid ? t.settings.wifiBusy : t.settings.savedWifiUse}
                       </Button>
                       <Button
                         size="sm"
                         variant="danger"
+                        disabled={wifiBusySsid !== null}
                         onClick={() => onForgetNetwork(net.ssid)}
                       >
                         {t.settings.savedWifiForget}

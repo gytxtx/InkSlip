@@ -21,10 +21,39 @@
 #include "platform/platform_hal.h"
 #include "progmem.h"
 #include "record_store.h"
+#include "i18n_generated.h"
 #include "weather_cache.h"
 #include "weather_provider.h"
 
 namespace net {
+
+namespace {
+
+services::i18n::StrId weatherSyncErrorStrId(services::WeatherSyncError err) {
+    using services::i18n::StrId;
+    switch (err) {
+        case services::WeatherSyncError::kDisabled: return StrId::kWeatherErrDisabled;
+        case services::WeatherSyncError::kMissingConfig: return StrId::kWeatherErrMissingConfig;
+        case services::WeatherSyncError::kHttpsUnsupported: return StrId::kWeatherErrHttps;
+        case services::WeatherSyncError::kNoWifiCreds: return StrId::kWeatherErrNoWifi;
+        case services::WeatherSyncError::kWifiTimeout: return StrId::kWeatherErrWifiTimeout;
+        case services::WeatherSyncError::kHttpConnect: return StrId::kWeatherErrHttpConnect;
+        case services::WeatherSyncError::kHttpStatus: return StrId::kWeatherErrHttpStatus;
+        case services::WeatherSyncError::kHttpTimeout: return StrId::kWeatherErrHttpTimeout;
+        case services::WeatherSyncError::kResponseTooLarge: return StrId::kWeatherErrTooLarge;
+        case services::WeatherSyncError::kParseFailed: return StrId::kWeatherErrParse;
+        case services::WeatherSyncError::kStorageFailed: return StrId::kWeatherErrStorage;
+        case services::WeatherSyncError::kCanceled: return StrId::kWeatherErrCanceled;
+        default: return StrId::kWeatherErrHttpConnect;
+    }
+}
+
+const char* weatherSyncErrorText(const runtime::AppRuntime& rt, services::WeatherSyncError err) {
+    const auto lang = services::i18n::langFromConfig(rt.config().locale);
+    return services::i18n::tr(lang, weatherSyncErrorStrId(err));
+}
+
+}  // namespace
 
 namespace {
 
@@ -131,9 +160,7 @@ void finishFailure(runtime::AppRuntime& rt, services::WeatherSyncError err, uint
     gSync.hasAttempted = true;
     rt.notifyWeatherUpdated();
     if (manual) {
-        char msg[40];
-        std::snprintf(msg, sizeof(msg), "%s", services::weatherSyncErrorTag(err));
-        rt.compositor().showToast(msg, nowMs, 2200u);
+        rt.compositor().showToast(weatherSyncErrorText(rt, err), nowMs, 2600u);
     }
 }
 
@@ -173,7 +200,9 @@ void finishSuccess(runtime::AppRuntime& rt, uint32_t nowMs) {
     gSync.hasAttempted = true;
     rt.notifyWeatherUpdated();
     if (manual) {
-        rt.compositor().showToast("OK", nowMs, 1800u);
+        const auto lang = services::i18n::langFromConfig(rt.config().locale);
+        rt.compositor().showToast(services::i18n::tr(lang, services::i18n::StrId::kWeatherManualSynced),
+                                  nowMs, 2200u);
     }
 }
 
@@ -195,7 +224,7 @@ bool beginSession(runtime::AppRuntime& rt, bool manual, uint32_t nowMs) {
         gSync.hasAttempted = true;
         rt.notifyWeatherUpdated();
         if (manual) {
-            rt.compositor().showToast(services::weatherSyncErrorTag(err), nowMs, 2200u);
+            rt.compositor().showToast(weatherSyncErrorText(rt, err), nowMs, 2600u);
         }
         return false;
     }
@@ -209,7 +238,7 @@ bool beginSession(runtime::AppRuntime& rt, bool manual, uint32_t nowMs) {
                 ws.error = services::WeatherSyncError::kNoWifiCreds;
                 gSync.lastAttemptMs = nowMs;
                 rt.notifyWeatherUpdated();
-                rt.compositor().showToast(services::weatherSyncErrorTag(services::WeatherSyncError::kNoWifiCreds), nowMs, 2200u);
+                rt.compositor().showToast(weatherSyncErrorText(rt, services::WeatherSyncError::kNoWifiCreds), nowMs, 2600u);
             }
             return false;
         }
@@ -222,7 +251,7 @@ bool beginSession(runtime::AppRuntime& rt, bool manual, uint32_t nowMs) {
         gSync.hasAttempted = true;
         rt.notifyWeatherUpdated();
         if (manual) {
-            rt.compositor().showToast(services::weatherSyncErrorTag(services::WeatherSyncError::kNoWifiCreds), nowMs, 2200u);
+            rt.compositor().showToast(weatherSyncErrorText(rt, services::WeatherSyncError::kNoWifiCreds), nowMs, 2600u);
         }
         return false;
     }

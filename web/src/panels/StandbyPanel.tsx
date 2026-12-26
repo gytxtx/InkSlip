@@ -27,11 +27,14 @@ import type { WeatherProvider, WeatherStatusResponse } from '../generated/schema
 import type { Messages } from '../i18n';
 import type { ConfirmState, ToastTone } from '../types';
 import { displayResolution, utf8ByteLength } from '../utils/format';
+import { apiErrorText } from '../utils/errors';
+import { formatIndoorSummary, formatWeatherSyncSummary } from '../utils/weatherStatus';
 import { type DitherAlgo, ditherTo1Bit, drawPbmToCanvas } from '../utils/pbm';
 
 interface StandbyPanelProps {
   t: Messages;
   caps: number;
+  utcOffsetMinutes?: number;
   onToast: (text: string, tone?: ToastTone) => void;
   onConfirm: (dialog: ConfirmState) => void;
 }
@@ -51,9 +54,16 @@ const EMPTY_DAYS: DayForm[] = [
   { condCode: 1, lowC: '19', highC: '27' },
 ];
 
-export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps) {
+export function StandbyPanel({
+  t,
+  caps,
+  utcOffsetMinutes = 0,
+  onToast,
+  onConfirm,
+}: StandbyPanelProps) {
   const [sub, setSub] = useState<SubTab>('memo');
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const busy = busyAction !== null;
 
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -163,14 +173,14 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
   async function saveMemo(ev: Event) {
     ev.preventDefault();
     if (memoOver) return;
-    setBusy(true);
+    setBusyAction(t.standby.memoSavingBtn);
     try {
       await putMemo({ title, body, qrPayload });
       onToast(t.standby.memoSaved, 'ok');
-    } catch {
-      onToast(t.standby.memoSaveFail, 'err');
+    } catch (err) {
+      onToast(apiErrorText(t, err, t.standby.memoSaveFail), 'err');
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   }
 
@@ -190,14 +200,14 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
 
   async function handleUploadWall() {
     if (!packedWall) return;
-    setBusy(true);
+    setBusyAction(t.standby.wallSavingBtn);
     try {
       await putWallpaper(new Blob([new Uint8Array(packedWall)], { type: 'application/octet-stream' }));
       onToast(t.standby.wallUploaded, 'ok');
-    } catch {
-      onToast(t.standby.wallUploadFail, 'err');
+    } catch (err) {
+      onToast(apiErrorText(t, err, t.standby.wallUploadFail), 'err');
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   }
 
@@ -206,17 +216,18 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
       title: t.standby.cfmWallClearTitle,
       message: t.standby.cfmWallClearMsg,
       danger: true,
+      busyLabel: t.standby.wallSavingBtn,
       onConfirm: async () => {
-        setBusy(true);
+        setBusyAction(t.standby.wallSavingBtn);
         try {
           await deleteWallpaper();
           setSourceImg(null);
           setPackedWall(null);
           onToast(t.standby.wallCleared, 'ok');
-        } catch {
-          onToast(t.common.actionFail, 'err');
+        } catch (err) {
+          onToast(apiErrorText(t, err, t.standby.wallClearFail), 'err');
         } finally {
-          setBusy(false);
+          setBusyAction(null);
         }
       },
     });
@@ -224,7 +235,7 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
 
   async function saveWeatherConfig(ev: Event) {
     ev.preventDefault();
-    setBusy(true);
+    setBusyAction(t.weather.savingSyncCfgBtn);
     try {
       const patch: Record<string, unknown> = {
         weatherSyncEnabled: syncEnabled,
@@ -237,25 +248,26 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
       }
       await patchConfig(patch);
       setApiKey('');
-      onToast(t.weather.syncOk, 'ok');
+      onToast(t.weather.syncCfgSaved, 'ok');
       await refreshWeatherState();
-    } catch {
-      onToast(t.common.actionFail, 'err');
+    } catch (err) {
+      onToast(apiErrorText(t, err, t.weather.syncCfgSaveFail), 'err');
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   }
 
   async function handleSyncNow() {
-    setBusy(true);
+    setBusyAction(t.weather.syncingNowBtn);
     try {
       await syncWeather();
-      onToast(t.weather.syncOk, 'ok');
+      onToast(t.weather.syncTriggered, 'ok');
       setTimeout(() => void refreshWeatherState(), 1500);
-    } catch {
-      onToast(t.weather.syncFail, 'err');
+      setTimeout(() => void refreshWeatherState(), 5000);
+    } catch (err) {
+      onToast(apiErrorText(t, err, t.weather.syncFail), 'err');
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   }
 
@@ -289,7 +301,7 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
-    setBusy(true);
+    setBusyAction(t.weather.savingManualBtn);
     try {
       await putWeather({
         city: city.trim() || undefined,
@@ -303,10 +315,10 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
       });
       onToast(t.weather.syncOk, 'ok');
       await refreshWeatherState();
-    } catch {
-      onToast(t.weather.syncFail, 'err');
+    } catch (err) {
+      onToast(apiErrorText(t, err, t.weather.syncFail), 'err');
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   }
 
@@ -333,30 +345,28 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
   }));
 
   const providerOptions = [
-    { value: 'seniverse', label: 'Seniverse (HTTP)' },
-    { value: 'amap', label: 'AMap (HTTP)' },
-    { value: 'custom_http', label: 'Custom HTTP JSON' },
+    { value: 'seniverse', label: t.weather.providerSeniverse },
+    { value: 'amap', label: t.weather.providerAmap },
+    { value: 'custom_http', label: t.weather.providerCustom },
   ];
 
-  const intervalOptions = [
-    { value: '30', label: '30 min' },
-    { value: '60', label: '60 min' },
-    { value: '180', label: '180 min' },
-    { value: '360', label: '360 min' },
-  ];
+  const intervalOptions = [30, 60, 180, 360].map((min) => ({
+    value: String(min),
+    label: t.weather.intervalMin(min),
+  }));
 
-  const indoorSummary = !weatherStatus
-    ? '--'
-    : !weatherStatus.indoorSupported
-      ? 'N/A'
-      : !weatherStatus.indoorValid || weatherStatus.indoorTempTenths === undefined
-        ? '--'
-        : `${(weatherStatus.indoorTempTenths / 10).toFixed(1)}°C  ${weatherStatus.indoorHumiPct ?? '--'}%` +
-          (weatherStatus.indoorRangeValid &&
-          weatherStatus.indoorMinTempTenths !== undefined &&
-          weatherStatus.indoorMaxTempTenths !== undefined
-            ? ` (${(weatherStatus.indoorMinTempTenths / 10).toFixed(1)}/${(weatherStatus.indoorMaxTempTenths / 10).toFixed(1)}°C)`
-            : '');
+  const locationLabel =
+    provider === 'custom_http'
+      ? t.weather.lblLocationUrl
+      : provider === 'amap'
+        ? t.weather.lblLocationAdcode
+        : t.weather.lblLocationCity;
+  const locationPlaceholder =
+    provider === 'custom_http'
+      ? t.weather.phLocationUrl
+      : provider === 'amap'
+        ? t.weather.phLocationAdcode
+        : t.weather.phLocationCity;
 
   return (
     <Card>
@@ -400,8 +410,11 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
           <CardFoot>
             <Button variant="primary" type="submit" disabled={busy || memoOver}>
               <Save size={14} />
-              {t.standby.memoSaveBtn}
+              {busyAction === t.standby.memoSavingBtn ? busyAction : t.standby.memoSaveBtn}
             </Button>
+            {busyAction && busyAction !== t.standby.memoSavingBtn && (
+              <span class="muted" role="status">{busyAction}</span>
+            )}
           </CardFoot>
         </form>
       )}
@@ -461,55 +474,61 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
               onClick={() => void handleUploadWall()}
             >
               <Save size={14} />
-              {t.standby.wallUploadBtn}
+              {busyAction === t.standby.wallSavingBtn ? busyAction : t.standby.wallSaveBtn}
             </Button>
+            {busyAction && (
+              <span class="muted" role="status">{busyAction}</span>
+            )}
           </CardFoot>
         </>
       )}
 
       {sub === 'weather' && (
         <>
-          <p class="note">
-            Indoor: {indoorSummary}
-            {weatherStatus
-              ? `  |  Sync: ${weatherStatus.syncState}${weatherStatus.syncError ? ` (${weatherStatus.syncError})` : ''}${weatherStatus.stale ? '  Stale' : ''}`
-              : ''}
-          </p>
+          <div class="weather-status-box">
+            <p class="note">
+              <strong>{t.weather.indoorLabel}</strong>: {formatIndoorSummary(weatherStatus, t)}
+            </p>
+            <p class="note" role="status">
+              {formatWeatherSyncSummary(weatherStatus, t, utcOffsetMinutes)}
+            </p>
+          </div>
 
           <form onSubmit={saveWeatherConfig}>
+            <p class="note">{t.weather.hintAutoSync}</p>
             <div class="form-grid">
               <ToggleField
                 full
-                label="Auto Online Sync (Wi-Fi STA)"
+                label={t.weather.lblAutoSync}
                 checked={syncEnabled}
                 onChange={setSyncEnabled}
               />
               <SelectField
-                label="Provider"
+                label={t.weather.lblProvider}
                 value={provider}
                 options={providerOptions}
                 onChange={(v) => setProvider(v as WeatherProvider)}
               />
               <SelectField
-                label="Sync Interval"
+                label={t.weather.lblSyncInterval}
                 value={syncMinutes}
                 options={intervalOptions}
                 onChange={setSyncMinutes}
               />
               <TextField
                 full
-                label={provider === 'custom_http' ? 'HTTP JSON URL' : provider === 'amap' ? 'City adcode' : 'Location'}
+                label={locationLabel}
                 value={location}
-                placeholder={provider === 'custom_http' ? '192.168.1.10/weather.json' : provider === 'amap' ? '110000' : 'beijing'}
+                placeholder={locationPlaceholder}
                 onInput={setLocation}
               />
               {provider !== 'custom_http' && (
                 <TextField
                   full
-                  label="API Key (write-only)"
+                  label={t.weather.lblApiKey}
                   type="password"
                   value={apiKey}
-                  placeholder="Leave blank to keep existing key"
+                  placeholder={t.weather.phApiKey}
                   onInput={setApiKey}
                 />
               )}
@@ -517,17 +536,18 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
             <CardFoot>
               <Button variant="secondary" type="button" disabled={busy} onClick={() => void handleSyncNow()}>
                 <RefreshCw size={14} />
-                Sync Now
+                {busyAction === t.weather.syncingNowBtn ? busyAction : t.weather.syncNowBtn}
               </Button>
               <Button variant="primary" type="submit" disabled={busy}>
                 <Save size={14} />
-                Save Sync Config
+                {busyAction === t.weather.savingSyncCfgBtn ? busyAction : t.weather.saveSyncCfgBtn}
               </Button>
             </CardFoot>
           </form>
 
           <form onSubmit={saveWeather}>
             <p class="note">{t.weather.hint}</p>
+            <p class="note">{t.weather.forecastHint}</p>
             <div class="form-grid">
               <TextField
                 label={t.weather.lblCity}
@@ -571,7 +591,7 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
               {days.map((d, idx) => (
                 <div key={idx} class="form-grid" style="grid-column: 1 / -1;">
                   <SelectField
-                    label={`Day ${idx + 1}`}
+                    label={t.weather.forecastLbl(idx + 1)}
                     value={d.condCode}
                     options={condOptions}
                     onChange={(v) =>
@@ -581,7 +601,7 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
                     }
                   />
                   <TextField
-                    label={`Low / High (${idx + 1})`}
+                    label={t.weather.forecastRangeLbl(idx + 1)}
                     value={`${d.lowC}/${d.highC}`}
                     onInput={(raw) => {
                       const [lo = '', hi = ''] = raw.split('/');
@@ -596,7 +616,7 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
             <CardFoot>
               <Button variant="primary" type="submit" disabled={busy}>
                 <Save size={14} />
-                {t.weather.syncBtn}
+                {busyAction === t.weather.savingManualBtn ? busyAction : t.weather.manualSaveBtn}
               </Button>
             </CardFoot>
           </form>

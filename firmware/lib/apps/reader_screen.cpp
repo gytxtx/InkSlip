@@ -543,7 +543,7 @@ void ReaderScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
                                          chapters.cursor() < ws->doc.size();
                     auto reason = StrId::kReaderNoAdjacent;
                     if (current == kScanning || (val == 4 && !chapters.isComplete())) {
-                        reason = StrId::kReaderScanning;
+                        reason = StrId::kReaderChapterScanBusy;
                     } else if (limited && (val == 4 || current == kChapterLimit)) {
                         reason = StrId::kReaderLimit;
                     }

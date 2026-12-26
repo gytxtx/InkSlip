@@ -13,6 +13,7 @@ import { Banner } from '../components/ui/Feedback';
 import { ConfirmDialog, Dialog, Toast } from '../components/ui/Overlay';
 import type { PublicConfig } from '../generated/schema';
 import type { LocaleCode, Messages } from '../i18n';
+import { apiErrorText } from '../utils/errors';
 import { DevicePanel } from '../panels/DevicePanel';
 import { FilesPanel } from '../panels/FilesPanel';
 import { FontsPanel } from '../panels/FontsPanel';
@@ -67,6 +68,7 @@ export function Console({
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
 
   const {
     system,
@@ -112,14 +114,16 @@ export function Console({
 
   const handleSyncTime = useCallback(async () => {
     setActionBusy(true);
+    setBusyLabel(t.overview.syncingTime);
     try {
       await syncSystemTime(Math.floor(Date.now() / 1000));
       notify(t.overview.timeSynced, 'ok');
       await refresh();
-    } catch {
-      notify(t.overview.timeFail, 'err');
+    } catch (err) {
+      notify(apiErrorText(t, err, t.overview.timeFail), 'err');
     } finally {
       setActionBusy(false);
+      setBusyLabel(null);
     }
   }, [notify, refresh, t]);
 
@@ -128,15 +132,18 @@ export function Console({
     ask({
       title: t.actions.cfmClearCacheTitle,
       message: t.actions.cfmClearCacheMsg,
+      busyLabel: t.actions.clearingCache,
       onConfirm: async () => {
         setActionBusy(true);
+        setBusyLabel(t.actions.clearingCache);
         try {
           await clearCache();
           notify(t.actions.clearCacheOk, 'ok');
-        } catch {
-          notify(t.actions.fail, 'err');
+        } catch (err) {
+          notify(apiErrorText(t, err, t.actions.fail), 'err');
         } finally {
           setActionBusy(false);
+          setBusyLabel(null);
         }
       },
     });
@@ -146,17 +153,34 @@ export function Console({
     (action: SystemActionName) => {
       setQuickOpen(false);
       const meta = ACTION_META[action](t);
+      const busyText =
+        action === 'sleep'
+          ? t.actions.busySleep
+          : action === 'storageClear'
+            ? t.actions.busyStorageClear
+            : action === 'reboot'
+              ? t.actions.busyReboot
+              : t.actions.busyExitTransfer;
       ask({
         title: meta.title,
         message: meta.message,
         danger: meta.danger,
+        busyLabel: busyText,
         onConfirm: async () => {
+          setBusyLabel(busyText);
+          setActionBusy(true);
           try {
             await sendSystemAction(action);
-            notify(t.actions.disconnectNote, 'ok');
+            notify(
+              action === 'exitTransfer' ? t.actions.disconnectNote : t.actions.actionAccepted,
+              'ok',
+            );
             setOnline(false);
-          } catch {
-            notify(t.actions.fail, 'err');
+          } catch (err) {
+            notify(apiErrorText(t, err, t.actions.fail), 'err');
+          } finally {
+            setActionBusy(false);
+            setBusyLabel(null);
           }
         },
       });
@@ -220,7 +244,9 @@ export function Console({
             title={pageMeta[tab].title}
             description={pageMeta[tab].description}
             busy={busy}
-            busyLabel={t.common.loading}
+            busyLabel={
+              busyLabel ?? (deviceBusy ? t.overview.refreshingDevice : t.common.loading)
+            }
           />
 
           {!online && (
@@ -250,6 +276,7 @@ export function Console({
               <StandbyPanel
                 t={t}
                 caps={system?.caps ?? 0}
+                utcOffsetMinutes={utcOffset}
                 onToast={notify}
                 onConfirm={ask}
               />
@@ -298,6 +325,7 @@ export function Console({
           cancelLabel={t.common.cancel}
           confirmLabel={t.common.confirm}
           busy={confirmBusy}
+          busyLabel={t.actions.executing}
           onCancel={clearConfirm}
           onConfirm={() => void runConfirm()}
         />

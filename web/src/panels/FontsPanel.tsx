@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'preact/hooks';
 import {
-  ApiError,
   installSystemFont,
   listFonts,
   setActiveFont,
   uploadFsFile,
 } from '../api';
+import { apiErrorText } from '../utils/errors';
 import { Check, RefreshCw, Type, Upload } from '../components/Icons';
 import { Button, FileButton, IconButton } from '../components/ui/Button';
 import { Card, CardHead } from '../components/ui/Card';
@@ -26,7 +26,8 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
   const [activeUiPath, setActiveUiPath] = useState('');
   const [entries, setEntries] = useState<FontEntry[]>([]);
   const [loading, setLoading] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const busy = busyAction !== null;
   const [uploadPct, setUploadPct] = useState<number | null>(null);
 
   async function refresh() {
@@ -36,8 +37,8 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
       setActivePath(res.activePath);
       setActiveUiPath(res.activeUiPath);
       setEntries(res.entries);
-    } catch {
-      onToast(t.common.actionFail, 'err');
+    } catch (err) {
+      onToast(apiErrorText(t, err, t.common.actionFail), 'err');
     } finally {
       setLoading(false);
     }
@@ -48,16 +49,16 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
   }, []);
 
   async function handleSelect(path: string, target: 'reading' | 'ui') {
-    setBusy(true);
+    setBusyAction(t.fonts.switching);
     try {
       await setActiveFont(path, target);
       if (target === 'ui') setActiveUiPath(path);
       else setActivePath(path);
       onToast(t.fonts.switched, 'ok');
-    } catch {
-      onToast(t.fonts.switchFail, 'err');
+    } catch (err) {
+      onToast(apiErrorText(t, err, t.fonts.switchFail), 'err');
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   }
 
@@ -68,7 +69,7 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
       onToast(t.fonts.nameTooLong, 'err');
       return;
     }
-    setBusy(true);
+    setBusyAction(t.transfer.uploading);
     setUploadPct(0);
     try {
       await uploadFsFile(joinVfsPath('/fonts', file.name), file, file.name, (pct) =>
@@ -77,11 +78,10 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
       onToast(t.fonts.uploadOk, 'ok');
       await refresh();
     } catch (err) {
-      const msg = err instanceof ApiError ? err.code : t.transfer.uploadFail;
-      onToast(`${t.transfer.uploadFail} - ${msg}`, 'err');
+      onToast(apiErrorText(t, err, t.transfer.uploadFail), 'err');
     } finally {
       setUploadPct(null);
-      setBusy(false);
+      setBusyAction(null);
     }
   }
 
@@ -89,17 +89,17 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
     onConfirm({
       title: t.fonts.cfmInstallSystemTitle,
       message: t.fonts.cfmInstallSystemMsg,
+      busyLabel: t.fonts.installing,
       onConfirm: async () => {
-        setBusy(true);
+        setBusyAction(t.fonts.installing);
         try {
           await installSystemFont();
           onToast(t.fonts.installSystemOk, 'ok');
           await refresh();
         } catch (err) {
-          const msg = err instanceof ApiError ? err.code : t.common.actionFail;
-          onToast(`${t.common.actionFail} - ${msg}`, 'err');
+          onToast(apiErrorText(t, err, t.fonts.installSystemFail), 'err');
         } finally {
-          setBusy(false);
+          setBusyAction(null);
         }
       },
     });
@@ -132,16 +132,20 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
         }
       />
 
+      {busyAction && uploadPct === null && (
+        <p class="note" role="status">{busyAction}</p>
+      )}
+
       {uploadPct !== null && (
-        <div class="upload-panel">
-          <ProgressBar value={uploadPct} label={t.transfer.uploading} />
+        <div class="upload-panel" role="status">
+          <ProgressBar value={uploadPct} label={busyAction ?? t.transfer.uploading} />
         </div>
       )}
 
       {entries.length === 0 ? (
         <EmptyState
           icon={<Type size={22} />}
-          title={loading ? t.common.loading : t.fonts.empty}
+          title={loading ? t.fonts.loading : t.fonts.empty}
         />
       ) : (
         <div class="rows">

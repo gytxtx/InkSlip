@@ -14,5 +14,6 @@ export interface ConfirmState {
   title: string;
   message: string;
   danger?: boolean;
+  busyLabel?: string;
   onConfirm: () => Promise<void> | void;
 }

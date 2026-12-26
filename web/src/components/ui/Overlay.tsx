@@ -100,6 +100,7 @@ export function ConfirmDialog({
   cancelLabel,
   confirmLabel,
   busy,
+  busyLabel,
   onCancel,
   onConfirm,
 }: {
@@ -107,6 +108,7 @@ export function ConfirmDialog({
   cancelLabel: string;
   confirmLabel: string;
   busy: boolean;
+  busyLabel?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -126,7 +128,7 @@ export function ConfirmDialog({
             onClick={onConfirm}
             disabled={busy}
           >
-            {confirmLabel}
+            {busy ? (dialog.busyLabel ?? busyLabel ?? confirmLabel) : confirmLabel}
           </Button>
         </>
       }

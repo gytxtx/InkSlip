@@ -43,6 +43,7 @@ import {
 import type { Messages } from '../i18n';
 import type { ConfirmState, ToastTone } from '../types';
 import { fileBaseName, formatBytes, isSdPartitionPath, joinVfsPath } from '../utils/format';
+import { apiErrorText } from '../utils/errors';
 
 interface FilesPanelProps {
   t: Messages;
@@ -75,6 +76,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
 
   const [renameTarget, setRenameTarget] = useState<FsEntry | null>(null);
   const [renameName, setRenameName] = useState('');
+  const [mutating, setMutating] = useState(false);
 
   const [bookState, setBookState] = useState<BookStateResponse | null>(null);
   const [actionEntry, setActionEntry] = useState<FsEntry | null>(null);
@@ -90,8 +92,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
       setPathInput(res.path);
       setEntries(res.entries);
     } catch (err) {
-      const msg = err instanceof ApiError ? err.code : t.common.actionFail;
-      onToast(`${t.common.actionFail} - ${msg}`, 'err');
+      onToast(apiErrorText(t, err, t.files.loadFail), 'err');
     } finally {
       setLoading(false);
     }
@@ -164,7 +165,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
     const normalized = `/${pathInput.trim().replace(/^\/+|\/+$/g, '')}`;
     if (!isAllowedPath(normalized)) {
       setPathInput(dir);
-      onToast(t.common.actionFail, 'err');
+      onToast(t.files.invalidPath, 'err');
       return;
     }
     setQuery('');
@@ -185,28 +186,40 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
 
   async function uploadList(list: File[]) {
     if (list.length === 0) return;
+    let succeeded = 0;
+    let attempted = 0;
     for (let i = 0; i < list.length; i++) {
       const file = list[i];
       if (file.size === 0) {
-        onToast(t.transfer.emptyFile, 'err');
+        onToast(`${file.name}: ${t.transfer.emptyFile}`, 'err');
         continue;
       }
+      attempted = i + 1;
       const targetPath = joinVfsPath(dir, file.name);
-      setUploadLabel(`${i + 1}/${list.length} - ${file.name}`);
+      setUploadLabel(t.transfer.uploadingProgress(i + 1, list.length, file.name));
       setUploadPct(0);
       try {
         await uploadFsFile(targetPath, file, file.name, (pct) => setUploadPct(pct));
+        succeeded += 1;
       } catch (err) {
-        const msg = err instanceof ApiError ? err.code : t.transfer.uploadFail;
-        onToast(`${t.transfer.uploadFail} - ${msg}`, 'err');
+        onToast(`${file.name}: ${apiErrorText(t, err, t.transfer.uploadFail)}`, 'err');
         setUploadPct(null);
         setUploadLabel('');
+        onToast(t.transfer.uploadPartial(succeeded, list.length), succeeded > 0 ? 'info' : 'err');
+        await refresh(dir);
         return;
       }
     }
     setUploadPct(null);
     setUploadLabel('');
-    onToast(t.transfer.uploadOk, 'ok');
+    if (succeeded > 0) {
+      onToast(
+        list.length === 1
+          ? t.transfer.uploadOk
+          : t.transfer.uploadPartial(succeeded, attempted),
+        'ok',
+      );
+    }
     await refresh(dir);
   }
 
@@ -221,14 +234,17 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
     ev.preventDefault();
     const name = mkdirName.trim();
     if (!name || name.includes('/') || name.includes('\\')) return;
+    setMutating(true);
     try {
       await mkdirFs(joinVfsPath(dir, name));
       setMkdirOpen(false);
       setMkdirName('');
       onToast(t.files.mkdirOk, 'ok');
       await refresh(dir);
-    } catch {
-      onToast(t.files.mkdirFail, 'err');
+    } catch (err) {
+      onToast(apiErrorText(t, err, t.files.mkdirFail), 'err');
+    } finally {
+      setMutating(false);
     }
   }
 
@@ -239,18 +255,23 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
     if (!name || name.includes('\\')) return;
     const from = joinVfsPath(dir, renameTarget.name);
     const to = name.startsWith('/') ? name : joinVfsPath(dir, name);
+    setMutating(true);
     try {
       await moveFs(from, to);
       setRenameTarget(null);
       setRenameName('');
       onToast(t.files.renameOk, 'ok');
       await refresh(dir);
-    } catch {
-      onToast(t.files.renameFail, 'err');
+    } catch (err) {
+      onToast(apiErrorText(t, err, t.files.renameFail), 'err');
+    } finally {
+      setMutating(false);
     }
   }
 
   async function handleDownload(entry: FsEntry) {
+    setMutating(true);
+    onToast(t.files.downloading(entry.name), 'info');
     try {
       const blob = await downloadFsFile(joinVfsPath(dir, entry.name));
       const url = URL.createObjectURL(blob);
@@ -259,8 +280,10 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
       a.download = entry.name;
       a.click();
       URL.revokeObjectURL(url);
-    } catch {
-      onToast(t.files.downloadFail, 'err');
+    } catch (err) {
+      onToast(apiErrorText(t, err, t.files.downloadFail), 'err');
+    } finally {
+      setMutating(false);
     }
   }
 
@@ -270,13 +293,14 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
       title: entry.isDir ? t.files.cfmRmdirTitle : t.files.cfmPurgeTitle,
       message: entry.isDir ? t.files.cfmRmdir(entry.name) : t.files.cfmPurge(entry.name),
       danger: true,
+      busyLabel: t.files.deleting,
       onConfirm: async () => {
         try {
           await deleteFs(full);
           onToast(t.files.purged, 'ok');
           await refresh(dir);
-        } catch {
-          onToast(t.files.delFail, 'err');
+        } catch (err) {
+          onToast(apiErrorText(t, err, t.files.delFail), 'err');
         }
       },
     });
@@ -291,7 +315,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
       if (err instanceof ApiError && err.status === 404) {
         onToast(t.files.bookNoState, 'info');
       } else {
-        onToast(t.common.actionFail, 'err');
+        onToast(apiErrorText(t, err, t.common.actionFail), 'err');
       }
     }
   }
@@ -302,13 +326,14 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
       title: t.library.resetProgress,
       message: t.library.resetProgressCfm(name),
       danger: true,
+      busyLabel: t.files.deleting,
       onConfirm: async () => {
         try {
           await deleteBookState(state.path);
           setBookState(null);
           onToast(t.library.progressResetOk, 'ok');
-        } catch {
-          onToast(t.common.actionFail, 'err');
+        } catch (err) {
+          onToast(apiErrorText(t, err, t.common.actionFail), 'err');
         }
       },
     });
@@ -439,8 +464,8 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
       {dragging && <div class="drop-overlay">{t.files.dropOverlay}</div>}
 
       {uploadPct !== null && (
-        <div class="upload-panel">
-          <ProgressBar value={uploadPct} label={uploadLabel} />
+        <div class="upload-panel" role="status">
+          <ProgressBar value={uploadPct} label={uploadLabel || t.transfer.uploading} />
         </div>
       )}
 
@@ -471,7 +496,7 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
       {filtered.length === 0 ? (
         <EmptyState
           icon={<Folder size={22} />}
-          title={loading ? t.common.loading : query ? t.files.noMatch : t.files.emptyDir}
+          title={loading ? t.files.readingDir : query ? t.files.noMatch : t.files.emptyDir}
         />
       ) : (
         <div class="rows">
@@ -613,9 +638,9 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
           onClose={() => setMkdirOpen(false)}
           footer={
             <>
-              <Button onClick={() => setMkdirOpen(false)}>{t.common.cancel}</Button>
-              <Button type="submit" form="files-mkdir-form" variant="primary">
-                {t.common.confirm}
+              <Button onClick={() => setMkdirOpen(false)} disabled={mutating}>{t.common.cancel}</Button>
+              <Button type="submit" form="files-mkdir-form" variant="primary" disabled={mutating}>
+                {mutating ? t.files.creatingDir : t.common.confirm}
               </Button>
             </>
           }
@@ -640,9 +665,9 @@ export function FilesPanel({ t, partitions, onToast, onConfirm }: FilesPanelProp
           onClose={() => setRenameTarget(null)}
           footer={
             <>
-              <Button onClick={() => setRenameTarget(null)}>{t.common.cancel}</Button>
-              <Button type="submit" form="files-rename-form" variant="primary">
-                {t.common.save}
+              <Button onClick={() => setRenameTarget(null)} disabled={mutating}>{t.common.cancel}</Button>
+              <Button type="submit" form="files-rename-form" variant="primary" disabled={mutating}>
+                {mutating ? t.files.renamingBtn : t.common.save}
               </Button>
             </>
           }

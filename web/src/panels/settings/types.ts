@@ -32,6 +32,7 @@ export interface NetworkTabProps extends SettingsFormProps {
   onPickNetwork: (ssid: string) => void;
   savedNetworks: WifiSavedNetwork[];
   maxSavedNetworks: number;
+  wifiBusySsid: string | null;
   onSelectNetwork: (ssid: string) => void;
   onForgetNetwork: (ssid: string) => void;
 }

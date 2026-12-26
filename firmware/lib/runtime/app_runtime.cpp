@@ -682,28 +682,46 @@ void AppRuntime::processCommands() {
                 if (hooks_.onConfigChanged) hooks_.onConfigChanged(hooks_.userData);
                 syncScreenChrome(false, topScreen() && topScreen()->appId() == core::AppId::kTransfer);
                 break;
-            case core::CommandType::kResetConfig:
+            case core::CommandType::kResetConfig: {
+                const auto lang = services::i18n::langFromConfig(config_.locale);
                 services::ConfigStore::resetDefaults(config_, true);
                 autoTurn_.reset();
                 pendingApp_ = config_.lastApp;
-                if (vfs_ && !services::ConfigStore::save(*vfs_, config_)) {
+                const bool saved = vfs_ && services::ConfigStore::save(*vfs_, config_);
+                if (!saved) {
                     recordError(core::Status::Fail(core::ErrorCode::kIoError));
+                    compositor_.showToast(services::i18n::tr(lang, services::i18n::StrId::kErrorSaveFailed),
+                                          state_.nowMs, 2200u);
+                } else {
                     compositor_.showToast(
-                        services::i18n::tr(services::i18n::langFromConfig(config_.locale),
-                                           services::i18n::StrId::kErrorSaveFailed),
+                        services::i18n::tr(lang, services::i18n::StrId::kSettingsDefaultsRestored),
                         state_.nowMs, 2200u);
                 }
                 (void)reloadUiFont(true);
                 if (hooks_.onConfigChanged) hooks_.onConfigChanged(hooks_.userData);
                 syncScreenChrome(true);
                 break;
-            case core::CommandType::kClearCache:
-                if (vfs_) (void)vfs_->clearDirectoryFiles(vfs::kPageIndexDir);
-                compositor_.showToast(
-                    services::i18n::tr(services::i18n::langFromConfig(config_.locale),
-                                       services::i18n::StrId::kSettingsCacheCleared),
-                    state_.nowMs, 1800u);
+            }
+            case core::CommandType::kClearCache: {
+                using namespace services::i18n;
+                const auto lang = langFromConfig(config_.locale);
+                char msg[64];
+                bool ok = vfs_ != nullptr;
+                size_t remaining = 1u;
+                if (vfs_) {
+                    (void)vfs_->clearDirectoryFiles(vfs::kPageIndexDir);
+                    core::VfsDirEntry entry{};
+                    remaining = vfs_->listDir(vfs::kPageIndexDir, &entry, 1u);
+                }
+                if (!ok || remaining > 0u) {
+                    std::snprintf(msg, sizeof(msg), "%s", tr(lang, StrId::kSettingsCacheClearFailed));
+                    compositor_.showToast(msg, state_.nowMs, 2200u);
+                } else {
+                    std::snprintf(msg, sizeof(msg), "%s", tr(lang, StrId::kSettingsCacheCleared));
+                    compositor_.showToast(msg, state_.nowMs, 1800u);
+                }
                 break;
+            }
             case core::CommandType::kEnterTransfer:
                 (void)enterTransferMode();
                 break;

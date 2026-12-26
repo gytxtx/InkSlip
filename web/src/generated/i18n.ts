@@ -85,6 +85,9 @@ export interface Messages {
     readonly freeHeap: string;
     readonly uptimeHm: (h:number, m:number) => string;
     readonly uptimeM: (m:number) => string;
+    readonly syncingTime: string;
+    readonly refreshingDevice: string;
+    readonly actionBusy: (label:string) => string;
   };
   readonly screen: {
     readonly title: string;
@@ -94,6 +97,7 @@ export interface Messages {
     readonly savedPng: string;
     readonly hint: string;
     readonly empty: string;
+    readonly refreshing: string;
   };
   readonly actions: {
     readonly exitTransfer: string;
@@ -114,6 +118,13 @@ export interface Messages {
     readonly cfmStorageClearMsg: string;
     readonly cfmRebootTitle: string;
     readonly cfmRebootMsg: string;
+    readonly clearingCache: string;
+    readonly executing: string;
+    readonly busyExitTransfer: string;
+    readonly busySleep: string;
+    readonly busyStorageClear: string;
+    readonly busyReboot: string;
+    readonly actionAccepted: string;
   };
   readonly weather: {
     readonly cond: Record<WeatherCondKey, string>;
@@ -130,12 +141,66 @@ export interface Messages {
     readonly syncBtn: string;
     readonly syncOk: string;
     readonly syncFail: string;
+    readonly indoorLabel: string;
+    readonly indoorUnsupported: string;
+    readonly indoorInvalid: string;
+    readonly syncLabel: string;
+    readonly syncIdle: string;
+    readonly syncSyncing: string;
+    readonly syncOkState: string;
+    readonly syncErrState: string;
+    readonly syncStale: string;
+    readonly syncLastSuccess: string;
+    readonly syncCfgTitle: string;
+    readonly lblAutoSync: string;
+    readonly hintAutoSync: string;
+    readonly lblProvider: string;
+    readonly providerSeniverse: string;
+    readonly providerAmap: string;
+    readonly providerCustom: string;
+    readonly lblSyncInterval: string;
+    readonly intervalMin: (min:number) => string;
+    readonly lblLocationUrl: string;
+    readonly lblLocationAdcode: string;
+    readonly lblLocationCity: string;
+    readonly phLocationUrl: string;
+    readonly phLocationAdcode: string;
+    readonly phLocationCity: string;
+    readonly lblApiKey: string;
+    readonly phApiKey: string;
+    readonly syncNowBtn: string;
+    readonly syncingNowBtn: string;
+    readonly saveSyncCfgBtn: string;
+    readonly savingSyncCfgBtn: string;
+    readonly syncTriggered: string;
+    readonly syncCfgSaved: string;
+    readonly syncCfgSaveFail: string;
+    readonly manualSaveBtn: string;
+    readonly savingManualBtn: string;
+    readonly forecastLbl: (idx:number) => string;
+    readonly forecastRangeLbl: (idx:number) => string;
+    readonly errDisabled: string;
+    readonly errMissingConfig: string;
+    readonly errHttpsUnsupported: string;
+    readonly errNoWifiCreds: string;
+    readonly errWifiTimeout: string;
+    readonly errHttpConnect: string;
+    readonly errHttpStatus: string;
+    readonly errHttpTimeout: string;
+    readonly errResponseTooLarge: string;
+    readonly errParseFailed: string;
+    readonly errStorageFailed: string;
+    readonly errCanceled: string;
+    readonly errUnknown: string;
+    readonly forecastHint: string;
   };
   readonly transfer: {
     readonly emptyFile: string;
     readonly uploading: string;
     readonly uploadOk: string;
     readonly uploadFail: string;
+    readonly uploadPartial: (ok:number, total:number) => string;
+    readonly uploadingProgress: (done:number, total:number, name:string) => string;
   };
   readonly library: {
     readonly manageBookmarks: string;
@@ -185,6 +250,15 @@ export interface Messages {
     readonly itemCount: (n:number) => string;
     readonly cfmPurge: (name:string) => string;
     readonly cfmRmdir: (name:string) => string;
+    readonly loadFail: string;
+    readonly invalidPath: string;
+    readonly downloading: (name:string) => string;
+    readonly renaming: string;
+    readonly deleting: string;
+    readonly creatingDir: string;
+    readonly renamingBtn: string;
+    readonly readingDir: string;
+    readonly downloadingNow: string;
   };
   readonly fonts: {
     readonly title: string;
@@ -206,6 +280,10 @@ export interface Messages {
     readonly empty: string;
     readonly switched: string;
     readonly switchFail: string;
+    readonly switching: string;
+    readonly installing: string;
+    readonly installSystemFail: string;
+    readonly loading: string;
   };
   readonly standby: {
     readonly cardTitle: string;
@@ -241,6 +319,10 @@ export interface Messages {
     readonly cfmWallClearMsg: string;
     readonly wallHint: (w:number, h:number, bytes:number) => string;
     readonly wallEmpty: (w:number, h:number) => string;
+    readonly wallSaveBtn: string;
+    readonly wallSavingBtn: string;
+    readonly memoSavingBtn: string;
+    readonly wallClearFail: string;
   };
   readonly settings: {
     readonly title: string;
@@ -422,6 +504,8 @@ export interface Messages {
     readonly invalidNumber: (min:number, max:number) => string;
     readonly invalidText: (max:number) => string;
     readonly fixErrors: (count:number) => string;
+    readonly resettingBtn: string;
+    readonly wifiBusy: string;
   };
   readonly ota: {
     readonly title: string;
@@ -433,12 +517,31 @@ export interface Messages {
     readonly ok: string;
     readonly cfm: (name:string, size:string) => string;
     readonly fail: (err:string) => string;
+    readonly uploading: (name:string) => string;
+    readonly verifying: string;
+    readonly startBusy: string;
   };
   readonly aria: {
     readonly sidebar: string;
     readonly primaryNav: string;
     readonly mobileNav: string;
     readonly clearSearch: string;
+  };
+  readonly errors: {
+    readonly badRequest: string;
+    readonly unauthorized: string;
+    readonly csrfRequired: string;
+    readonly forbiddenPath: string;
+    readonly notFound: string;
+    readonly methodNotAllowed: string;
+    readonly crossMount: string;
+    readonly rateLimited: string;
+    readonly internal: string;
+    readonly unsupported: string;
+    readonly networkError: string;
+    readonly timeout: string;
+    readonly aborted: string;
+    readonly unknown: (code:string) => string;
   };
 }
 
@@ -497,6 +600,8 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["overview", "sdMounted"],
   ["overview", "sdNone"],
   ["overview", "freeHeap"],
+  ["overview", "syncingTime"],
+  ["overview", "refreshingDevice"],
   ["screen", "title"],
   ["screen", "refresh"],
   ["screen", "exportPng"],
@@ -504,6 +609,7 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["screen", "savedPng"],
   ["screen", "hint"],
   ["screen", "empty"],
+  ["screen", "refreshing"],
   ["actions", "exitTransfer"],
   ["actions", "sleep"],
   ["actions", "storageClear"],
@@ -522,6 +628,13 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["actions", "cfmStorageClearMsg"],
   ["actions", "cfmRebootTitle"],
   ["actions", "cfmRebootMsg"],
+  ["actions", "clearingCache"],
+  ["actions", "executing"],
+  ["actions", "busyExitTransfer"],
+  ["actions", "busySleep"],
+  ["actions", "busyStorageClear"],
+  ["actions", "busyReboot"],
+  ["actions", "actionAccepted"],
   ["weather", "cardTitle"],
   ["weather", "lblCity"],
   ["weather", "phCity"],
@@ -534,6 +647,55 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["weather", "syncBtn"],
   ["weather", "syncOk"],
   ["weather", "syncFail"],
+  ["weather", "indoorLabel"],
+  ["weather", "indoorUnsupported"],
+  ["weather", "indoorInvalid"],
+  ["weather", "syncLabel"],
+  ["weather", "syncIdle"],
+  ["weather", "syncSyncing"],
+  ["weather", "syncOkState"],
+  ["weather", "syncErrState"],
+  ["weather", "syncStale"],
+  ["weather", "syncLastSuccess"],
+  ["weather", "syncCfgTitle"],
+  ["weather", "lblAutoSync"],
+  ["weather", "hintAutoSync"],
+  ["weather", "lblProvider"],
+  ["weather", "providerSeniverse"],
+  ["weather", "providerAmap"],
+  ["weather", "providerCustom"],
+  ["weather", "lblSyncInterval"],
+  ["weather", "lblLocationUrl"],
+  ["weather", "lblLocationAdcode"],
+  ["weather", "lblLocationCity"],
+  ["weather", "phLocationUrl"],
+  ["weather", "phLocationAdcode"],
+  ["weather", "phLocationCity"],
+  ["weather", "lblApiKey"],
+  ["weather", "phApiKey"],
+  ["weather", "syncNowBtn"],
+  ["weather", "syncingNowBtn"],
+  ["weather", "saveSyncCfgBtn"],
+  ["weather", "savingSyncCfgBtn"],
+  ["weather", "syncTriggered"],
+  ["weather", "syncCfgSaved"],
+  ["weather", "syncCfgSaveFail"],
+  ["weather", "manualSaveBtn"],
+  ["weather", "savingManualBtn"],
+  ["weather", "errDisabled"],
+  ["weather", "errMissingConfig"],
+  ["weather", "errHttpsUnsupported"],
+  ["weather", "errNoWifiCreds"],
+  ["weather", "errWifiTimeout"],
+  ["weather", "errHttpConnect"],
+  ["weather", "errHttpStatus"],
+  ["weather", "errHttpTimeout"],
+  ["weather", "errResponseTooLarge"],
+  ["weather", "errParseFailed"],
+  ["weather", "errStorageFailed"],
+  ["weather", "errCanceled"],
+  ["weather", "errUnknown"],
+  ["weather", "forecastHint"],
   ["transfer", "emptyFile"],
   ["transfer", "uploading"],
   ["transfer", "uploadOk"],
@@ -579,6 +741,14 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["files", "delFail"],
   ["files", "purged"],
   ["files", "dropOverlay"],
+  ["files", "loadFail"],
+  ["files", "invalidPath"],
+  ["files", "renaming"],
+  ["files", "deleting"],
+  ["files", "creatingDir"],
+  ["files", "renamingBtn"],
+  ["files", "readingDir"],
+  ["files", "downloadingNow"],
   ["fonts", "title"],
   ["fonts", "pageDesc"],
   ["fonts", "desc"],
@@ -598,6 +768,10 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["fonts", "empty"],
   ["fonts", "switched"],
   ["fonts", "switchFail"],
+  ["fonts", "switching"],
+  ["fonts", "installing"],
+  ["fonts", "installSystemFail"],
+  ["fonts", "loading"],
   ["standby", "cardTitle"],
   ["standby", "desc"],
   ["standby", "tabMemo"],
@@ -628,6 +802,10 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["standby", "wallEmptyHint"],
   ["standby", "cfmWallClearTitle"],
   ["standby", "cfmWallClearMsg"],
+  ["standby", "wallSaveBtn"],
+  ["standby", "wallSavingBtn"],
+  ["standby", "memoSavingBtn"],
+  ["standby", "wallClearFail"],
   ["settings", "title"],
   ["settings", "desc"],
   ["settings", "useBrowserTz"],
@@ -797,6 +975,8 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["settings", "cfmForgetWifiTitle"],
   ["settings", "hintNtp"],
   ["settings", "hintAutoSntp"],
+  ["settings", "resettingBtn"],
+  ["settings", "wifiBusy"],
   ["ota", "title"],
   ["ota", "desc"],
   ["ota", "unsupportedEsp8266"],
@@ -804,10 +984,25 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["ota", "startBtn"],
   ["ota", "cfmTitle"],
   ["ota", "ok"],
+  ["ota", "verifying"],
+  ["ota", "startBusy"],
   ["aria", "sidebar"],
   ["aria", "primaryNav"],
   ["aria", "mobileNav"],
   ["aria", "clearSearch"],
+  ["errors", "badRequest"],
+  ["errors", "unauthorized"],
+  ["errors", "csrfRequired"],
+  ["errors", "forbiddenPath"],
+  ["errors", "notFound"],
+  ["errors", "methodNotAllowed"],
+  ["errors", "crossMount"],
+  ["errors", "rateLimited"],
+  ["errors", "internal"],
+  ["errors", "unsupported"],
+  ["errors", "networkError"],
+  ["errors", "timeout"],
+  ["errors", "aborted"],
 ] as const;
 
 function _buildLocale(
@@ -839,15 +1034,15 @@ export const I18N: Record<LocaleCode, Messages> = {
       "墨水屏阅读器管理台",
       "浅色模式",
       "深色模式",
-      "刷新",
+      "刷新状态",
       "取消",
       "确定",
       "保存",
       "关闭",
       "关闭",
-      "加载中...",
-      "无法连接设备，请检查 Wi-Fi 状态",
-      "操作失败，请稍后重试",
+      "正在处理...",
+      "连接设备失败，请确认已连上传书热点或同一局域网 Wi-Fi。",
+      "操作未能完成，请检查设备连接后重试",
       "配对连接",
       "请输入设备传书界面显示的 6 位配对码（保留前导 0）。",
       "仅限局域网或设备热点使用，会话令牌仅保存在当前页面内存中。",
@@ -867,17 +1062,17 @@ export const I18N: Record<LocaleCode, Messages> = {
       "常用操作",
       "维护与电源",
       "查看设备运行状态与实时屏幕，并在支持的平台上进行固件升级。",
-      "局域网",
-      "设备热点",
-      "正在连接",
-      "未启动",
+      "局域网已连接",
+      "热点模式",
+      "正在联网",
+      "Wi-Fi 关闭",
       "同步时间",
       "将浏览器当前 UTC 时间写入设备时钟",
-      "时间已同步",
+      "设备时钟已同步为当前 UTC 时间",
       "时间同步失败，请重试",
-      "已连接",
+      "在线",
       "传书模式",
-      "连接断开",
+      "离线",
       "设备时钟",
       "设备型号",
       "屏幕分辨率",
@@ -889,23 +1084,26 @@ export const I18N: Record<LocaleCode, Messages> = {
       "已挂载",
       "未插卡",
       "可用内存",
+      "正在校时并写入时钟...",
+      "正在读取设备状态...",
       "实时屏幕",
       "刷新画面",
       "导出 PNG",
-      "暂未获取到帧缓冲画面",
+      "读取帧缓冲失败，请确认设备在线后重试",
       "已导出屏幕截图 PNG",
       "读取当前 1-bit 墨水屏帧缓冲画面，支持导出 PNG。",
-      "点击「刷新画面」获取设备当前屏幕快照",
+      "点击「刷新画面」读取设备当前屏幕快照",
+      "正在读取屏幕画面...",
       "退出传书",
       "进入待机",
-      "收纳清屏",
+      "收纳清屏 (Storage Clear)",
       "重启设备",
-      "清理分页缓存",
       "清理分页索引缓存",
+      "清理分页索引缓存 (PageIndex)",
       "将清理 /var/cache/idx 下的分页索引缓存，不会删除书籍与阅读进度。确定继续？",
-      "已提交分页缓存清理任务",
-      "设备正在执行指令，Wi-Fi 连接即将断开。",
-      "指令发送失败，请检查设备连接",
+      "清理指令已发送，设备正在删除分页索引文件",
+      "指令已执行，设备即将断开当前 Wi-Fi 连接。",
+      "指令发送失败，设备可能已离线",
       "退出传书模式",
       "设备将关闭 Wi-Fi 并返回原界面，本网页会断开连接。确定继续？",
       "进入待机",
@@ -914,7 +1112,14 @@ export const I18N: Record<LocaleCode, Messages> = {
       "将屏幕刷新为纯白后进入深度休眠，适合长期断电存放以保护墨水屏。确定继续？",
       "重启设备",
       "设备将保存当前进度并立即重启，网页连接会断开。确定继续？",
-      "室外天气缓存",
+      "正在清理分页缓存...",
+      "正在执行指令...",
+      "正在退出传书模式...",
+      "正在保存进度并进入待机...",
+      "正在刷白屏幕并准备休眠...",
+      "正在重启设备...",
+      "指令已发送，设备正在执行",
+      "天气",
       "城市",
       "例如：上海",
       "天气状况",
@@ -922,15 +1127,64 @@ export const I18N: Record<LocaleCode, Messages> = {
       "最低温 (°C)",
       "最高温 (°C)",
       "相对湿度 (%)",
-      "提交后立即同步到设备天气页与待机信息。",
-      "同步天气到设备",
-      "天气已同步到设备",
-      "天气同步失败，请重试",
+      "手动填写并立即写入设备天气缓存，重启后仍然保留。",
+      "推送手动天气",
+      "天气已写入设备缓存",
+      "天气写入失败，请检查数值与连接",
+      "室内传感",
+      "无温湿度传感器",
+      "暂无有效读数",
+      "在线同步",
+      "尚未同步",
+      "正在后台同步天气...",
+      "上次同步成功",
+      "上次同步失败",
+      "数据已过期",
+      "最近成功",
+      "在线天气自动同步",
+      "联网后自动同步天气",
+      "设备连接局域网（STA）后按设定间隔从天气源拉取数据。",
+      "天气数据源",
+      "心知天气 Seniverse (HTTP)",
+      "高德天气 AMap (HTTP)",
+      "自定义 HTTP JSON 接口",
+      "自动同步间隔",
+      "HTTP JSON 地址",
+      "城市行政区划代码 (adcode)",
+      "城市拼音或英文标识",
+      "例如 192.168.1.10/weather.json",
+      "例如 110000（北京）",
+      "例如 beijing 或 shanghai",
+      "天气 API 密钥（只写）",
+      "留空则保留设备已保存的密钥",
+      "立即同步",
+      "正在触发...",
+      "保存同步设置",
+      "正在保存...",
+      "已触发天气同步，设备正在后台请求数据源",
+      "天气同步设置已保存",
+      "同步设置保存失败，请检查必填项与连接",
+      "推送手动天气",
+      "正在写入...",
+      "未开启在线天气同步，请先保存并启用自动同步",
+      "同步参数不完整，请检查城市、API Key 或接口地址",
+      "仅支持纯 HTTP 接口，不支持 https:// 地址",
+      "未配置局域网 Wi-Fi 名称（SSID）",
+      "连接 Wi-Fi 超时，请检查信号与密码",
+      "无法连接天气服务器，请检查网络或地址",
+      "天气服务器返回 HTTP 错误状态码",
+      "天气服务器响应超时",
+      "天气响应内容过大，超出解析上限",
+      "天气数据解析失败，请检查 JSON 字段格式",
+      "天气写入设备存储失败",
+      "天气同步已取消",
+      "未知错误",
+      "预报格式：最低温/最高温（摄氏度整数，用斜杠分隔）",
       "文件内容为空",
-      "正在上传...",
-      "上传完成",
-      "上传失败，请检查存储空间与连接",
-      "书签",
+      "正在上传文件...",
+      "全部文件上传完成",
+      "文件上传中断或写入失败，请检查剩余存储空间",
+      "阅读进度与书签",
       "书签与阅读进度",
       "清除进度与书签",
       "阅读进度与书签已清除",
@@ -956,41 +1210,53 @@ export const I18N: Record<LocaleCode, Messages> = {
       "目录",
       "下载",
       "重命名 / 移动",
-      "彻底删除",
+      "删除",
       "新建目录",
       "输入目录名（不含 /）",
       "目录已创建",
-      "创建失败，目录名无效或已存在",
+      "创建目录失败：名称无效、已存在或目录不可写",
       "重命名 / 移动",
       "输入新名称，或输入同一存储内以 / 开头的目标路径。",
       "路径已更新",
-      "操作失败，目标冲突、路径无效或文件使用中",
+      "移动或重命名失败：目标已存在、路径无效或跨存储分区",
       "下载失败，请重试",
       "彻底删除",
       "删除空目录",
-      "删除失败，请检查文件是否正在使用",
-      "已彻底删除",
+      "删除失败：文件正被阅读器使用或目录非空",
+      "已删除",
       "松开鼠标以上传到当前目录",
-      "外置字库 (/fonts/*.rfnt)",
-      "管理 /fonts/ 下的外置字库，分别切换阅读字库与界面字库或恢复默认字库。",
-      "阅读字库与界面字库默认加载 /usr/fonts/，缺失或损坏时均回退至应急字库。上传 .rfnt 后可分别切换阅读字库与界面字库。",
+      "读取目录失败：路径不可访问或存储卡已移除",
+      "目标路径不在允许的书库、字库或已挂载 SD 分区范围内",
+      "正在更新路径...",
+      "正在删除...",
+      "正在创建...",
+      "正在保存...",
+      "正在读取目录...",
+      "正在下载...",
+      "外置字库 (/fonts/)",
+      "上传与管理 /fonts/ 下的外置字库，并分别指定阅读与界面用字。",
+      "阅读字库与界面字库默认使用 /usr/fonts/ 系统字库，缺失时回退内置应急字库。上传 .rfnt 后可在此切换。",
       "字库文件名（含扩展名）不能超过 63 个 UTF-8 字节。",
       "上传 .rfnt 字库",
       "字库已上传至 /fonts/",
-      "默认",
+      "系统",
       "校验失败",
       "恢复系统字库",
       "恢复系统默认字库",
       "将从 /mnt/mmcblk0pN/fonts/fusion12.rfnt 或 /fonts/fusion12.rfnt 校验并安装到 /usr/fonts/。确定继续？",
       "系统默认字库已安装并校验通过",
-      "阅读中",
-      "界面中",
+      "阅读使用中",
+      "界面使用中",
       "设为阅读",
       "设为界面",
       "未在 /fonts/ 下找到 .rfnt 外置字库",
       "字库选择已保存",
       "字库切换失败，请检查文件是否完整",
-      "待机画面与天气",
+      "正在切换字库...",
+      "正在安装系统字库...",
+      "系统字库安装失败：未找到有效 fusion12.rfnt 或存储空间不足",
+      "正在读取字库列表...",
+      "待机与天气",
       "编辑待机电子纸条、1-bit 壁纸与室外天气缓存。",
       "电子纸条",
       "待机壁纸",
@@ -1002,7 +1268,7 @@ export const I18N: Record<LocaleCode, Messages> = {
       "https://... 或短文本",
       "保存纸条",
       "电子纸条已保存",
-      "电子纸条保存失败",
+      "电子纸条保存失败，请检查字数与存储空间",
       "在设置中将待机画面选为「电子纸条」后，设备休眠时会展示以下内容。",
       "部分字段超出 UTF-8 字节上限，请精简后再保存",
       "选择本地图片（离线 1-bit 抖动转换）",
@@ -1015,11 +1281,15 @@ export const I18N: Record<LocaleCode, Messages> = {
       "上传为待机壁纸",
       "移除壁纸",
       "待机壁纸已上传",
-      "壁纸上传失败，请检查尺寸与连接",
+      "壁纸上传失败，请检查图像尺寸与设备连接",
       "已移除自定义待机壁纸",
       "选择本地图片，在浏览器内离线抖动为 1-bit 黑白位图后上传。",
       "清除自定义壁纸",
       "将删除设备中已保存的待机壁纸文件。确定继续？",
+      "上传为待机壁纸",
+      "正在上传壁纸...",
+      "正在保存...",
+      "移除壁纸失败，请检查设备连接",
       "设备设置",
       "按阅读、显示、时间、网络、电源、硬件和系统分组调整设备设置。",
       "使用浏览器时区",
@@ -1048,14 +1318,14 @@ export const I18N: Record<LocaleCode, Messages> = {
       "系统与偏好",
       "撤销更改",
       "保存设置",
-      "正在保存...",
-      "设置已保存",
-      "保存失败，请检查设备连接",
+      "正在写入设置...",
+      "设置已写入设备并生效",
+      "设置保存失败，未写入的修改仍保留在页面中，可重试",
       "恢复默认设置（保留语言、Wi-Fi 与阅读进度）",
       "恢复默认设置",
       "确认恢复默认设置？当前语言、Wi-Fi 配置与阅读进度将被保留。",
-      "已恢复默认设置",
-      "重置失败，请重试",
+      "已恢复默认设置（保留语言、Wi-Fi 与阅读进度）",
+      "恢复默认设置失败，请检查存储状态",
       "界面语言 / Language",
       "上海",
       "柏林",
@@ -1134,7 +1404,7 @@ export const I18N: Record<LocaleCode, Messages> = {
       "自定义校时服务器",
       "例如 ntp.aliyun.com / pool.ntp.org",
       "扫描附近 Wi-Fi",
-      "正在扫描...",
+      "正在扫描周边 Wi-Fi...",
       "未扫描到可用 Wi-Fi",
       "扫描失败，请重试",
       "已加密",
@@ -1182,24 +1452,41 @@ export const I18N: Record<LocaleCode, Messages> = {
       "当前",
       "选择",
       "忘记",
-      "已切换当前 Wi-Fi 网络",
-      "已忘记该 Wi-Fi 网络",
+      "当前 Wi-Fi 已切换，下次传书将优先连接",
+      "已删除该 Wi-Fi 的保存凭据",
       "切换 Wi-Fi 网络失败",
       "忘记 Wi-Fi 网络失败",
       "忘记 Wi-Fi",
       "留空使用默认的 pool.ntp.org。",
       "仅在传书模式成功连接 Wi-Fi 时校时一次。",
+      "正在恢复默认设置...",
+      "正在更新 Wi-Fi...",
       "无线固件升级 (OTA)",
       "上传适配当前设备的 .bin 固件文件。升级期间请保持供电稳定，完成后将自动重启并保留配置与书库。",
       "ESP8266 平台不支持网页 OTA 升级，请使用 USB 串口烧录固件。",
       "选择 .bin 固件",
       "开始升级",
       "确认刷入固件",
-      "固件校验通过，设备正在重启，请稍后重新连接。",
+      "固件写入并校验完成，设备正在重启，请稍后重新连接网页。",
+      "固件上传完成，正在设备端校验并收尾...",
+      "正在升级...",
       "侧边导航",
       "主导航",
       "底部主导航",
       "清空搜索",
+      "请求参数无效，请检查输入格式与长度",
+      "配对令牌已失效，请重新验证配对码",
+      "缺少请求校验头 X-Reader，请刷新页面",
+      "路径越界：仅允许访问书籍、字库与已挂载 SD 分区",
+      "请求的资源不存在（可能已被移动或删除）",
+      "请求方式不受支持",
+      "不支持跨存储分区移动文件，请先下载再上传",
+      "操作过于频繁，请稍候重试",
+      "设备内部处理失败，可能是存储写入失败或存储空间不足",
+      "当前硬件或固件不支持该功能",
+      "网络连接中断，请检查 Wi-Fi 信号",
+      "请求超时：设备未及时响应，可能正忙于刷屏或写入",
+      "请求已取消",
     ],
     {
       auth: {
@@ -1208,6 +1495,16 @@ export const I18N: Record<LocaleCode, Messages> = {
       overview: {
         uptimeHm: (h:number, m:number) => `${h} 时 ${m} 分`,
         uptimeM: (m:number) => `${m} 分`,
+        actionBusy: (label:string) => `正在执行：${label}`,
+      },
+      weather: {
+        intervalMin: (min:number) => `${min} 分钟`,
+        forecastLbl: (idx:number) => `第 ${idx} 天预报`,
+        forecastRangeLbl: (idx:number) => `第 ${idx} 天最低 / 最高温`,
+      },
+      transfer: {
+        uploadPartial: (ok:number, total:number) => `部分上传成功（${ok}/${total}），已中止后续上传`,
+        uploadingProgress: (done:number, total:number, name:string) => `上传 (${done}/${total}) - ${name}`,
       },
       library: {
         resetProgressCfm: (name:string) => `清除「${name}」的阅读进度与全部书签？`,
@@ -1216,6 +1513,7 @@ export const I18N: Record<LocaleCode, Messages> = {
         itemCount: (n:number) => `${n} 项`,
         cfmPurge: (name:string) => `彻底删除「${name}」？此操作不可撤销。`,
         cfmRmdir: (name:string) => `确认删除空目录「${name}」？`,
+        downloading: (name:string) => `正在下载 ${name}...`,
       },
       standby: {
         byteCount: (used:number, max:number) => `${used} / ${max} 字节`,
@@ -1237,6 +1535,10 @@ export const I18N: Record<LocaleCode, Messages> = {
       ota: {
         cfm: (name:string, size:string) => `确认刷入固件「${name}」（${size}）？校验完成后设备将立即重启。`,
         fail: (err:string) => `固件升级失败：${err}`,
+        uploading: (name:string) => `正在上传固件 ${name}...`,
+      },
+      errors: {
+        unknown: (code:string) => `未识别的错误（${code}）`,
       },
     } as Record<string, Record<string, (...args: never[]) => string>>,
   ),
@@ -1248,15 +1550,15 @@ export const I18N: Record<LocaleCode, Messages> = {
       "E-Paper Reader Console",
       "Light mode",
       "Dark mode",
-      "Refresh",
+      "Refresh Status",
       "Cancel",
       "Confirm",
       "Save",
       "Close",
       "Off",
-      "Loading...",
-      "Cannot reach device. Check Wi-Fi connection.",
-      "Action failed. Please try again.",
+      "Working...",
+      "Cannot reach device. Check that you are on its hotspot or LAN Wi-Fi.",
+      "Action failed. Check the device connection and try again.",
       "Pair Device",
       "Enter the 6-digit Pairing PIN shown on the device TransferMode screen (keep leading zeros).",
       "Local LAN or device hotspot only. AuthToken is kept in page memory for this session.",
@@ -1276,17 +1578,17 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Routine",
       "Maintenance & Power",
       "Inspect device status and the live screen, and upgrade firmware on supported boards.",
-      "LAN",
-      "Hotspot",
-      "Connecting",
-      "Off",
+      "Connected to LAN",
+      "Hotspot (AP)",
+      "Connecting...",
+      "Wi-Fi off",
       "Sync Time",
       "Write browser UTC time to the device clock",
-      "Time synced",
-      "Time sync failed. Please retry.",
-      "Connected",
+      "Device clock synced to current UTC time",
+      "Time sync failed. Please try again.",
+      "Online",
       "TransferMode",
-      "Disconnected",
+      "Offline",
       "Device Clock",
       "Board",
       "Display",
@@ -1298,23 +1600,26 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Mounted",
       "No Card",
       "Free Heap",
+      "Syncing UTC time...",
+      "Refreshing device status...",
       "Live Screen",
       "Refresh Screen",
       "Export PNG",
-      "Framebuffer unavailable",
+      "Failed to read framebuffer. Check the connection and retry.",
       "Saved screen screenshot PNG",
       "Captures the live 1-bit framebuffer from the device with PNG export.",
-      "Click Refresh Screen to capture the current device display",
+      "Click \"Refresh Screen\" to capture the current display",
+      "Reading screen framebuffer...",
       "Exit Transfer",
       "Enter Standby",
-      "Storage Clear",
+      "Storage Clear (Deep Sleep)",
       "Reboot Device",
-      "Clear PageIndex",
+      "Clear PageIndex Cache",
       "Clear PageIndex Cache",
       "Clears cached pagination indexes in /var/cache/idx. Books and reading progress are kept. Continue?",
-      "Cache clear queued on device",
-      "Device executing command. Wi-Fi will disconnect shortly.",
-      "Failed to send command. Check connection.",
+      "Clear command sent. Device is deleting PageIndex files.",
+      "Command accepted. The device is disconnecting Wi-Fi shortly.",
+      "Command failed to send. The device may be offline.",
       "Exit TransferMode",
       "The device will turn off Wi-Fi and leave TransferMode. This page will disconnect. Continue?",
       "Enter Standby",
@@ -1323,7 +1628,14 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Refresh the panel pure white and enter deep sleep for long-term unpowered storage. Continue?",
       "Reboot Device",
       "Progress will be saved and the device will restart immediately. Continue?",
-      "Outdoor Weather Cache",
+      "Clearing page index cache...",
+      "Running command...",
+      "Exiting TransferMode...",
+      "Saving and entering standby...",
+      "Clearing screen white for deep sleep...",
+      "Rebooting device...",
+      "Command sent. The device is carrying it out now.",
+      "Weather",
       "City",
       "e.g. Shanghai",
       "Condition",
@@ -1331,15 +1643,64 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Low (°C)",
       "High (°C)",
       "Humidity (%)",
-      "Pushes weather data immediately to the device weather view.",
-      "Sync Weather to Device",
-      "Weather synced to device",
-      "Weather sync failed. Please retry.",
+      "Write manual values directly into the device WeatherSnapshot cache (persisted).",
+      "Push Manual Weather",
+      "Weather written to device cache",
+      "Failed to write weather. Check values and connection.",
+      "Indoor sensor",
+      "No temp/humidity sensor",
+      "No valid reading yet",
+      "Online sync",
+      "Not synced yet",
+      "Syncing weather in background...",
+      "Last sync succeeded",
+      "Last sync failed",
+      "Data is stale",
+      "Last success",
+      "Automatic Online Weather Sync",
+      "Sync weather automatically when online",
+      "Fetches outdoor weather over Wi-Fi STA from the selected provider at the chosen interval.",
+      "Weather Provider",
+      "Seniverse (HTTP)",
+      "AMap Weather (HTTP)",
+      "Custom HTTP JSON endpoint",
+      "Auto Sync Interval",
+      "HTTP JSON URL",
+      "City adcode",
+      "Location identifier",
+      "e.g. 192.168.1.10/weather.json",
+      "e.g. 110000 (Beijing)",
+      "e.g. beijing or shanghai",
+      "Weather API Key (write-only)",
+      "Leave blank to keep the saved key",
+      "Sync Now",
+      "Triggering...",
+      "Save Sync Config",
+      "Saving...",
+      "Weather sync queued. The device is fetching from the provider in the background.",
+      "Weather sync settings saved",
+      "Failed to save sync settings. Check required fields and connection.",
+      "Push Manual Weather",
+      "Writing...",
+      "Online sync is disabled. Enable and save auto sync first.",
+      "Incomplete sync settings. Check city, API key, or URL.",
+      "Only plain HTTP endpoints are supported, not https:// URLs.",
+      "No LAN Wi-Fi SSID configured.",
+      "Wi-Fi connection timed out. Check signal and password.",
+      "Cannot reach weather server. Check network or URL.",
+      "Weather server returned an HTTP error status.",
+      "Weather server response timed out.",
+      "Weather response exceeded the size limit.",
+      "Failed to parse weather data. Check JSON field format.",
+      "Failed to write weather cache to storage.",
+      "Weather sync was canceled.",
+      "Unknown error",
+      "Forecast format: low/high in whole °C, separated by a slash",
       "Empty file",
       "Uploading...",
-      "Upload complete",
-      "Upload failed. Check free space and connection.",
-      "Bookmarks",
+      "All files uploaded",
+      "Upload failed or write interrupted. Check free storage.",
+      "Progress & Bookmarks",
       "Bookmarks & Progress",
       "Clear Progress & Bookmarks",
       "Reading progress and bookmarks cleared",
@@ -1365,40 +1726,52 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Folder",
       "Download",
       "Rename / Move",
-      "Delete Permanently",
+      "Delete",
       "New Folder",
       "Folder name (no /)",
       "Folder created",
-      "Create failed. Name is invalid or already exists.",
+      "Could not create folder. Name may be invalid or already exist.",
       "Rename / Move",
       "Enter a new name or a full path starting with / on the same storage.",
       "Path updated",
-      "Rename failed. Check for conflicts, invalid path, or active file.",
+      "Move/rename failed. Target exists, path is invalid, or crosses mounts.",
       "Download failed. Please retry.",
       "Delete Permanently",
       "Delete Empty Folder",
-      "Delete failed. Check if the file is in use.",
-      "Permanently deleted",
+      "Delete failed. File may be open or directory not empty.",
+      "Deleted",
       "Drop files to upload to this folder",
-      "External Fonts (/fonts/*.rfnt)",
-      "Manage external fonts in /fonts/ and switch the reading and UI fonts independently.",
-      "Reading and UI fonts default to /usr/fonts/ and fall back to Emergency Font if missing or invalid. Upload .rfnt files to switch reading and UI fonts independently.",
+      "Failed to list folder. Path unavailable or SD card removed.",
+      "Path must stay inside books, fonts, or a mounted SD partition.",
+      "Updating path...",
+      "Deleting...",
+      "Creating...",
+      "Saving...",
+      "Reading directory...",
+      "Downloading...",
+      "External Fonts (/fonts/)",
+      "Manage External Fonts in /fonts/ and select separate Reading and UI fonts.",
+      "Reading and UI fonts default to /usr/fonts/ and fall back to the built-in Emergency Font when missing. Upload .rfnt to switch here.",
       "Font filenames including extension must fit within 63 UTF-8 bytes.",
       "Upload .rfnt Font",
       "Font uploaded to /fonts/",
-      "Default",
+      "System",
       "Invalid",
       "Restore System Font",
       "Restore System Default Font",
       "Validates and installs fusion12.rfnt from /mnt/mmcblk0pN/fonts/ or /fonts/ into /usr/fonts/. Continue?",
       "System default font installed and verified",
-      "Reading",
-      "UI",
+      "Active for Reading",
+      "Active for UI",
       "Use for Reading",
       "Use for UI",
       "No .rfnt External Fonts found in /fonts/",
       "Font selection saved",
       "Failed to switch font. Verify the file is valid.",
+      "Switching font...",
+      "Installing system font...",
+      "System font install failed. fusion12.rfnt may be missing or invalid.",
+      "Reading font list...",
       "Standby & Weather",
       "Edit the standby memo slip, 1-bit wallpaper, and cached outdoor weather.",
       "Memo Slip",
@@ -1411,7 +1784,7 @@ export const I18N: Record<LocaleCode, Messages> = {
       "https://... or short text",
       "Save Memo Slip",
       "Memo slip saved to device",
-      "Failed to save memo slip",
+      "Failed to save MemoSlip. Check byte limits and storage.",
       "Shown on sleep when Standby Screen is set to Memo Slip in Settings.",
       "One or more fields exceed the UTF-8 byte limit",
       "Pick Image (Offline 1-Bit Dither)",
@@ -1424,11 +1797,15 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Upload Standby Wallpaper",
       "Remove",
       "Standby wallpaper uploaded",
-      "Wallpaper upload failed. Check size and connection.",
+      "Wallpaper upload failed. Check image size and connection.",
       "Custom standby wallpaper removed",
       "Pick a local image to dither offline to 1-bit monochrome and upload.",
       "Clear Custom Wallpaper",
       "Deletes the saved standby wallpaper from the device. Continue?",
+      "Upload Standby Wallpaper",
+      "Uploading wallpaper...",
+      "Saving...",
+      "Failed to remove wallpaper. Check connection.",
       "Device Settings",
       "Tune settings by group: reading, display, time, network, power, hardware, and system.",
       "Use browser timezone",
@@ -1457,14 +1834,14 @@ export const I18N: Record<LocaleCode, Messages> = {
       "System",
       "Discard",
       "Save Changes",
-      "Saving...",
-      "Settings saved",
-      "Save failed. Check device connection.",
+      "Writing settings...",
+      "Settings saved and applied on device",
+      "Save failed. Unsaved edits are kept on this page so you can retry.",
       "Reset Defaults (Keep Language, Wi-Fi & Progress)",
       "Reset Default Settings",
       "Restore default settings? Language, Wi-Fi credentials, and reading progress are kept.",
-      "Defaults restored",
-      "Reset failed. Please retry.",
+      "Defaults restored (language, Wi-Fi, and progress kept)",
+      "Failed to reset settings. Check storage state.",
       "Language / 界面语言",
       "Shanghai",
       "Berlin",
@@ -1543,7 +1920,7 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Custom Time Server",
       "e.g. pool.ntp.org / time.apple.com",
       "Scan Wi-Fi",
-      "Scanning...",
+      "Scanning nearby Wi-Fi...",
       "No Wi-Fi networks found",
       "Scan failed. Please retry.",
       "Encrypted",
@@ -1591,24 +1968,41 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Active",
       "Select",
       "Forget",
-      "Active Wi-Fi network changed",
-      "Saved Wi-Fi network forgotten",
+      "Selected Wi-Fi is now active and will be tried first in TransferMode",
+      "Saved credentials for this Wi-Fi removed",
       "Failed to select Wi-Fi network",
       "Failed to forget Wi-Fi network",
       "Forget Wi-Fi",
       "Leave blank to use the default pool.ntp.org.",
       "Syncs once per TransferMode session after STA connects.",
+      "Resetting settings...",
+      "Updating Wi-Fi...",
       "Wireless Firmware Update (OTA)",
       "Upload a compiled .bin firmware image for this device. Keep power steady; reboots automatically preserving settings and library.",
       "Web OTA is disabled on ESP8266. Please flash firmware over USB serial.",
       "Choose .bin Firmware",
       "Flash Firmware",
       "Confirm Firmware Flash",
-      "Firmware verified. Device is rebooting; reconnect shortly.",
+      "Firmware written and verified. Device is rebooting; reconnect shortly.",
+      "Upload complete. Device is verifying and finalizing...",
+      "Flashing...",
       "Sidebar",
       "Primary",
       "Primary Mobile",
       "Clear search",
+      "Invalid request parameters. Check value formats and length.",
+      "Auth token is invalid. Re-enter the Pairing PIN.",
+      "Missing X-Reader header. Reload the page.",
+      "Forbidden path. Only books, fonts, and mounted SD partitions are allowed.",
+      "Requested item was not found (it may have been moved or deleted).",
+      "HTTP method is not allowed for this endpoint.",
+      "Cannot move files across storage mounts. Download and re-upload instead.",
+      "Too many requests. Please wait and retry.",
+      "Device internal error, often caused by a storage write failure or full disk.",
+      "This feature is not supported on the current board or firmware.",
+      "Network connection dropped. Check Wi-Fi signal.",
+      "Request timed out. The device may be busy refreshing the panel or writing data.",
+      "Request was canceled.",
     ],
     {
       auth: {
@@ -1617,6 +2011,16 @@ export const I18N: Record<LocaleCode, Messages> = {
       overview: {
         uptimeHm: (h:number, m:number) => `${h}h ${m}m`,
         uptimeM: (m:number) => `${m}m`,
+        actionBusy: (label:string) => `Running: ${label}`,
+      },
+      weather: {
+        intervalMin: (min:number) => `${min} min`,
+        forecastLbl: (idx:number) => `Day ${idx} Forecast`,
+        forecastRangeLbl: (idx:number) => `Day ${idx} Low / High`,
+      },
+      transfer: {
+        uploadPartial: (ok:number, total:number) => `Partial upload (${ok}/${total} succeeded); stopped remaining files`,
+        uploadingProgress: (done:number, total:number, name:string) => `Uploading (${done}/${total}) - ${name}`,
       },
       library: {
         resetProgressCfm: (name:string) => `Clear saved reading progress and all bookmarks for "${name}"?`,
@@ -1625,6 +2029,7 @@ export const I18N: Record<LocaleCode, Messages> = {
         itemCount: (n:number) => (n === 1 ? `${n} item` : `${n} items`),
         cfmPurge: (name:string) => `Permanently delete "${name}"? This cannot be undone.`,
         cfmRmdir: (name:string) => `Delete empty folder "${name}"?`,
+        downloading: (name:string) => `Downloading ${name}...`,
       },
       standby: {
         byteCount: (used:number, max:number) => `${used} / ${max} B`,
@@ -1646,6 +2051,10 @@ export const I18N: Record<LocaleCode, Messages> = {
       ota: {
         cfm: (name:string, size:string) => `Flash "${name}" (${size})? The device will reboot immediately after verification.`,
         fail: (err:string) => `OTA failed: ${err}`,
+        uploading: (name:string) => `Uploading firmware ${name}...`,
+      },
+      errors: {
+        unknown: (code:string) => `Unrecognized error (${code})`,
       },
     } as Record<string, Record<string, (...args: never[]) => string>>,
   ),
