@@ -91,7 +91,9 @@ bool renderMemoSlipStandby(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 
     const int16_t marginX = compositor::SystemBar::marginXFor(vp);
     const int16_t top = static_cast<int16_t>(compositor::SystemBar::heightFor(vp) + 6);
-    const int16_t contentH = static_cast<int16_t>(vp.h - top - marginX);
+    const int16_t bottomFooterH = vp.h >= 200 ? 34 : 26;
+    const int16_t bottomRuleY = static_cast<int16_t>(vp.h - bottomFooterH);
+    const int16_t contentH = static_cast<int16_t>(bottomRuleY - top - 4);
     const bool hasQr = slip.qrPayload[0] != '\0';
     const int16_t qrW = hasQr ? (contentH < vp.w / 3 ? contentH : static_cast<int16_t>(vp.w / 3)) : 0;
     const int16_t divX = static_cast<int16_t>(vp.w - marginX - qrW - marginX);
@@ -100,13 +102,15 @@ bool renderMemoSlipStandby(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 
     uikit::drawTextBlock(canvas, font,
                          {marginX, top, static_cast<int16_t>(textW > 16 ? textW : 16), contentH},
-                         slip.body, true, vp.h >= 200 ? 14u : 6u);
+                         slip.body, true, vp.h >= 200 ? 12u : 4u);
     if (hasQr) {
         canvas.drawVLine(divX, top, contentH, true);
         uikit::drawQrCard(canvas, font,
                           {static_cast<int16_t>(divX + marginX), top, qrW, contentH},
                           slip.qrPayload, nullptr, cfg.invertDisplayEnabled);
     }
+    drawStandbyFooter(canvas, font, vp, bottomRuleY, bottomFooterH,
+                      services::i18n::tr(lang, services::i18n::StrId::kStandbyWakeHint));
     return true;
 }
 }  // namespace
@@ -129,12 +133,12 @@ void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     if (reason == core::SleepReason::kLowBattery) {
         canvas.clear(true);
         drawStandbyHeader(canvas, font, vp, tr(lang, StrId::kStandbyLowBatTitle), state, cfg.batteryDisplay);
-        // 24x24 icon + 6px gap + 12px text forms a 42px block centered in the middle band.
-        const int16_t bandTop = static_cast<int16_t>(headerH + (bottomRuleY - headerH) / 2);
-        canvas.drawBitmap1BppProgmem(marginX, static_cast<int16_t>(bandTop - 21),
+        // 24x24 icon + 12px text laid out horizontally, vertically centered in middle band.
+        const int16_t bandMid = static_cast<int16_t>(headerH + (bottomRuleY - headerH) / 2);
+        canvas.drawBitmap1BppProgmem(marginX, static_cast<int16_t>(bandMid - 12),
                                      gfx::icons::kBatteryLow24, 24, 24, true);
         font.drawTextEllipsis(canvas, static_cast<int16_t>(marginX + 32),
-                              static_cast<int16_t>(bandTop - 15),
+                              static_cast<int16_t>(bandMid - 6),
                               static_cast<uint16_t>(vp.w - marginX * 2 - 32),
                               tr(lang, StrId::kStandbyLowBatMsg), true);
         drawStandbyFooter(canvas, font, vp, bottomRuleY, bottomFooterH,
@@ -176,7 +180,9 @@ void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const int16_t contentX = static_cast<int16_t>(iconX + 34);
     const int16_t contentW = static_cast<int16_t>(rightEdge - contentX);
     const int16_t bodyH = static_cast<int16_t>(bottomRuleY - headerH);
-    const int16_t bodyTop = static_cast<int16_t>(headerH + (bodyH - (large ? 64 : 34)) / 2);
+    const bool showRun = (state.readingRunSeconds >= 60u || state.readingRunPages > 0u);
+    const int16_t blockH = large ? 64 : (showRun ? 46 : 34);
+    const int16_t bodyTop = static_cast<int16_t>(headerH + (bodyH - blockH) / 2);
 
     canvas.drawBitmap1BppProgmem(iconX, bodyTop, gfx::icons::kBookOpen24, 24, 24, true);
     const bool hasBook = (cfg.lastBookPath[0] != '\0');
@@ -216,7 +222,7 @@ void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                           static_cast<unsigned>(totalMin % 60u));
         }
         char runLine[64]{};
-        std::snprintf(runLine, sizeof(runLine), "%s %s  %lu",
+        std::snprintf(runLine, sizeof(runLine), "%s %s  P:%lu",
                       tr(lang, StrId::kReaderReadingTimeLabel), dur,
                       static_cast<unsigned long>(state.readingRunPages));
         font.drawTextEllipsis(canvas, contentX,

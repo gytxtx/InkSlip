@@ -421,6 +421,7 @@ StepperDialog::StepperDialog(uint16_t requestId, const char* title,
       min_(minVal),
       max_(maxVal >= minVal ? maxVal : minVal),
       step_(step > 0 ? step : 1),
+      baseStep_(step > 0 ? step : 1),
       format_(format) {
     if (value_ < min_) value_ = min_;
     if (value_ > max_) value_ = max_;
@@ -435,7 +436,7 @@ core::Rect StepperDialog::bounds(core::Rect viewport) const {
 void StepperDialog::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                            core::Rect viewport, core::Rect /*damage*/) {
     char stepLabel[8]{};
-    if (format_ == StepperFormat::kPageNumber) {
+    if (format_ == StepperFormat::kPageNumber || step_ != baseStep_) {
         std::snprintf(stepLabel, sizeof(stepLabel), "x%d", static_cast<int>(step_));
     }
     const core::Rect frame = drawDialogFrame(canvas, font, bounds(viewport), title_, nullptr, stepLabel);
@@ -501,22 +502,37 @@ void StepperDialog::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 bool StepperDialog::onAction(core::Action action, core::DialogResultData& outResult, bool& outDismissed) {
     outDismissed = false;
     switch (action) {
-        case core::Action::kQuickHold:
-            if (format_ != StepperFormat::kPageNumber) return false;
-            step_ = step_ >= 1000 || step_ * 10 > max_ ? 1 : static_cast<int16_t>(step_ * 10);
+        case core::Action::kQuickHold: {
+            if (format_ == StepperFormat::kPageNumber) {
+                step_ = step_ >= 1000 || step_ * 10 > max_ ? 1 : static_cast<int16_t>(step_ * 10);
+                return true;
+            }
+            const int32_t span = static_cast<int32_t>(max_) - static_cast<int32_t>(min_);
+            if (span / baseStep_ < 20) return false;
+            const int32_t fast = static_cast<int32_t>(baseStep_) * 10;
+            step_ = (step_ == baseStep_ && fast <= span) ? static_cast<int16_t>(fast) : baseStep_;
             return true;
+        }
         case core::Action::kPrev: {
+            if (min_ == max_) return false;
+            if (value_ == min_) {
+                if (format_ == StepperFormat::kPageNumber) return false;
+                value_ = max_;
+                return true;
+            }
             const int32_t next = static_cast<int32_t>(value_) - step_;
-            const int16_t clamped = next < min_ ? min_ : static_cast<int16_t>(next);
-            if (clamped == value_) return false;
-            value_ = clamped;
+            value_ = next < min_ ? min_ : static_cast<int16_t>(next);
             return true;
         }
         case core::Action::kNext: {
+            if (min_ == max_) return false;
+            if (value_ == max_) {
+                if (format_ == StepperFormat::kPageNumber) return false;
+                value_ = min_;
+                return true;
+            }
             const int32_t next = static_cast<int32_t>(value_) + step_;
-            const int16_t clamped = next > max_ ? max_ : static_cast<int16_t>(next);
-            if (clamped == value_) return false;
-            value_ = clamped;
+            value_ = next > max_ ? max_ : static_cast<int16_t>(next);
             return true;
         }
         case core::Action::kConfirm:

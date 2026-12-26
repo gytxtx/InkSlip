@@ -32,8 +32,10 @@ export function formatUtcDateTime(utcSeconds: number, offsetMinutes = 0): string
   return `${yyyy}-${mon}-${day} ${hh}:${mm}`;
 }
 
+const UTF8_ENCODER = new TextEncoder();
+
 export function utf8ByteLength(text: string): number {
-  return new TextEncoder().encode(text).length;
+  return UTF8_ENCODER.encode(text).length;
 }
 
 export function joinVfsPath(dir: string, name: string): string {

@@ -34,7 +34,6 @@ export {
   Save,
   Search,
   Settings2,
-  Signal,
   SlidersHorizontal,
   Sun,
   Trash2,

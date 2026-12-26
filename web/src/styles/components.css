@@ -149,10 +149,6 @@
   align-items: flex-start;
 }
 
-.settings-card .card-foot .push {
-  margin-right: auto;
-}
-
 .card-foot {
   display: flex;
   flex-wrap: wrap;

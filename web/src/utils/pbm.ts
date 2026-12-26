@@ -6,6 +6,8 @@ export interface PbmImage {
 
 export type DitherAlgo = 'atkinson' | 'floyd' | 'bayer';
 
+const UTF8_DECODER = new TextDecoder();
+
 export function parsePbmP4(buffer: ArrayBuffer): PbmImage {
   const bytes = new Uint8Array(buffer);
   let pos = 0;
@@ -27,7 +29,7 @@ export function parsePbmP4(buffer: ArrayBuffer): PbmImage {
       if (c === 32 || c === 9 || c === 10 || c === 13 || c === 35) break;
       pos++;
     }
-    return new TextDecoder().decode(bytes.subarray(start, pos));
+    return UTF8_DECODER.decode(bytes.subarray(start, pos));
   }
 
   const magic = readToken();

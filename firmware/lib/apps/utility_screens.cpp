@@ -1,7 +1,6 @@
 #include "utility_screens.h"
 #include "api_contract_generated.h"
 #include "progmem.h"
-#include <cstdio>
 #include "config_generated.h"
 #include "display_numerals.h"
 #include "display_time.h"
@@ -939,7 +938,6 @@ void SettingsScreen::refreshInfoStats(runtime::ScreenContext& ctx) {
 }
 
 void SettingsScreen::enterInfoPage(uint8_t page, runtime::ScreenContext& ctx) {
-    savedGroupFocus_ = list_.selected();
     infoPage_ = page;
     list_.configure({}, 0u);
     syncList(ctx.compositor.viewport());

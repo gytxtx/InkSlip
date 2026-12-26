@@ -106,6 +106,7 @@ private:
     int16_t min_ = 0;
     int16_t max_ = 100;
     int16_t step_ = 1;
+    int16_t baseStep_ = 1;
     StepperFormat format_ = StepperFormat::kInteger;
     char title_[32]{};
     char unit_[12]{};

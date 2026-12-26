@@ -151,12 +151,18 @@ void ReaderScreen::drawMenuSummary(gfx::Canvas& canvas, const gfx::FontRenderer&
             : (font.fallbackSource() ? font.fallbackSource() : font.primarySource());
     const gfx::FontRenderer textFont(titlePrimary, titleFallback);
     textFont.setTargetPixelSize(12);
-    textFont.drawTextEllipsis(canvas, x, y, (narrow ? right : timeX - 8) - x, barTitle(), true);
+    const int16_t titleW = static_cast<int16_t>((narrow ? right : timeX - 8) - x);
+    if (titleW > 0) {
+        textFont.drawTextEllipsis(canvas, x, y, static_cast<uint16_t>(titleW), barTitle(), true);
+    }
     const int16_t idx = chapterAt(ws->chapters, currentOffset_);
     const auto* chapter = idx >= 0 ? ws->chapters.entry(idx).title
                                    : tr(lang, idx == kChapterLimit ? StrId::kReaderLimit :
                                               idx == kScanning ? StrId::kReaderScanning : StrId::kReaderNoChapter);
-    textFont.drawTextEllipsis(canvas, x, y + 15, (narrow ? right : pageX - 8) - x, chapter, true);
+    const int16_t chapW = static_cast<int16_t>((narrow ? right : pageX - 8) - x);
+    if (chapW > 0) {
+        textFont.drawTextEllipsis(canvas, x, y + 15, static_cast<uint16_t>(chapW), chapter, true);
+    }
     font.setTargetPixelSize(prevPx);
 }
 
