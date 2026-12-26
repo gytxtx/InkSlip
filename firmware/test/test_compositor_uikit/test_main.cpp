@@ -719,6 +719,43 @@ void test_modal_list_and_header_align_with_shared_margins() {
     TEST_ASSERT_GREATER_THAN_UINT32(80u, ink);
 }
 
+void test_listview_and_actionsheet_preserve_file_extension() {
+    static gfx::StaticFramebuffer<296, 128> fbKeepExt;
+    static gfx::StaticFramebuffer<296, 128> fbPlain;
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    const core::Rect vp{0, 0, 296, 128};
+    const char* longName = "extremely_long_novel_filename_for_ereader_display_test.txt";
+
+    // 1. ListView with preserveExtension=true differs from plain truncation and matches drawTextEllipsisKeepExt.
+    uikit::ListView list;
+    list.configure({0, 18, 296, 110}, 1u, 21);
+
+    gfx::Canvas cKeep = fbKeepExt.makeCanvas();
+    gfx::Canvas cPlain = fbPlain.makeCanvas();
+    cKeep.clear(true);
+    cPlain.clear(true);
+    list.render(cKeep, font, vp, [&](uint16_t) -> uikit::ListItemView {
+        return {longName, "128 KB", gfx::icons::kBookOpen16, false, false, true};
+    });
+    list.render(cPlain, font, vp, [&](uint16_t) -> uikit::ListItemView {
+        return {longName, "128 KB", gfx::icons::kBookOpen16, false, false, false};
+    });
+    TEST_ASSERT_TRUE(std::memcmp(cKeep.data(), cPlain.data(), cKeep.bufferBytes()) != 0);
+
+    // 2. ActionSheet keeps up to 63-byte filename title intact and preserves extension on overflow.
+    const char* items[2] = {"Open", "Cancel"};
+    uikit::ActionSheet sheetKeep(1u, longName, items, 2u, 0u, gfx::icons::kBookOpen16,
+                                 nullptr, nullptr, true);
+    uikit::ActionSheet sheetPlain(1u, longName, items, 2u, 0u, gfx::icons::kBookOpen16,
+                                  nullptr, nullptr, false);
+    cKeep.clear(true);
+    cPlain.clear(true);
+    sheetKeep.render(cKeep, font, vp, vp);
+    sheetPlain.render(cPlain, font, vp, vp);
+    TEST_ASSERT_TRUE(std::memcmp(cKeep.data(), cPlain.data(), cKeep.bufferBytes()) != 0);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_refresh_scheduler_keeps_partial_damage_and_periodic_clean);
@@ -732,6 +769,7 @@ int main() {
     RUN_TEST(test_listview_chevron_aligns_with_row_right_margin);
     RUN_TEST(test_listview_scrollbar_aligns_with_right_margin);
     RUN_TEST(test_modal_list_and_header_align_with_shared_margins);
+    RUN_TEST(test_listview_and_actionsheet_preserve_file_extension);
     RUN_TEST(test_standard_dialogs_and_overlay_slot_budget);
     RUN_TEST(test_partial_redraw_matches_full_redraw_byte_for_byte_and_flush_recovery);
     RUN_TEST(test_async_panel_busy_completion_and_timeout_recovery);

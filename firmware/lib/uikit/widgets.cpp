@@ -138,8 +138,12 @@ void ListView::drawRow(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
     }
 
     if (item.primary && item.primary[0] && rightLimit > x) {
-        font.drawTextEllipsis(canvas, x, textY, static_cast<uint16_t>(rightLimit - x),
-                              item.primary, ink);
+        const uint16_t maxW = static_cast<uint16_t>(rightLimit - x);
+        if (item.preserveExtension) {
+            font.drawTextEllipsisKeepExt(canvas, x, textY, maxW, item.primary, ink);
+        } else {
+            font.drawTextEllipsis(canvas, x, textY, maxW, item.primary, ink);
+        }
     }
 
     const int16_t divRight = showScrollbar() ? static_cast<int16_t>(rr.right())

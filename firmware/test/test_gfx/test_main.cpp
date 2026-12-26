@@ -287,6 +287,58 @@ void test_lucide_icons_and_qr_and_utf8() {
     TEST_ASSERT_TRUE(trunc.truncated);
 }
 
+void test_draw_text_ellipsis_keep_ext() {
+    static gfx::StaticFramebuffer<296, 32> fbActual;
+    static gfx::StaticFramebuffer<296, 32> fbExpected;
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    font.setTargetPixelSize(12);
+
+    auto assertMatches = [&](const char* input, uint16_t maxW, const char* expected) {
+        gfx::Canvas cAct = fbActual.makeCanvas();
+        gfx::Canvas cExp = fbExpected.makeCanvas();
+        cAct.clear(true);
+        cExp.clear(true);
+        const uint16_t wAct = font.drawTextEllipsisKeepExt(cAct, 0, 4, maxW, input, true);
+        const uint16_t wExp = font.drawText(cExp, 0, 4, expected, true);
+        TEST_ASSERT_EQUAL_UINT16(wExp, wAct);
+        TEST_ASSERT_LESS_OR_EQUAL_UINT16(maxW, wAct);
+        TEST_ASSERT_EQUAL_UINT8_ARRAY(cExp.data(), cAct.data(), cAct.bufferBytes());
+    };
+
+    // 1. Short filename fits completely without ellipsis.
+    assertMatches("book.txt", 120, "book.txt");
+
+    // 2. Long filename preserves extension without producing "....".
+    const uint16_t targetW = font.measureText("very_long...txt");
+    assertMatches("very_long_book_name_2026.txt", targetW, "very_long...txt");
+
+    // 3. Long .rfnt font filename preserves 4-char extension.
+    const uint16_t rfntW = font.measureText("fusion_pix...rfnt");
+    assertMatches("fusion_pixel_12px_proportional.rfnt", rfntW, "fusion_pix...rfnt");
+
+    // 4. Trailing dots or spaces before ellipsis are trimmed to avoid "....ext" or " ...ext".
+    const uint16_t dotTrimW = font.measureText("book.. ...txt");
+    assertMatches("book..   extra.txt", dotTrimW, "book...txt");
+
+    // 5. Fallback to standard drawTextEllipsis for dotfile, no extension, overly long ext, or tiny width.
+    auto assertFallsBack = [&](const char* input, uint16_t maxW) {
+        gfx::Canvas cAct = fbActual.makeCanvas();
+        gfx::Canvas cExp = fbExpected.makeCanvas();
+        cAct.clear(true);
+        cExp.clear(true);
+        const uint16_t wAct = font.drawTextEllipsisKeepExt(cAct, 0, 4, maxW, input, true);
+        const uint16_t wExp = font.drawTextEllipsis(cExp, 0, 4, maxW, input, true);
+        TEST_ASSERT_EQUAL_UINT16(wExp, wAct);
+        TEST_ASSERT_EQUAL_UINT8_ARRAY(cExp.data(), cAct.data(), cAct.bufferBytes());
+    };
+
+    assertFallsBack(".hidden_configuration_file_name", 80);
+    assertFallsBack("filename_without_any_extension", 80);
+    assertFallsBack("file.superlongextensionname", 80);
+    assertFallsBack("long_file.txt", static_cast<uint16_t>(font.measureText("...txt") + 1u));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_canvas_dual_viewports_and_clipping);
@@ -294,5 +346,6 @@ int main() {
     RUN_TEST(test_stream_rfnt_punct_probe_near_table_tail);
     RUN_TEST(test_stream_rfnt_short_glyph_read_does_not_corrupt_cached_glyph);
     RUN_TEST(test_lucide_icons_and_qr_and_utf8);
+    RUN_TEST(test_draw_text_ellipsis_keep_ext);
     return UNITY_END();
 }

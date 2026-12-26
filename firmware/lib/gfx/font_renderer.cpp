@@ -343,6 +343,93 @@ uint16_t FontRenderer::drawTextEllipsis(Canvas& canvas, int16_t x, int16_t y,
     return static_cast<uint16_t>(cx - x);
 }
 
+uint16_t FontRenderer::drawTextEllipsisKeepExt(Canvas& canvas, int16_t x, int16_t y,
+                                               uint16_t maxWidth, const char* utf8,
+                                               bool black) const {
+    if (!utf8 || maxWidth == 0) return 0;
+    const size_t len = std::strlen(utf8);
+    const uint8_t eff = pixelSize();
+
+    // Fast path: draw as-is if the full filename fits within maxWidth.
+    uint16_t totalW = 0;
+    size_t pos = 0;
+    bool overflow = false;
+    while (pos < len) {
+        const Utf8Result r = decodeUtf8(utf8 + pos, len - pos);
+        if (r.bytesConsumed == 0) break;
+        totalW = static_cast<uint16_t>(totalW + measureCodepoint(r.codepoint, eff));
+        pos += r.bytesConsumed;
+        if (totalW > maxWidth) {
+            overflow = true;
+            break;
+        }
+    }
+    if (!overflow) {
+        return drawText(canvas, x, y, utf8, len, black);
+    }
+
+    // Locate the last '.' separating stem and extension (ignore leading/trailing dots).
+    size_t dotPos = len;
+    for (size_t i = len; i > 0; --i) {
+        if (utf8[i - 1] == '.') {
+            dotPos = i - 1;
+            break;
+        }
+    }
+    constexpr size_t kMaxExtBytes = 10;
+    if (dotPos == 0 || dotPos >= len - 1) {
+        return drawTextEllipsis(canvas, x, y, maxWidth, utf8, black);
+    }
+    const char* ext = utf8 + dotPos + 1;
+    const size_t extLen = len - dotPos - 1;
+    if (extLen > kMaxExtBytes) {
+        return drawTextEllipsis(canvas, x, y, maxWidth, utf8, black);
+    }
+    for (size_t i = 0; i < extLen; ++i) {
+        const char ch = ext[i];
+        if (ch == '/' || ch == '\\' || ch == ' ' || ch == '\t') {
+            return drawTextEllipsis(canvas, x, y, maxWidth, utf8, black);
+        }
+    }
+
+    const uint16_t dotsW = static_cast<uint16_t>(measureCodepoint('.', eff) * 3u);
+    const uint16_t extW = measureText(ext, extLen);
+    if (static_cast<uint32_t>(dotsW) + extW >= static_cast<uint32_t>(maxWidth)) {
+        return drawTextEllipsis(canvas, x, y, maxWidth, utf8, black);
+    }
+
+    const uint16_t stemLimit = static_cast<uint16_t>(maxWidth - dotsW - extW);
+    uint16_t fitW = 0;
+    size_t fitEnd = 0;
+    pos = 0;
+    while (pos < dotPos) {
+        const Utf8Result r = decodeUtf8(utf8 + pos, dotPos - pos);
+        if (r.bytesConsumed == 0) break;
+        const uint8_t adv = measureCodepoint(r.codepoint, eff);
+        if (static_cast<uint32_t>(fitW) + adv > static_cast<uint32_t>(stemLimit)) {
+            break;
+        }
+        fitW = static_cast<uint16_t>(fitW + adv);
+        pos += r.bytesConsumed;
+        fitEnd = pos;
+    }
+
+    // Trim trailing spaces/dots before "..." to avoid " ...ext" or "....ext".
+    while (fitEnd > 0 &&
+           (utf8[fitEnd - 1] == ' ' || utf8[fitEnd - 1] == '\t' || utf8[fitEnd - 1] == '.')) {
+        --fitEnd;
+    }
+    if (fitEnd == 0) {
+        return drawTextEllipsis(canvas, x, y, maxWidth, utf8, black);
+    }
+
+    int16_t cx = x;
+    cx = static_cast<int16_t>(cx + drawText(canvas, cx, y, utf8, fitEnd, black));
+    cx = static_cast<int16_t>(cx + drawText(canvas, cx, y, "...", 3, black));
+    cx = static_cast<int16_t>(cx + drawText(canvas, cx, y, ext, extLen, black));
+    return static_cast<uint16_t>(cx - x);
+}
+
 uint16_t FontRenderer::drawTextCentered(Canvas& canvas, int16_t boxX, int16_t y, uint16_t boxW,
                                         const char* utf8, bool black) const {
     if (!utf8 || boxW == 0) return 0;

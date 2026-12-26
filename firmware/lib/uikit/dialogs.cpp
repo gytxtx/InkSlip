@@ -35,7 +35,7 @@ core::Rect centeredDialogBox(core::Rect viewport, int16_t prefW, int16_t prefH) 
 // Returns the inner frame rect (box.inset(kModalMoat)).
 core::Rect drawDialogFrame(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect outerBox,
                            const char* title, const uint8_t* titleIcon16Pgm = nullptr,
-                           const char* rightTag = nullptr) {
+                           const char* rightTag = nullptr, bool preserveTitleExt = false) {
     canvas.fillRect(outerBox, false);
     const core::Rect frame = outerBox.inset(kModalMoat);
     if (frame.w < 12 || frame.h < 12) return frame;
@@ -64,8 +64,13 @@ core::Rect drawDialogFrame(gfx::Canvas& canvas, const gfx::FontRenderer& font, c
     if (title && title[0]) {
         const int16_t maxW = static_cast<int16_t>(rightLimit - tx);
         if (maxW > 8) {
-            font.drawTextEllipsis(canvas, tx, static_cast<int16_t>(frame.y + 6),
-                                  static_cast<uint16_t>(maxW), title, true);
+            if (preserveTitleExt) {
+                font.drawTextEllipsisKeepExt(canvas, tx, static_cast<int16_t>(frame.y + 6),
+                                             static_cast<uint16_t>(maxW), title, true);
+            } else {
+                font.drawTextEllipsis(canvas, tx, static_cast<int16_t>(frame.y + 6),
+                                      static_cast<uint16_t>(maxW), title, true);
+            }
         }
     }
     if (frame.w > 12) {
@@ -91,7 +96,8 @@ struct ModalListLayout {
 // Aligns row content and scrollbar right edge with the dialog header's kDialogPadX vertical grid.
 ModalListLayout prepareModalList(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                                  core::Rect outer, const char* title, const uint8_t* titleIcon,
-                                 int16_t rowH, uint8_t count, uint8_t selected, uint8_t& scrollTop) {
+                                 int16_t rowH, uint8_t count, uint8_t selected, uint8_t& scrollTop,
+                                 bool preserveTitleExt = false) {
     ModalListLayout ml{};
     const core::Rect innerPreview = outer.inset(kModalMoat);
     ml.bodyY = static_cast<int16_t>(innerPreview.y + kHeaderDivY + 4);
@@ -105,7 +111,7 @@ ModalListLayout prepareModalList(gfx::Canvas& canvas, const gfx::FontRenderer& f
                       static_cast<unsigned>(selected + 1u), static_cast<unsigned>(count));
     }
     ml.frame = drawDialogFrame(canvas, font, outer, title, titleIcon,
-                               ml.showScroll ? countTag : nullptr);
+                               ml.showScroll ? countTag : nullptr, preserveTitleExt);
 
     if (selected < scrollTop) scrollTop = selected;
     if (selected >= scrollTop + ml.maxVis) scrollTop = static_cast<uint8_t>(selected - ml.maxVis + 1u);
@@ -208,10 +214,12 @@ ActionSheet::ActionSheet(uint16_t requestId, const char* title,
                          const char* const* items, uint8_t count, uint8_t initialIndex,
                          const uint8_t* titleIcon16Pgm,
                          const uint8_t* const* itemIcons16Pgm,
-                         const char* const* itemHints)
+                         const char* const* itemHints,
+                         bool preserveTitleExtension)
     : requestId_(requestId),
       count_(count > kMaxItems ? kMaxItems : count),
       selected_(count_ > 0u && initialIndex < count_ ? initialIndex : 0u),
+      preserveTitleExt_(preserveTitleExtension),
       titleIcon_(titleIcon16Pgm) {
     std::snprintf(title_, sizeof(title_), "%s", title ? title : "");
     for (uint8_t i = 0; i < count_; ++i) {
@@ -234,7 +242,7 @@ void ActionSheet::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                          core::Rect viewport, core::Rect /*damage*/) {
     const int16_t rowH = viewport.h >= 200 ? 22 : 20;
     const ModalListLayout ml = prepareModalList(canvas, font, bounds(viewport), title_, titleIcon_,
-                                                rowH, count_, selected_, scrollTop_);
+                                                rowH, count_, selected_, scrollTop_, preserveTitleExt_);
 
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);

@@ -36,7 +36,8 @@ public:
                 const char* const* items, uint8_t count, uint8_t initialIndex = 0,
                 const uint8_t* titleIcon16Pgm = nullptr,
                 const uint8_t* const* itemIcons16Pgm = nullptr,
-                const char* const* itemHints = nullptr);
+                const char* const* itemHints = nullptr,
+                bool preserveTitleExtension = false);
 
     core::Rect bounds(core::Rect viewport) const override;
     void render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
@@ -48,9 +49,10 @@ private:
     uint8_t count_ = 0;
     uint8_t selected_ = 0;
     uint8_t scrollTop_ = 0;
+    bool preserveTitleExt_ = false;
     const uint8_t* titleIcon_ = nullptr;
     const uint8_t* itemIcons_[kMaxItems]{};
-    char title_[32]{};
+    char title_[64]{};
     char items_[kMaxItems][24]{};
     char hints_[kMaxItems][16]{};
 };

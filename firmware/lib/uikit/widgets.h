@@ -22,6 +22,7 @@ struct ListItemView {
     const uint8_t* icon16Pgm = nullptr;  // Optional 16x16 PROGMEM Lucide icon
     bool badge = false;                  // Draw secondary inside 0px inverted badge
     bool chevron = false;                // Draw 16x16 right chevron indicator
+    bool preserveExtension = false;      // Keep file extension visible when ellipsizing primary
 };
 
 // Scrollable viewport-agnostic list widget with focus-row local dirty rects and auto scrollbar.

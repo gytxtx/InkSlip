@@ -56,6 +56,12 @@ public:
     uint16_t drawTextEllipsis(Canvas& canvas, int16_t x, int16_t y, uint16_t maxWidth,
                               const char* utf8, bool black = true) const;
 
+    // Draw UTF-8 filename clipped to maxWidth while preserving its trailing extension
+    // as "<stem>...<ext>" when truncated. Falls back to drawTextEllipsis when no valid
+    // extension exists or width is too narrow to keep both a stem prefix and the extension.
+    uint16_t drawTextEllipsisKeepExt(Canvas& canvas, int16_t x, int16_t y, uint16_t maxWidth,
+                                     const char* utf8, bool black = true) const;
+
     // Draw UTF-8 string centered horizontally within [boxX, boxX + boxW), ellipsizing on overflow.
     uint16_t drawTextCentered(Canvas& canvas, int16_t boxX, int16_t y, uint16_t boxW,
                               const char* utf8, bool black = true) const;

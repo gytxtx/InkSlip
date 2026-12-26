@@ -438,7 +438,7 @@ void FilesScreen::openFileActionSheet(runtime::ScreenContext& ctx) {
     }
 
     auto* sheet = ctx.overlaySlot.emplace<uikit::ActionSheet>(
-        kDlgActions, ent.name, items, itemCount, 0u, titleIcon, icons, hints);
+        kDlgActions, ent.name, items, itemCount, 0u, titleIcon, icons, hints, true);
     ctx.compositor.setOverlay(sheet);
 }
 
@@ -734,10 +734,10 @@ void FilesScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                                    (cfg_->uiFontPath[0] != '\0' &&
                                     std::strcmp(cfg_->uiFontPath, fullPath) == 0));
         if (isReading) {
-            return {e.name, tr(lang, StrId::kFilesTagReading), icon, true, false};
+            return {e.name, tr(lang, StrId::kFilesTagReading), icon, true, false, true};
         }
         if (isActiveFont) {
-            return {e.name, tr(lang, StrId::kFilesTagActive), icon, true, false};
+            return {e.name, tr(lang, StrId::kFilesTagActive), icon, true, false, true};
         }
         if (e.size >= 1024u * 1024u) {
             const uint32_t tenths = static_cast<uint32_t>((static_cast<uint64_t>(e.size) * 10u) / (1024u * 1024u));
@@ -750,7 +750,7 @@ void FilesScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         } else {
             std::snprintf(sizeBuf, sizeof(sizeBuf), "%lu B", static_cast<unsigned long>(e.size));
         }
-        return {e.name, sizeBuf, icon, false, false};
+        return {e.name, sizeBuf, icon, false, false, true};
     });
 }
 
