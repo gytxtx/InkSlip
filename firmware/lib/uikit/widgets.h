@@ -111,7 +111,10 @@ private:
 void drawModeTile(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect rect,
                   const uint8_t* iconPgm, uint8_t iconSize, const char* label, bool selected);
 
-// Crisp 1-bit hollow degree ring + 'C' unit (12px font height, zero external glyph dependency).
+// Shared temperature unit strings (U+00B0 DEGREE SIGN + ASCII letter), 12px advance in mono font.
+inline constexpr char kUnitCelsius[] = "\xC2\xB0" "C";
+
+// Crisp 12px temperature unit ("°C"); later unit variants (e.g. °F) share the same path.
 uint16_t drawDegreeC(gfx::Canvas& canvas, const gfx::FontRenderer& font, int16_t x, int16_t y,
                      bool black = true);
 

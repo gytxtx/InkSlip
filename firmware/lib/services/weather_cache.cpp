@@ -128,7 +128,7 @@ void WeatherStore::formatSummary(const WeatherSnapshot& snap, char* out, size_t 
     }
     const char* cond = (condOverride && condOverride[0] != '\0') ? condOverride : snap.condition;
     const int whole = roundTenths(snap.tempTenths);
-    std::snprintf(out, cap, "%s %dC%s", cond, whole, stale ? "!" : "");
+    std::snprintf(out, cap, "%s %d" "\xC2\xB0" "C%s", cond, whole, stale ? "!" : "");
 }
 
 void WeatherStore::formatDetail(const WeatherSnapshot& snap, char* out, size_t cap,
@@ -145,17 +145,17 @@ void WeatherStore::formatDetail(const WeatherSnapshot& snap, char* out, size_t c
         const int lo = roundTenths(snap.minTenths);
         const int hi = roundTenths(snap.maxTenths);
         if (snap.city[0]) {
-            std::snprintf(out, cap, "%s %s %dC (%d~%dC)%s",
+            std::snprintf(out, cap, "%s %s %d" "\xC2\xB0" "C (%d~%d" "\xC2\xB0" "C)%s",
                           snap.city, cond, tWhole, lo, hi, stale ? " *" : "");
         } else {
-            std::snprintf(out, cap, "%s %dC (%d~%dC)%s",
+            std::snprintf(out, cap, "%s %d" "\xC2\xB0" "C (%d~%d" "\xC2\xB0" "C)%s",
                           cond, tWhole, lo, hi, stale ? " *" : "");
         }
     } else if (snap.city[0]) {
-        std::snprintf(out, cap, "%s %s %dC%s",
+        std::snprintf(out, cap, "%s %s %d" "\xC2\xB0" "C%s",
                       snap.city, cond, tWhole, stale ? " *" : "");
     } else {
-        std::snprintf(out, cap, "%s %dC%s", cond, tWhole, stale ? " *" : "");
+        std::snprintf(out, cap, "%s %d" "\xC2\xB0" "C%s", cond, tWhole, stale ? " *" : "");
     }
 }
 

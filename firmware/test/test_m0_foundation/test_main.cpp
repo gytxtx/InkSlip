@@ -191,6 +191,11 @@ void test_emergency_font_budget_and_glyphs() {
         TEST_ASSERT_TRUE(hasInk);
     }
 
+    // Degree sign U+00B0 (used by temperature unit "°C") must be embedded.
+    uint8_t degAdv = 0;
+    TEST_ASSERT_TRUE(font.measureAdvance(0x00B0u, degAdv));
+    TEST_ASSERT_EQUAL_UINT8(6u, degAdv);
+
     // Non-UI rare character should not be embedded in Emergency Font.
     uint8_t missingAdv = 0;
     TEST_ASSERT_FALSE(font.measureAdvance(0x9FA0u, missingAdv));

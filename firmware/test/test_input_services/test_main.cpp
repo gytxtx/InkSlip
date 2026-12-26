@@ -301,6 +301,13 @@ void test_weather_and_memo_slip_dual_copy_stores() {
     TEST_ASSERT_EQUAL_INT16(235, loadedSnap.tempTenths);
     TEST_ASSERT_EQUAL_STRING("Shanghai", loadedSnap.city);
 
+    char sumBuf[64];
+    char detBuf[96];
+    services::WeatherStore::formatSummary(loadedSnap, sumBuf, sizeof(sumBuf), false, nullptr);
+    services::WeatherStore::formatDetail(loadedSnap, detBuf, sizeof(detBuf), false, nullptr);
+    TEST_ASSERT_TRUE(std::strstr(sumBuf, "24\xC2\xB0" "C") != nullptr);
+    TEST_ASSERT_TRUE(std::strstr(detBuf, "18~26\xC2\xB0" "C") != nullptr);
+
     // MemoSlipStore
     vfs::VfsRecordStore memoRec(vfs, vfs::kMemoSlipStatePath);
     services::MemoSlip slip{};

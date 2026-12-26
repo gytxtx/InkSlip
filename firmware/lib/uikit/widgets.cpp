@@ -271,13 +271,12 @@ void drawModeTile(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect
 
 uint16_t drawDegreeC(gfx::Canvas& canvas, const gfx::FontRenderer& font, int16_t x, int16_t y,
                      bool black) {
-    // 3x3 hollow square ring at top-left + 'C' in 12px font (100% crisp on 1-bit E-ink).
-    canvas.drawRect(x, static_cast<int16_t>(y + 1), 3, 3, black);
+    // U+00B0 is bundled in Emergency Font (UI_EXTRA_CHARS); 'C' pairs naturally with 'F' later.
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
-    const uint16_t cw = font.drawText(canvas, static_cast<int16_t>(x + 4), y, "C", black);
+    const uint16_t cw = font.drawText(canvas, x, y, kUnitCelsius, black);
     font.setTargetPixelSize(prevPx);
-    return static_cast<uint16_t>(4u + cw);
+    return cw;
 }
 
 void TileGrid::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,

@@ -366,7 +366,7 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         char line2[40]{};
         if (w.minTenths != services::WeatherSnapshot::kTempUnset &&
             w.maxTenths != services::WeatherSnapshot::kTempUnset) {
-            std::snprintf(line2, sizeof(line2), "%d/%dC",
+            std::snprintf(line2, sizeof(line2), "%d/%d" "\xC2\xB0" "C",
                           services::WeatherStore::roundTenths(w.minTenths),
                           services::WeatherStore::roundTenths(w.maxTenths));
             if (w.humidityPct <= 100u) {
@@ -410,7 +410,7 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                                              weatherIconByCode(w.dayCondCodes[i], false),
                                              16, 16, true);
                 char rangeBuf[16];
-                std::snprintf(rangeBuf, sizeof(rangeBuf), "%d/%dC",
+                std::snprintf(rangeBuf, sizeof(rangeBuf), "%d/%d" "\xC2\xB0" "C",
                               static_cast<int>(w.days[i].lowC), static_cast<int>(w.days[i].highC));
                 const uint16_t rw = font.measureText(rangeBuf);
                 const int16_t rangeX = static_cast<int16_t>(rightEnd - static_cast<int16_t>(rw));
@@ -451,7 +451,7 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 
     char inBuf[64];
     if (state_ && state_->indoorValid) {
-        std::snprintf(inBuf, sizeof(inBuf), "%s %.1fC  %.0f%%",
+        std::snprintf(inBuf, sizeof(inBuf), "%s %.1f" "\xC2\xB0" "C  %.0f%%",
                       tr(lang, StrId::kClockIndoor),
                       static_cast<double>(state_->indoorTempC),
                       static_cast<double>(state_->indoorHumiPct));
