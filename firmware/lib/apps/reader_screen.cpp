@@ -1405,7 +1405,8 @@ void ReaderScreen::drawPage(runtime::ReaderWorkspace& workspace, gfx::Canvas& ca
         ws->externalFont.isOpen() ? static_cast<const gfx::IFontSource*>(&ws->externalFont)
                                   : fallback,
         fallback);
-    const uint8_t targetPx = cfgRef_ ? cfgRef_->readingFontSizePx : 12u;
+    if (!cfgRef_) return;
+    const uint8_t targetPx = cfgRef_->readingFontSizePx;
     activeFont.setTargetPixelSize(targetPx);
 
     const reader::LayoutConfig lc = buildLayoutConfig(viewport, *cfgRef_, ws->fontId);
@@ -1425,7 +1426,7 @@ void ReaderScreen::drawPage(runtime::ReaderWorkspace& workspace, gfx::Canvas& ca
         size_t outLen = 0;
         reader::DecodedChar ch{};
         while (dec.offset() < span.startOffset + span.byteLen && dec.next(ch)) {
-            if (outLen + 4u > sizeof(lineUtf8)) break;
+            if (outLen + 5u > sizeof(lineUtf8)) break;
             outLen += reader::encodeUtf8(ch.codepoint, lineUtf8 + outLen);
         }
         lineUtf8[outLen] = '\0';

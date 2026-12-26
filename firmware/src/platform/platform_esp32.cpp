@@ -110,7 +110,9 @@ void fillBoardInfo(::runtime::BoardInfo& out) {
 }
 
 bool otaSupported() { return true; }
-bool otaBegin(size_t imageBytes) { return imageBytes != 0u && Update.begin(imageBytes); }
+bool otaBegin(size_t imageBytes) {
+    return Update.begin(imageBytes != 0u ? imageBytes : UPDATE_SIZE_UNKNOWN);
+}
 size_t otaWrite(const uint8_t* data, size_t len) {
     return data ? Update.write(const_cast<uint8_t*>(data), len) : 0u;
 }

@@ -48,7 +48,7 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
   const [algo, setAlgo] = useState<DitherAlgo>('atkinson');
   const [threshold, setThreshold] = useState(128);
   const [invert, setInvert] = useState(false);
-  const [sourceRgba, setSourceRgba] = useState<Uint8ClampedArray | null>(null);
+  const [sourceImg, setSourceImg] = useState<HTMLImageElement | null>(null);
   const [packedWall, setPackedWall] = useState<Uint8Array | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -73,11 +73,23 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
   }, []);
 
   useEffect(() => {
-    if (!sourceRgba || !canvasRef.current) return;
-    const packed = ditherTo1Bit(sourceRgba, width, height, algo, threshold, invert);
+    if (!sourceImg || !canvasRef.current) return;
+    const off = document.createElement('canvas');
+    off.width = width;
+    off.height = height;
+    const ctx = off.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    const scale = Math.max(width / sourceImg.width, height / sourceImg.height);
+    const dw = sourceImg.width * scale;
+    const dh = sourceImg.height * scale;
+    ctx.drawImage(sourceImg, (width - dw) / 2, (height - dh) / 2, dw, dh);
+    const rgba = ctx.getImageData(0, 0, width, height).data;
+    const packed = ditherTo1Bit(rgba, width, height, algo, threshold, invert);
     setPackedWall(packed);
     drawPbmToCanvas({ width, height, data: packed }, canvasRef.current);
-  }, [sourceRgba, width, height, algo, threshold, invert]);
+  }, [sourceImg, width, height, algo, threshold, invert]);
 
   const titleBytes = utf8ByteLength(title);
   const bodyBytes = utf8ByteLength(body);
@@ -107,18 +119,10 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
     const url = URL.createObjectURL(file);
     img.onload = () => {
       URL.revokeObjectURL(url);
-      const off = document.createElement('canvas');
-      off.width = width;
-      off.height = height;
-      const ctx = off.getContext('2d');
-      if (!ctx) return;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, width, height);
-      const scale = Math.max(width / img.width, height / img.height);
-      const dw = img.width * scale;
-      const dh = img.height * scale;
-      ctx.drawImage(img, (width - dw) / 2, (height - dh) / 2, dw, dh);
-      setSourceRgba(ctx.getImageData(0, 0, width, height).data);
+      setSourceImg(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
     };
     img.src = url;
   }
@@ -147,7 +151,7 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
         setBusy(true);
         try {
           await deleteWallpaper();
-          setSourceRgba(null);
+          setSourceImg(null);
           setPackedWall(null);
           onToast(t.standby.wallCleared, 'ok');
         } catch {
@@ -161,8 +165,18 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
 
   async function saveWeather(ev: Event) {
     ev.preventDefault();
-    const tVal = Math.round(Number(tempC) * 10);
-    if (!Number.isFinite(tVal)) return;
+    const tempTrim = tempC.trim();
+    const tVal = tempTrim !== '' ? Math.round(Number(tempTrim) * 10) : Number.NaN;
+    if (!Number.isFinite(tVal)) {
+      onToast(t.weather.syncFail, 'err');
+      return;
+    }
+    const parseOptNum = (raw: string, scale: number) => {
+      const s = raw.trim();
+      if (s === '') return undefined;
+      const n = Number(s);
+      return Number.isFinite(n) ? Math.round(n * scale) : undefined;
+    };
     const condKey = WEATHER_COND_KEYS[condCode] ?? 'clear';
     setBusy(true);
     try {
@@ -171,9 +185,9 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
         condCode,
         condition: t.weather.cond[condKey],
         tempTenths: tVal,
-        minTenths: Number.isFinite(Number(minC)) ? Math.round(Number(minC) * 10) : undefined,
-        maxTenths: Number.isFinite(Number(maxC)) ? Math.round(Number(maxC) * 10) : undefined,
-        humidityPct: Number.isFinite(Number(humidity)) ? Math.round(Number(humidity)) : undefined,
+        minTenths: parseOptNum(minC, 10),
+        maxTenths: parseOptNum(maxC, 10),
+        humidityPct: parseOptNum(humidity, 1),
       });
       onToast(t.weather.syncOk, 'ok');
     } catch {
@@ -256,7 +270,7 @@ export function StandbyPanel({ t, caps, onToast, onConfirm }: StandbyPanelProps)
         <>
           <p class="note">{t.standby.wallHint(width, height, rawWallBytes)}</p>
           <div class="canvas-frame">
-            {sourceRgba ? (
+            {sourceImg ? (
               <canvas ref={canvasRef} />
             ) : (
               <EmptyState

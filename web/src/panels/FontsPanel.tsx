@@ -149,7 +149,7 @@ export function FontsPanel({ t, onToast, onConfirm }: FontsPanelProps) {
             const isActive = entry.path === activePath;
             const isActiveUi = entry.path === activeUiPath;
             return (
-              <div class="row" key={entry.path}>
+              <div class="row row--font" key={entry.path}>
                 <div class="row-name">
                   <Type size={16} class={entry.valid ? 'row-icon' : 'row-icon--muted'} />
                   <span class="row-body">

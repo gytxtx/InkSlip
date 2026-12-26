@@ -660,6 +660,7 @@ private:
         if (upload.status == UPLOAD_FILE_START) {
             if (uploadWriter_) uploadWriter_->abort();
             uploadFailed_ = false;
+            uploadResponded_ = false;
             uploadAuthorized_ = authorize(services::AuthLevel::kToken, true);
             uploadWriter_ = nullptr;
             uploadPath_[0] = '\0';
@@ -667,7 +668,12 @@ private:
                 uploadFailed_ = true;
                 return;
             }
-            if (!normalizeUserPathArg("path", uploadPath_, sizeof(uploadPath_), false) || !rt_.vfs()) {
+            if (!normalizeUserPathArg("path", uploadPath_, sizeof(uploadPath_), false)) {
+                uploadResponded_ = true;
+                uploadFailed_ = true;
+                return;
+            }
+            if (!rt_.vfs()) {
                 uploadFailed_ = true;
                 return;
             }
@@ -689,7 +695,7 @@ private:
     }
 
     void handleFsUploadRequest() {
-        if (!uploadAuthorized_) return;
+        if (!uploadAuthorized_ || uploadResponded_) return;
         if (uploadWriter_) {
             uploadWriter_->abort();
             uploadWriter_ = nullptr;
@@ -998,7 +1004,9 @@ private:
     void handleWallpaperChunk() {
         HTTPUpload& upload = server_.upload();
         if (upload.status == UPLOAD_FILE_START) {
-            wallpaperFailed_ = !authorize(services::AuthLevel::kToken, true);
+            if (wallpaperWriter_) wallpaperWriter_->abort();
+            wallpaperAuthorized_ = authorize(services::AuthLevel::kToken, true);
+            wallpaperFailed_ = !wallpaperAuthorized_;
             wallpaperBytes_ = 0u;
             wallpaperWriter_ = nullptr;
             if (!wallpaperFailed_ && rt_.vfs()) {
@@ -1009,7 +1017,7 @@ private:
             }
             return;
         }
-        if (wallpaperFailed_ || !wallpaperWriter_) return;
+        if (!wallpaperAuthorized_ || wallpaperFailed_ || !wallpaperWriter_) return;
         if (upload.status == UPLOAD_FILE_WRITE) {
             if (upload.currentSize > kMaxWallpaperBytes - wallpaperBytes_ ||
                 !wallpaperWriter_->write(upload.buf, upload.currentSize)) {
@@ -1028,6 +1036,7 @@ private:
     }
 
     void handleWallpaperRequest() {
+        if (!wallpaperAuthorized_) return;
         if (wallpaperWriter_) {
             wallpaperWriter_->abort();
             wallpaperWriter_ = nullptr;
@@ -1044,7 +1053,8 @@ private:
         HTTPUpload& upload = server_.upload();
         if (upload.status == UPLOAD_FILE_START) {
             otaAuthorized_ = authorize(services::AuthLevel::kToken, true);
-            otaFailed_ = !otaAuthorized_ || !platform::otaSupported() || upload.totalSize == 0u ||
+            otaFinished_ = false;
+            otaFailed_ = !otaAuthorized_ || !platform::otaSupported() ||
                          !platform::otaBegin(upload.totalSize);
             otaBytes_ = 0u;
             if (otaFailed_ && otaAuthorized_ && platform::otaSupported()) platform::otaAbort();
@@ -1056,7 +1066,7 @@ private:
             otaBytes_ += static_cast<uint32_t>(written);
             if (written != upload.currentSize) otaFailed_ = true;
         } else if (upload.status == UPLOAD_FILE_END) {
-            if (!platform::otaEnd()) otaFailed_ = true;
+            if (otaBytes_ == 0u || !platform::otaEnd()) otaFailed_ = true;
             otaFinished_ = !otaFailed_;
         } else if (upload.status == UPLOAD_FILE_ABORTED) {
             platform::otaAbort();
@@ -1465,9 +1475,11 @@ private:
     core::IStreamWriter* uploadWriter_ = nullptr;
     char uploadPath_[vfs::MountTable::kMaxPathLen]{};
     bool uploadAuthorized_ = false;
+    bool uploadResponded_ = false;
     bool uploadFailed_ = false;
     core::IStreamWriter* wallpaperWriter_ = nullptr;
     uint32_t wallpaperBytes_ = 0u;
+    bool wallpaperAuthorized_ = false;
     bool wallpaperFailed_ = false;
     bool otaAuthorized_ = false;
     bool otaFailed_ = false;

@@ -1805,13 +1805,19 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
             }
             case SettingId::kManualTime:
                 return {tr(lang, StrId::kSettingsManualTime), nullptr, gfx::icons::kClock16, false, true};
-            case SettingId::kTurnCustom:
-                std::snprintf(valBuf, sizeof(valBuf), "%us", static_cast<unsigned>(cfg_->autoTurnIntervalSeconds));
-                return {tr(lang, StrId::kSettingsTurnCustom), cfg_->autoTurnIntervalSeconds ? valBuf : tr(lang, StrId::kCommonOff), gfx::icons::kClock16, false, true};
-            case SettingId::kClockClean:
+            case SettingId::kTurnCustom: {
+                const uint16_t sec = cfg_ ? cfg_->autoTurnIntervalSeconds : 0u;
+                std::snprintf(valBuf, sizeof(valBuf), tr(lang, StrId::kCommonSecondsFmt),
+                              static_cast<unsigned>(sec));
+                return {tr(lang, StrId::kSettingsTurnCustom),
+                        sec ? valBuf : tr(lang, StrId::kCommonOff), gfx::icons::kClock16, false, true};
+            }
+            case SettingId::kClockClean: {
+                const uint16_t mins = cfg_ ? cfg_->clockFullCleanMinutes : 0u;
                 std::snprintf(valBuf, sizeof(valBuf), tr(lang, StrId::kCommonMinutesFmt),
-                              static_cast<unsigned>(cfg_->clockFullCleanMinutes));
+                              static_cast<unsigned>(mins));
                 return {tr(lang, StrId::kSettingsClockClean), valBuf, gfx::icons::kRefreshCw16, false, true};
+            }
             case SettingId::kRegion:
                 return {tr(lang, StrId::kSettingsRegion),
                         tr(lang, cfg_ && cfg_->timeRegion == 1 ? StrId::kSettingsShanghai :

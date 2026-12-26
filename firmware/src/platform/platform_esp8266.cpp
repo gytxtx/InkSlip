@@ -97,10 +97,10 @@ uint32_t freeStackBytes() {
 }
 
 void fillBoardInfo(::runtime::BoardInfo& out) {
-    static char s_mcu[28] PROGMEM;
-    static char s_built[20] PROGMEM;
+    static char s_mcu[28];
+    static char s_built[20];
     snprintf_P(s_mcu, sizeof(s_mcu), PSTR("ESP8266EX %s"), system_get_sdk_version());
-    snprintf_P(s_built, sizeof(s_built), PSTR("%.6s %s"), PSTR(__DATE__), PSTR(__TIME__));
+    snprintf_P(s_built, sizeof(s_built), PSTR("%.6S %S"), PSTR(__DATE__), PSTR(__TIME__));
     static const char kBoardTag[] PROGMEM = "esp8266_gdem029a01";
     static const char kPanelTag[] PROGMEM = "IL3820";
     out.boardName = kBoardTag;

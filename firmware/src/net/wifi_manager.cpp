@@ -78,7 +78,11 @@ size_t WifiManager::scan(ScanNetwork* out, size_t maxNetworks) const {
         std::snprintf(out[count].ssid, sizeof(out[count].ssid), "%s", ssid.c_str());
         out[count].rssi = WiFi.RSSI(i);
         out[count].channel = static_cast<uint8_t>(WiFi.channel(i));
-        out[count].encrypted = static_cast<int>(WiFi.encryptionType(i)) != 0;
+#if defined(FIRMWARE_TARGET_ESP8266)
+        out[count].encrypted = WiFi.encryptionType(i) != ENC_TYPE_NONE;
+#else
+        out[count].encrypted = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+#endif
         ++count;
     }
     WiFi.scanDelete();

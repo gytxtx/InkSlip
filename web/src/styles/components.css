@@ -1297,6 +1297,17 @@
     display: none;
   }
 
+  .row--font {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .row--font .row-actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
   .row-actions--mobile {
     display: flex;
   }
