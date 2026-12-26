@@ -683,6 +683,8 @@ void FilesScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         return;
     }
 
+    // Buffers must outlive the lambda call: ListView::drawRow dereferences the returned pointers
+    // after the fetch callback has returned.
     char sizeBuf[24]{};
     char capBuf[24]{};
     list_.render(canvas, font, damage, [&](uint16_t idx) -> uikit::ListItemView {
@@ -692,15 +694,15 @@ void FilesScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         }
         if (simpleView_ == kSimpleRoot) {
             if (idx == 0u || simpleRootNumbers_[idx] == 0u) {
-                char internalCap[24]{};
+                capBuf[0] = '\0';
                 if (vfs_) {
                     const core::StorageStats st = vfs_->storageStats("/");
                     if (st.mounted && st.totalBytes >= st.usedBytes) {
                         formatCapacity(st.totalBytes - st.usedBytes, st.totalBytes,
-                                       internalCap, sizeof(internalCap));
+                                       capBuf, sizeof(capBuf));
                     }
                 }
-                return {e.name, internalCap[0] ? internalCap : nullptr, gfx::icons::kFolder16,
+                return {e.name, capBuf[0] ? capBuf : nullptr, gfx::icons::kFolder16,
                         false, true};
             }
             core::PartitionInfo info{};

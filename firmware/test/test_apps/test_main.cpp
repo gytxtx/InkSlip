@@ -13,9 +13,12 @@
 #include "fhs_paths.h"
 #include "font_renderer.h"
 #include "i18n_generated.h"
+#include "icons.h"
 #include "memo_slip.h"
 #include "reader_screen.h"
 #include "record_store.h"
+#include "system_bar.h"
+#include "widgets.h"
 
 namespace {
 
@@ -104,7 +107,12 @@ public:
         }
         return cnt;
     }
-    core::StorageStats storageStats() const override { return {kMaxNodes * kMaxBytes, 0u, true, false}; }
+    uint64_t overrideTotalBytes = 0u;
+    uint64_t overrideUsedBytes = 0u;
+    core::StorageStats storageStats() const override {
+        if (overrideTotalBytes > 0u) return {overrideTotalBytes, overrideUsedBytes, true, false};
+        return {kMaxNodes * kMaxBytes, 0u, true, false};
+    }
 
 private:
     struct Node {
@@ -1191,6 +1199,8 @@ void test_files_screen_assigns_reading_and_ui_fonts_independently() {
 
 void test_files_simple_mode_and_multi_partition_navigation() {
     SimBackend flash;
+    flash.overrideTotalBytes = 2u * 1024u * 1024u;
+    flash.overrideUsedBytes = 1u * 1024u * 1024u;
     SimBackend sd1Backend;
     SimBackend sd2Backend;
     vfs::MountTable vfs;
@@ -1247,6 +1257,27 @@ void test_files_simple_mode_and_multi_partition_navigation() {
     rt.render(canvas, font, panel);
     TEST_ASSERT_EQUAL_STRING("文件", rt.topScreen()->barTitle());
     TEST_ASSERT_EQUAL_UINT(1u, sd.refreshStorageStatsCalls);
+
+    // Verify internal storage capacity row renders "1/2M" without dangling stack buffer corruption.
+    static gfx::StaticFramebuffer<296, 128> expectedFb;
+    gfx::Canvas expectedCanvas = expectedFb.makeCanvas();
+    expectedCanvas.clear(true);
+    const int16_t barH = compositor::SystemBar::heightFor(canvas.bounds());
+    const int16_t rowH = uikit::ListView::defaultRowHeightFor(canvas.bounds());
+    uikit::ListView refList;
+    refList.configure({0, barH, static_cast<int16_t>(canvas.width()),
+                       static_cast<int16_t>(canvas.height() - barH)}, 4u, rowH);
+    refList.setSelected(0u);
+    const core::Rect row0 = refList.rowRect(0u);
+    refList.render(expectedCanvas, font, row0, [](uint16_t idx) -> uikit::ListItemView {
+        if (idx == 0u) return {"内部存储", "1/2M", gfx::icons::kFolder16, false, true};
+        return {"", nullptr, nullptr, false, false};
+    });
+    for (int16_t y = row0.y; y < row0.bottom(); ++y) {
+        for (int16_t x = row0.x; x < row0.right(); ++x) {
+            TEST_ASSERT_EQUAL(expectedCanvas.getPixel(x, y), canvas.getPixel(x, y));
+        }
+    }
 
     uint32_t t = 1100u;
     auto act = [&](core::Action a) {
