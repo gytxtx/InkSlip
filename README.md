@@ -1,29 +1,28 @@
 # InkSlip v2
 
-InkSlip 是为甘草酸不酸 2.9 寸墨水屏阅读器开发的开源固件。主目标是 ESP8266、GDEM029A01 面板和 IL3820 控制器。可以从内部闪存或 MicroSD 流式阅读 TXT，保存进度和书签，查看农历时钟、温湿度和已同步的天气。没有设备也能用同一套 C++17 运行时生成界面预览。
+InkSlip 是为甘草酸不酸 2.9 寸墨水屏阅读器开发的开源固件，主目标为 ESP8266 + GDEM029A01（IL3820）。支持从内部闪存或 MicroSD 流式阅读 TXT、保存进度与书签、查看农历时钟/温湿度/天气，并通过内嵌离线 Web 控制台无线传书。无硬件时可用同一套 C++17 运行时在电脑上生成界面预览。
 
 | 首页 | 阅读菜单 | 时钟与天气 |
 | :---: | :---: | :---: |
-| ![文件、时钟、天气、传书、设置和底部续读条](docs/images/launcher_296x128.png) | ![样书上方显示正文，底部打开五项阅读菜单](docs/images/reader_menu_296x128.png) | ![时钟、农历和室内外温度](docs/images/clock_296x128.png) |
+| ![文件、时钟、天气、传书、设置与底部续读条](docs/images/launcher_296x128.png) | ![正文上方与底部六项阅读菜单](docs/images/reader_menu_296x128.png) | ![时钟、农历与室内外温湿度](docs/images/clock_296x128.png) |
 
-以上为 296×128 模拟器画面，时间、温度和电量均为样例数据。
+> 以上为 296×128 模拟器输出（样例数据）。**当前分支处于开发期**：v2 的配置、存储布局与接口均不兼容 v0.1，旧机升级前请先做整片备份；普通固件升级不会安装资源镜像。
 
-**当前分支处于开发期。** v2 的配置、存储布局和接口与 v0.1 不兼容。旧机升级前请先做整片备份，保留原始书籍和字库。普通固件升级不会安装资源镜像。
+## 文档导航
 
-| 想做什么 | 从这里开始 |
+| 需求 | 文档 |
 | --- | --- |
-| 用按键开书、续读、设置待机画面 | [设备使用指南](docs/user-guide.md) |
-| 首次安装、保留数据升级或回滚 | [ESP8266 部署与恢复](docs/deployment.md) |
-| 制作或更换外置字库 | [字库说明](tools/fonts/fusion-pixel/README.md) |
-| 连接传书模式、配对、读写文件或配置 | [HTTP API](docs/api.md) |
-| 搭建环境、跑测试、生成资源、检查预算 | [开发与验证](docs/development.md) |
-| 查看开发与实机验收进度 | [执行清单](docs/roadmap.md) |
-| 理解模块边界和设计依据 | [架构蓝图](docs/architecture-v2.md) / [ADR 索引](docs/adr/README.md) / [术语表](GLOSSARY.md) |
-| 查看板上实测与待复测项 | [实机验证](docs/hardware-validation.md) |
+| 按键操作、导入书籍、阅读菜单、时钟与待机 | [设备使用指南](docs/user-guide.md) |
+| 首次安装、保留数据升级、整片备份与回滚 | [ESP8266 部署与恢复](docs/deployment.md) |
+| 传书模式配对、HTTP 接口与配置字段 | [HTTP API](docs/api.md) |
+| 制作或更换外置 `.rfnt` 字库 | [字库说明](tools/fonts/fusion-pixel/README.md) |
+| 搭建环境、代码生成、单测、模拟器与预算检查 | [开发与验证](docs/development.md) |
+| 模块边界、运行时约束与资源预算 | [架构蓝图](docs/architecture-v2.md) · [ADR 索引](docs/adr/README.md) · [术语表](GLOSSARY.md) |
+| 开发进度与实机验收清单 | [执行清单](docs/roadmap.md) · [实机验证](docs/hardware-validation.md) |
 
-## 在电脑上打开样书
+## 快速体验（电脑模拟器）
 
-在仓库根目录运行以下命令。需要 Python、支持 C++17 的 `g++` 和可用的网络以便 PlatformIO 首次安装工具。Windows 使用 PowerShell 7 和 MinGW-w64。
+需 Python 3、C++17 `g++`（Windows 推荐 PowerShell 7 + MinGW-w64）及联网拉取 PlatformIO 工具链：
 
 ```sh
 python -m pip install platformio pillow
@@ -31,31 +30,29 @@ cd firmware
 python -m platformio run -e native_sim
 ```
 
-在同一个 `firmware/` 目录中，按系统选择一条命令。四次确认依次进入文件浏览、`/books`、样书操作菜单和正文。
-
-**Windows**
+在 `firmware/` 目录运行以下任一命令（5 次 `confirm` 依次进入：文件 -> 内部存储 -> `/books` -> 样书菜单 -> 打开正文）：
 
 ```powershell
-.pio/build/native_sim/program.exe --viewport 296x128 --script "confirm,confirm,confirm,confirm" --out reader.pbm
+# Windows
+.pio/build/native_sim/program.exe --viewport 296x128 --script "confirm,confirm,confirm,confirm,confirm" --out reader.pbm
 ```
-
-**Linux / macOS**
 
 ```sh
-./.pio/build/native_sim/program --viewport 296x128 --script "confirm,confirm,confirm,confirm" --out reader.pbm
+# Linux / macOS
+./.pio/build/native_sim/program --viewport 296x128 --script "confirm,confirm,confirm,confirm,confirm" --out reader.pbm
 ```
 
-最后一行 JSON 中的 `activeApp` 应为 `1`。用支持 PBM 的查看器打开 `reader.pbm`。要看阅读菜单，再加一次 `confirm`。更多动作和双分辨率回归见[模拟器说明](docs/development.md#模拟器)。
+末行 JSON 中 `activeApp` 应为 `1`，可用 PBM 查看器打开 `reader.pbm`（再加一次 `confirm` 可预览阅读菜单）。更多命令见[模拟器说明](docs/development.md#模拟器)。
 
-## 平台与功能边界
+## 平台与状态
 
-| 目标 | 当前范围 |
+| 目标 | 当前状态 |
 | --- | --- |
-| `esp8266` | 296×128，已有 015-03-A7-OTA 单板阅读、翻页、拔卡和唤醒记录；两代右键板型、驱动修复后复测与功耗验收待完成 |
-| `esp32c3`、`esp32`、`esp32s3` | 通用编译目标（C3 为 296×128，其余为 400×300），尚未适配具体板卡引脚 |
-| `native_test`、`native_sim` | 主机单元测试与脚本式模拟器；模拟器使用内存文件系统和样例数据，每次启动重置 |
-| 无线传书 | 已实现 AP / STA、Wi-Fi 历史、配对、AP 强制门户、HTTP 接口与内嵌离线 Web 控制台（`GET /`），端到端实机验证待完成；ESP8266 OTA 已禁用，升级请走串口 |
+| `esp8266`（296×128） | 已在 015-03-A7-OTA 单板验证基础阅读、翻页、热拔卡与唤醒；两代右键板型、驱动复测与功耗验收待完成 |
+| `esp32c3` / `esp32` / `esp32s3` | 通用编译目标（C3 为 296×128，其余为 400×300），尚未适配具体板卡引脚 |
+| `native_test` / `native_sim` | 主机单元测试与内存文件系统模拟器（每次启动重置） |
+| 无线传书 | 已实现 AP / STA、Wi-Fi 历史、Pairing PIN、AP 强制门户、30 条 HTTP API 与内嵌离线 Web 控制台（`GET /`），端到端实机验证待完成；ESP8266 禁用 OTA，请走串口升级 |
 
-## 参与开发与许可
+## 参与与许可
 
-提交前请阅读[仓库约定](AGENTS.md)并执行与改动相关的[开发与验证](docs/development.md)检查。项目代码采用 [MIT 许可](LICENSE)。字库及其上游声明见[字库说明](tools/fonts/fusion-pixel/README.md)，图标声明见 [Lucide 许可](firmware/lib/gfx/LUCIDE-LICENSE.txt)。
+提交前请遵守[仓库约定](AGENTS.md)并完成对应的[开发与验证](docs/development.md)检查。代码采用 [MIT 许可](LICENSE)；字库许可见[字库说明](tools/fonts/fusion-pixel/README.md)，图标许可见 [Lucide 许可](firmware/lib/gfx/LUCIDE-LICENSE.txt)。
