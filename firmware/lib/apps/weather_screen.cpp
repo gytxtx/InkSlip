@@ -261,6 +261,7 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         } else {
             const uint8_t rows = w.forecastCount > 3u ? 3u : w.forecastCount;
             const int16_t rowStep = static_cast<int16_t>(upperH / 3);
+            const int16_t rightW = static_cast<int16_t>(rightEnd - rx);
             for (uint8_t i = 0; i < rows; ++i) {
                 const int16_t slotY = static_cast<int16_t>(top + i * rowStep);
                 const int16_t iconY = static_cast<int16_t>(slotY + (rowStep - 16) / 2);
@@ -269,25 +270,38 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                                          ? services::i18n::weatherDaySlotName(lang, w.dayLabelSlots[i])
                                          : w.days[i].label;
                 if (!dayLbl || !dayLbl[0]) dayLbl = w.days[i].label;
-                font.drawTextEllipsis(canvas, rx, textY, 28, dayLbl, true);
-                canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rx + 30), iconY,
-                                             weatherIconByCode(w.dayCondCodes[i], false),
-                                             16, 16, true);
+
                 char dayRange[16];
                 std::snprintf(dayRange, sizeof(dayRange), "%d/%d%s",
                               static_cast<int>(w.days[i].lowC), static_cast<int>(w.days[i].highC),
                               uikit::kUnitCelsius);
-                const uint16_t rw = font.measureText(dayRange);
-                const int16_t rangeX = static_cast<int16_t>(rightEnd - static_cast<int16_t>(rw));
+                const int16_t rw = static_cast<int16_t>(font.measureText(dayRange));
+                const int16_t rangeX = static_cast<int16_t>(rightEnd - rw);
                 font.drawText(canvas, rangeX, textY, dayRange, true);
+
+                // Dynamic horizontal flow: label -> icon -> condition -> right-aligned range.
+                // Cap label box only when needed to preserve icon and a minimum condition slot.
+                const int16_t labelW = static_cast<int16_t>(font.measureText(dayLbl));
+                int16_t maxLabelW = static_cast<int16_t>(rightW - rw - 24 - 8 - 18);
+                if (maxLabelW > rightW * 45 / 100) maxLabelW = static_cast<int16_t>(rightW * 45 / 100);
+                if (maxLabelW < 12) maxLabelW = 12;
+                const int16_t labelBoxW = labelW < maxLabelW ? labelW : maxLabelW;
+                font.drawTextEllipsis(canvas, rx, textY, static_cast<uint16_t>(labelBoxW),
+                                      dayLbl, true);
+
+                const int16_t iconX = static_cast<int16_t>(rx + labelBoxW + 4);
+                canvas.drawBitmap1BppProgmem(iconX, iconY,
+                                             weatherIconByCode(w.dayCondCodes[i], false),
+                                             16, 16, true);
 
                 const char* dCond = w.dayCondCodes[i] != 0u
                                         ? services::i18n::weatherConditionName(lang, w.dayCondCodes[i])
                                         : w.days[i].cond;
-                const int16_t condX = static_cast<int16_t>(rx + 50);
-                if (dCond && dCond[0] && rangeX > condX + 12) {
+                const int16_t condX = static_cast<int16_t>(iconX + 20);
+                const int16_t condAvail = static_cast<int16_t>(rangeX - condX - 4);
+                if (dCond && dCond[0] && condAvail >= 18) {
                     font.drawTextEllipsis(canvas, condX, textY,
-                                          static_cast<uint16_t>(rangeX - condX - 4), dCond, true);
+                                          static_cast<uint16_t>(condAvail), dCond, true);
                 }
                 if (i + 1u < rows) {
                     canvas.drawDottedHLine(rx, static_cast<int16_t>(slotY + rowStep - 1),
@@ -309,7 +323,7 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
             const int16_t reserveW = statusIsTag
                                          ? static_cast<int16_t>(font.measureText(statusText) + 12)
                                          : static_cast<int16_t>(font.measureText(statusText) + 8);
-            statusLeft = static_cast<int16_t>(rightEnd - (reserveW > 76 ? reserveW : 76));
+            statusLeft = static_cast<int16_t>(rightEnd - reserveW);
         }
         drawStatusInBand(statusLeft, rightEnd, bottomRuleY, indoorH);
         canvas.drawBitmap1BppProgmem(marginX, stripY, gfx::icons::kThermometer16, 16, 16, true);
