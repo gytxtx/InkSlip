@@ -315,9 +315,146 @@ public:
             root[11] = 0x08;
         }
     }
+    void fat32Boot(uint32_t lba, const char* rootLabel, const char* bpbLabel = nullptr,
+                   uint32_t rootCluster = 2u, uint8_t spc = 1u, uint32_t fatSize = 600u,
+                   uint32_t total = 70000u) {
+        uint8_t* s = sector(lba);
+        s[0] = 0xEB;
+        s[11] = 0x00; s[12] = 0x02;  // 512 B/sector
+        s[13] = spc;
+        s[14] = 32; s[15] = 0;       // reserved = 32
+        s[16] = 2;                   // 2 FATs
+        s[17] = 0; s[18] = 0;        // rootEntryCount = 0 for FAT32
+        s[21] = 0xF8;
+        s[22] = 0; s[23] = 0;        // fat16 = 0
+        putLe32(s + 32, total);
+        putLe32(s + 36, fatSize);
+        putLe32(s + 44, rootCluster);
+        if (bpbLabel) {
+            s[66] = 0x29u;
+            std::memset(s + 71, ' ', 11);
+            const size_t n = std::strlen(bpbLabel) < 11u ? std::strlen(bpbLabel) : 11u;
+            std::memcpy(s + 71, bpbLabel, n);
+        }
+        s[510] = 0x55;
+        s[511] = 0xAA;
+        // Mark rootCluster EOC in FAT0 by default (matches real single-cluster FAT32 root dirs).
+        uint8_t* fat0 = sector(lba + 32u + (rootCluster * 4u) / 512u);
+        putLe32(fat0 + (rootCluster * 4u) % 512u, 0x0FFFFFFFu);
+        if (rootLabel) {
+            const uint32_t dataStart = lba + 32u + 2u * fatSize;
+            uint8_t* root = sector(dataStart + (rootCluster - 2u) * spc);
+            std::memset(root, ' ', 11);
+            const size_t n = std::strlen(rootLabel) < 11u ? std::strlen(rootLabel) : 11u;
+            std::memcpy(root, rootLabel, n);
+            root[11] = 0x08u;
+        }
+    }
 };
 
 }  // namespace
+
+void test_fat32_and_fat16_volume_labels() {
+    uint8_t scratch[512]{};
+
+    // 1. FAT32 single-cluster root (FAT[2] == EOC) with an LFN entry before the volume label.
+    {
+        FakeSectorReader r;
+        r.mbrEntry(0u, 0u, 0x0Cu, 2048u, 70000u);
+        r.fat32Boot(2048u, nullptr, "NO NAME");
+        const uint32_t rootLba = 2048u + 32u + 2u * 600u;
+        uint8_t* root = r.sector(rootLba);
+        // Entry 0: LFN entry (attr = 0x0F) with printable ASCII bytes that must be ignored.
+        std::memcpy(root, "LFNENTRYTXT", 11);
+        root[11] = 0x0Fu;
+        // Entry 1: Volume label with archive bit set (0x28).
+        std::memset(root + 32, ' ', 11);
+        std::memcpy(root + 32, "MYBOOKS", 7);
+        root[32 + 11] = 0x28u;
+        vfs::PartitionScan scan{};
+        TEST_ASSERT_TRUE(vfs::scanPartitionTable(r, scratch, scan));
+        TEST_ASSERT_EQUAL_UINT8(1u, scan.count);
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(vfs::PartitionFsKind::kFat32),
+                                static_cast<uint8_t>(scan.parts[0].fs));
+        TEST_ASSERT_EQUAL_STRING("MYBOOKS", scan.parts[0].label);
+    }
+
+    // 2. FAT32 multi-cluster root: cluster 2 full of normal files, label in cluster 3.
+    {
+        FakeSectorReader r;
+        r.mbrEntry(0u, 0u, 0x0Cu, 2048u, 70000u);
+        r.fat32Boot(2048u, nullptr, nullptr, 2u, 1u);
+        uint8_t* fat0 = r.sector(2048u + 32u);
+        r.putLe32(fat0 + 2u * 4u, 3u);           // cluster 2 -> cluster 3
+        r.putLe32(fat0 + 3u * 4u, 0x0FFFFFFFu);  // cluster 3 -> EOC
+        const uint32_t dataStart = 2048u + 32u + 2u * 600u;
+        uint8_t* c2 = r.sector(dataStart);
+        for (int i = 0; i < 16; ++i) {
+            std::memcpy(c2 + i * 32, "FILE    TXT", 11);
+            c2[i * 32 + 11] = 0x20u;
+        }
+        uint8_t* c3 = r.sector(dataStart + 1u);
+        std::memset(c3, ' ', 11);
+        std::memcpy(c3, "NOVELS", 6);
+        c3[11] = 0x08u;
+        vfs::PartitionScan scan{};
+        TEST_ASSERT_TRUE(vfs::scanPartitionTable(r, scratch, scan));
+        TEST_ASSERT_EQUAL_STRING("NOVELS", scan.parts[0].label);
+    }
+
+    // 3. FAT32 BPB fallback when root has no label; "NO NAME" in BPB is ignored.
+    {
+        FakeSectorReader r;
+        r.mbrEntry(0u, 0u, 0x0Cu, 2048u, 70000u);
+        r.fat32Boot(2048u, nullptr, "BPB_LABEL");
+        r.mbrEntry(0u, 1u, 0x0Cu, 75000u, 70000u);
+        r.fat32Boot(75000u, nullptr, "NO NAME");
+        vfs::PartitionScan scan{};
+        TEST_ASSERT_TRUE(vfs::scanPartitionTable(r, scratch, scan));
+        TEST_ASSERT_EQUAL_UINT8(2u, scan.count);
+        TEST_ASSERT_EQUAL_STRING("BPB_LABEL", scan.parts[0].label);
+        TEST_ASSERT_EQUAL_STRING("", scan.parts[1].label);
+    }
+
+    // 4. UTF-8 label accepted; invalid raw non-UTF-8 bytes rejected cleanly.
+    {
+        FakeSectorReader r;
+        r.mbrEntry(0u, 0u, 0x0Cu, 2048u, 70000u);
+        r.fat32Boot(2048u, "\xE4\xB9\xA6\xE5\xBA\x93");  // "书库" in UTF-8 (6 bytes)
+        r.mbrEntry(0u, 1u, 0x0Cu, 75000u, 70000u);
+        r.fat32Boot(75000u, nullptr);
+        uint8_t* badRoot = r.sector(75000u + 32u + 2u * 600u);
+        std::memset(badRoot, ' ', 11);
+        badRoot[0] = 0xCAu; badRoot[1] = 0xE9u; badRoot[2] = 0xBFu; badRoot[3] = 0xE2u;  // raw GBK
+        badRoot[11] = 0x08u;
+        vfs::PartitionScan scan{};
+        TEST_ASSERT_TRUE(vfs::scanPartitionTable(r, scratch, scan));
+        TEST_ASSERT_EQUAL_STRING("\xE4\xB9\xA6\xE5\xBA\x93", scan.parts[0].label);
+        TEST_ASSERT_EQUAL_STRING("", scan.parts[1].label);
+    }
+
+    // 5. FAT16 multi-sector root directory: label placed in sector 1 (entry #16).
+    {
+        FakeSectorReader r;
+        r.mbrEntry(0u, 0u, 0x06u, 2048u, 20000u);
+        r.fatBoot(2048u, nullptr);
+        uint8_t* boot = r.sector(2048u);
+        boot[17] = 64u; boot[18] = 0u;  // 64 root entries = 4 sectors
+        const uint32_t rootLba = 2048u + 1u + 10u;
+        uint8_t* sec0 = r.sector(rootLba);
+        for (int i = 0; i < 16; ++i) {
+            std::memcpy(sec0 + i * 32, "BOOK    TXT", 11);
+            sec0[i * 32 + 11] = 0x20u;
+        }
+        uint8_t* sec1 = r.sector(rootLba + 1u);
+        std::memset(sec1, ' ', 11);
+        std::memcpy(sec1, "FAT16LAB", 8);
+        sec1[11] = 0x08u;
+        vfs::PartitionScan scan{};
+        TEST_ASSERT_TRUE(vfs::scanPartitionTable(r, scratch, scan));
+        TEST_ASSERT_EQUAL_STRING("FAT16LAB", scan.parts[0].label);
+    }
+}
 
 void test_partition_table_mbr_ebr_superfloppy_gpt_and_limit() {
     uint8_t scratch[512]{};
@@ -576,6 +713,7 @@ int main() {
     RUN_TEST(test_fhs_path_normalization_and_isolation);
     RUN_TEST(test_mount_table_longest_prefix_and_readonly_sd);
     RUN_TEST(test_partition_table_mbr_ebr_superfloppy_gpt_and_limit);
+    RUN_TEST(test_fat32_and_fat16_volume_labels);
     RUN_TEST(test_file_browser_lists_mounted_partitions_in_lba_order);
     RUN_TEST(test_record_store_atomic_replace_and_backup_recovery);
     RUN_TEST(test_file_browser_hides_system_dirs_and_sorts);

@@ -87,62 +87,162 @@ bool parseFatBpb(const uint8_t* s, FatBpb& out) {
     return true;
 }
 
-// Scans bounded root-directory entries for the 11-byte FAT volume label.
+bool isNoNameLabel(const uint8_t* raw, size_t len) {
+    static constexpr char kNoName[] = "NO NAME";
+    if (len != 7u) return false;
+    for (size_t i = 0u; i < 7u; ++i) {
+        uint8_t c = raw[i];
+        if (c >= 'a' && c <= 'z') c = static_cast<uint8_t>(c - ('a' - 'A'));
+        if (c != static_cast<uint8_t>(kNoName[i])) return false;
+    }
+    return true;
+}
+
+bool isValidPrintableUtf8(const uint8_t* raw, size_t len) {
+    size_t i = 0u;
+    while (i < len) {
+        const uint8_t b0 = raw[i];
+        if (b0 < 0x80u) {
+            if (b0 < 0x20u || b0 == 0x7Fu) return false;
+            ++i;
+        } else if (b0 >= 0xC2u && b0 <= 0xDFu) {
+            if (i + 1u >= len) return false;
+            const uint8_t b1 = raw[i + 1u];
+            if ((b1 & 0xC0u) != 0x80u) return false;
+            if (b0 == 0xC2u && b1 < 0xA0u) return false;  // C1 control characters
+            i += 2u;
+        } else if (b0 >= 0xE0u && b0 <= 0xEFu) {
+            if (i + 2u >= len) return false;
+            const uint8_t b1 = raw[i + 1u];
+            const uint8_t b2 = raw[i + 2u];
+            if ((b1 & 0xC0u) != 0x80u || (b2 & 0xC0u) != 0x80u) return false;
+            if (b0 == 0xE0u && b1 < 0xA0u) return false;   // overlong
+            if (b0 == 0xEDu && b1 >= 0xA0u) return false;  // UTF-16 surrogates
+            i += 3u;
+        } else if (b0 >= 0xF0u && b0 <= 0xF4u) {
+            if (i + 3u >= len) return false;
+            const uint8_t b1 = raw[i + 1u];
+            const uint8_t b2 = raw[i + 2u];
+            const uint8_t b3 = raw[i + 3u];
+            if ((b1 & 0xC0u) != 0x80u || (b2 & 0xC0u) != 0x80u || (b3 & 0xC0u) != 0x80u) {
+                return false;
+            }
+            if (b0 == 0xF0u && b1 < 0x90u) return false;   // overlong
+            if (b0 == 0xF4u && b1 >= 0x90u) return false;  // > U+10FFFF
+            i += 4u;
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool formatFatLabel11(const uint8_t* raw11, char* out, size_t cap, bool ignoreNoName) {
+    if (!raw11 || !out || cap < 2u) return false;
+    size_t n = 11u;
+    while (n > 0u && raw11[n - 1u] == ' ') --n;
+    if (n == 0u) return false;
+    if (!isValidPrintableUtf8(raw11, n)) return false;
+    if (ignoreNoName && isNoNameLabel(raw11, n)) return false;
+    if (n >= cap) return false;
+    std::memcpy(out, raw11, n);
+    out[n] = '\0';
+    return true;
+}
+
+// Scans bounded root-directory entries for the 11-byte FAT volume label,
+// falling back to the boot sector's BS_VolLab when no root-directory label exists.
+// On entry, `sector` must hold the partition's boot sector at `part.startLba`.
 bool readFatVolumeLabel(const ISectorReader& reader, uint8_t* sector, const PartitionDescriptor& part,
                         const FatBpb& bpb, char* labelOut, size_t labelCap) {
     if (!labelOut || labelCap < 2u) return false;
     labelOut[0] = '\0';
-    uint32_t rootSector = 0u;
-    uint32_t rootEntries = 0u;
-    uint32_t maxSectors = 1u;
+
+    char bpbFallback[12]{};
     if (bpb.fs == PartitionFsKind::kFat32) {
-        const uint32_t fatStart = part.startLba + bpb.reservedSectors;
-        const uint64_t entryByte = static_cast<uint64_t>(bpb.rootCluster) * 4u;
-        const uint32_t fatSector = fatStart + static_cast<uint32_t>(entryByte / 512u);
-        if (!reader.readSector(fatSector, sector)) return false;
-        const uint32_t off = static_cast<uint32_t>(entryByte % 512u);
-        if (off + 4u > 512u) return false;
-        const uint32_t next = u32le(sector + off) & 0x0FFFFFFFu;
-        if (next < 2u || next > bpb.clusterCount + 1u) return false;
-        rootSector = part.startLba + bpb.reservedSectors +
-                     static_cast<uint32_t>(bpb.numFats) * bpb.fatSize +
-                     (next - 2u) * bpb.sectorsPerCluster;
-        rootEntries = 512u;
-        maxSectors = bpb.sectorsPerCluster;
+        if (sector[66] == 0x29u) {
+            (void)formatFatLabel11(sector + 71, bpbFallback, sizeof(bpbFallback), true);
+        }
     } else {
-        rootSector = part.startLba + bpb.reservedSectors +
-                     static_cast<uint32_t>(bpb.numFats) * bpb.fatSize;
-        rootEntries = bpb.rootEntryCount;
+        if (sector[38] == 0x29u) {
+            (void)formatFatLabel11(sector + 43, bpbFallback, sizeof(bpbFallback), true);
+        }
     }
-    if (rootEntries == 0u) return true;
-    if (rootEntries > 64u) rootEntries = 64u;
-    uint32_t entriesLeft = rootEntries;
-    for (uint32_t sec = 0u; sec < maxSectors && entriesLeft > 0u; ++sec) {
-        if (!reader.readSector(rootSector + sec, sector)) return false;
-        for (uint32_t i = 0u; i < 16u && entriesLeft > 0u; ++i, --entriesLeft) {
-            const uint8_t* e = sector + i * 32u;
-            if (e[0] == 0x00u) return true;
-            if (e[0] == 0xE5u) continue;
-            const uint8_t attr = e[11];
-            if ((attr & 0x08u) == 0u || (attr & 0x10u) != 0u) continue;
-            char clean[12]{};
-            bool printable = true;
-            size_t n = 11u;
-            while (n > 0u && e[n - 1u] == ' ') --n;
-            if (n == 0u) continue;
-            for (size_t j = 0u; j < n; ++j) {
-                const uint8_t c = e[j];
-                if (c < 0x20u || c > 0x7Eu) {
-                    printable = false;
+
+    constexpr uint32_t kMaxLabelScanSectors = 16u;
+    bool foundInRoot = false;
+    if (bpb.fs == PartitionFsKind::kFat32) {
+        uint32_t cluster = bpb.rootCluster;
+        uint32_t sectorsScanned = 0u;
+        bool reachedEnd = false;
+        while (cluster >= 2u && cluster <= bpb.clusterCount + 1u &&
+               sectorsScanned < kMaxLabelScanSectors && !foundInRoot && !reachedEnd) {
+            const uint32_t clusterStart =
+                part.startLba + bpb.dataStartSector +
+                (cluster - 2u) * bpb.sectorsPerCluster;
+            for (uint32_t sec = 0u;
+                 sec < bpb.sectorsPerCluster && sectorsScanned < kMaxLabelScanSectors;
+                 ++sec, ++sectorsScanned) {
+                if (!reader.readSector(clusterStart + sec, sector)) return false;
+                for (uint32_t i = 0u; i < 16u; ++i) {
+                    const uint8_t* e = sector + i * 32u;
+                    if (e[0] == 0x00u) {
+                        reachedEnd = true;
+                        break;
+                    }
+                    if (e[0] == 0xE5u) continue;
+                    const uint8_t attr = e[11];
+                    if ((attr & 0x0Fu) == 0x0Fu) continue;  // skip LFN entry
+                    if ((attr & 0x18u) != 0x08u) continue;  // require VOLUME_ID, not DIRECTORY
+                    if (formatFatLabel11(e, labelOut, labelCap, false)) {
+                        foundInRoot = true;
+                        break;
+                    }
+                }
+                if (foundInRoot || reachedEnd) break;
+            }
+            if (foundInRoot || reachedEnd || sectorsScanned >= kMaxLabelScanSectors) break;
+            const uint32_t fatStart = part.startLba + bpb.reservedSectors;
+            const uint64_t entryByte = static_cast<uint64_t>(cluster) * 4u;
+            const uint32_t fatSector = fatStart + static_cast<uint32_t>(entryByte / 512u);
+            const uint32_t off = static_cast<uint32_t>(entryByte % 512u);
+            if (off + 4u > 512u || !reader.readSector(fatSector, sector)) break;
+            const uint32_t next = u32le(sector + off) & 0x0FFFFFFFu;
+            if (next < 2u || next > bpb.clusterCount + 1u || next == cluster) break;
+            cluster = next;
+        }
+    } else {
+        const uint32_t rootSector = part.startLba + bpb.reservedSectors +
+                                    static_cast<uint32_t>(bpb.numFats) * bpb.fatSize;
+        const uint32_t maxSectors =
+            bpb.rootDirSectors < kMaxLabelScanSectors ? bpb.rootDirSectors : kMaxLabelScanSectors;
+        uint32_t entriesLeft = bpb.rootEntryCount;
+        bool reachedEnd = false;
+        for (uint32_t sec = 0u; sec < maxSectors && entriesLeft > 0u && !foundInRoot && !reachedEnd;
+             ++sec) {
+            if (!reader.readSector(rootSector + sec, sector)) return false;
+            for (uint32_t i = 0u; i < 16u && entriesLeft > 0u; ++i, --entriesLeft) {
+                const uint8_t* e = sector + i * 32u;
+                if (e[0] == 0x00u) {
+                    reachedEnd = true;
                     break;
                 }
-                clean[j] = static_cast<char>(c);
+                if (e[0] == 0xE5u) continue;
+                const uint8_t attr = e[11];
+                if ((attr & 0x0Fu) == 0x0Fu) continue;  // skip LFN entry
+                if ((attr & 0x18u) != 0x08u) continue;  // require VOLUME_ID, not DIRECTORY
+                if (formatFatLabel11(e, labelOut, labelCap, false)) {
+                    foundInRoot = true;
+                    break;
+                }
             }
-            if (!printable) continue;
-            if (n >= labelCap) n = labelCap - 1u;
-            clean[n] = '\0';
-            std::memcpy(labelOut, clean, n + 1u);
-            return true;
+        }
+    }
+
+    if (!foundInRoot && bpbFallback[0] != '\0') {
+        const size_t len = std::strlen(bpbFallback);
+        if (len < labelCap) {
+            std::memcpy(labelOut, bpbFallback, len + 1u);
         }
     }
     return true;

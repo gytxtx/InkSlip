@@ -1332,6 +1332,32 @@ void test_files_simple_mode_and_multi_partition_navigation() {
     step(3u, core::Action::kNext);  // row 3 = failed p3
     act(core::Action::kConfirm);
     TEST_ASSERT_EQUAL_STRING("文件", rt.topScreen()->barTitle());
+
+    // Directory mode also shows mounted partition labels with the HardDrive icon at "/".
+    sd.parts[1].state = core::PartitionState::kMounted;
+    rt.config().fileManagerMode = static_cast<uint8_t>(services::FileManagerMode::kDirectory);
+    act(core::Action::kBack);  // pop FilesScreen
+    rt.commands().push(core::Command::pushApp(core::AppId::kFiles));
+    rt.processCommands();
+    rt.render(canvas, font, panel);
+    ws = rt.arena().files();
+    TEST_ASSERT_NOT_NULL(ws);
+    TEST_ASSERT_EQUAL_UINT(4u, ws->count);  // books, fonts, mnt/mmcblk0p2, mnt/mmcblk0p1
+    TEST_ASSERT_EQUAL_STRING("mnt/mmcblk0p2", ws->entries[2].name);
+    expectedCanvas.clear(true);
+    refList.configure({0, barH, static_cast<int16_t>(canvas.width()),
+                       static_cast<int16_t>(canvas.height() - barH)}, 4u, rowH);
+    refList.setSelected(0u);
+    const core::Rect row2 = refList.rowRect(2u);
+    refList.render(expectedCanvas, font, row2, [](uint16_t idx) -> uikit::ListItemView {
+        if (idx == 2u) return {"mnt/mmcblk0p2", "Books", gfx::icons::kHardDrive16, false, true};
+        return {"", nullptr, nullptr, false, false};
+    });
+    for (int16_t y = row2.y; y < row2.bottom(); ++y) {
+        for (int16_t x = row2.x; x < row2.right(); ++x) {
+            TEST_ASSERT_EQUAL(expectedCanvas.getPixel(x, y), canvas.getPixel(x, y));
+        }
+    }
 }
 
 void test_list_scroll_at_view_edges_stays_partial_refresh() {

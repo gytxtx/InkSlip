@@ -723,6 +723,21 @@ void FilesScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                                   : (isFont ? gfx::icons::kType16
                                             : (isDel ? gfx::icons::kTrash16 : gfx::icons::kBookOpen16));
         if (e.isDir) {
+            if (std::strcmp(ws->currentDir, "/") == 0 && std::strncmp(e.name, "mnt/", 4) == 0) {
+                char mountPath[32]{};
+                std::snprintf(mountPath, sizeof(mountPath), "/%s", e.name);
+                uint8_t partNum = 0u;
+                if (vfs::parseSdPartitionPath(mountPath, &partNum)) {
+                    core::PartitionInfo info{};
+                    if (findSimplePartition(partNum, info) &&
+                        info.state == core::PartitionState::kMounted &&
+                        info.label[0] != '\0') {
+                        std::snprintf(capBuf, sizeof(capBuf), "%.11s", info.label);
+                        return {e.name, capBuf, gfx::icons::kHardDrive16, false, true};
+                    }
+                    return {e.name, tr(lang, StrId::kFilesDirTag), gfx::icons::kHardDrive16, false, true};
+                }
+            }
             return {e.name, tr(lang, StrId::kFilesDirTag), icon, false, true};
         }
         char fullPath[vfs::MountTable::kMaxPathLen];
