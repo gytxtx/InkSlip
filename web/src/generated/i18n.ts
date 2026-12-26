@@ -193,6 +193,8 @@ export interface Messages {
     readonly errCanceled: string;
     readonly errUnknown: string;
     readonly forecastHint: string;
+    readonly lblWindScale: string;
+    readonly lblPopPct: string;
   };
   readonly transfer: {
     readonly emptyFile: string;
@@ -696,6 +698,8 @@ const _STR_PATHS: readonly (readonly [string, string])[] = [
   ["weather", "errCanceled"],
   ["weather", "errUnknown"],
   ["weather", "forecastHint"],
+  ["weather", "lblWindScale"],
+  ["weather", "lblPopPct"],
   ["transfer", "emptyFile"],
   ["transfer", "uploading"],
   ["transfer", "uploadOk"],
@@ -1180,6 +1184,8 @@ export const I18N: Record<LocaleCode, Messages> = {
       "天气同步已取消",
       "未知错误",
       "预报格式：最低温/最高温（摄氏度整数，用斜杠分隔）",
+      "风力等级 (0-17，可留空)",
+      "降水概率 % (可留空)",
       "文件内容为空",
       "正在上传文件...",
       "全部文件上传完成",
@@ -1696,6 +1702,8 @@ export const I18N: Record<LocaleCode, Messages> = {
       "Weather sync was canceled.",
       "Unknown error",
       "Forecast format: low/high in whole °C, separated by a slash",
+      "Wind scale (0-17, optional)",
+      "Precip. % (optional)",
       "Empty file",
       "Uploading...",
       "All files uploaded",

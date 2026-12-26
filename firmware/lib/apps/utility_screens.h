@@ -5,6 +5,10 @@
 
 namespace apps {
 
+// Height of the bottom indoor strip on WeatherScreen: 0 when the board lacks a
+// temperature/humidity sensor, so render() and onEvent() dirty rects stay in sync.
+int16_t weatherIndoorStripHeight(const runtime::AppState& state, core::Rect viewport);
+
 class ClockScreen final : public runtime::IScreen {
 public:
     core::AppId appId() const override { return core::AppId::kClock; }
@@ -36,6 +40,7 @@ public:
     core::AppId appId() const override { return core::AppId::kWeather; }
     core::SleepPolicy sleepPolicy() const override { return core::SleepPolicy::kDesk; }
     const char* barTitle() const override;
+    void formatBarTitle(char* out, size_t cap) const override;
 
     void onEnter(runtime::ScreenContext& ctx) override;
     void onResume(runtime::ScreenContext& ctx) override { onEnter(ctx); }
@@ -48,6 +53,7 @@ private:
     const services::Config* config_ = nullptr;
     uint16_t lastIndoorGen_ = 0;
     uint16_t lastWeatherGen_ = 0;
+    uint8_t lastSyncState_ = 0;
     bool lastStale_ = false;
 };
 

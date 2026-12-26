@@ -90,6 +90,7 @@ let mockWeather: WeatherStatusResponse = {
   minTenths: 180,
   maxTenths: 280,
   humidityPct: 62,
+  windScale: 3,
   updatedUtcSec: Math.max(0, Math.floor(Date.now() / 1000) - 1577836800),
   days: [
     { labelSlot: 1, condCode: 2, cond: '多云', lowC: 18, highC: 28 },
@@ -283,6 +284,7 @@ async function mockJson<T>(
         minTenths: p.minTenths,
         maxTenths: p.maxTenths,
         humidityPct: p.humidityPct,
+        windScale: p.windScale,
         updatedUtcSec: p.updatedUtcSec ?? Math.max(0, Math.floor(Date.now() / 1000) - 1577836800),
         days: p.days ?? [],
       };

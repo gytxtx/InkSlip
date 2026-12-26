@@ -378,6 +378,10 @@ inline bool writeWeatherStatusJson(const WeatherSnapshot& snap, bool stale,
             json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseHumidityPct);
             w.u32(snap.humidityPct);
         }
+        if (snap.windScale <= 17u) {
+            json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseWindScale);
+            w.u32(snap.windScale);
+        }
         json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseUpdatedUtcSec);
         w.u32(snap.updatedUtcSec);
         json_detail::writeKeyPgm(w, api::kModelWeatherStatusResponseDays);
@@ -396,6 +400,10 @@ inline bool writeWeatherStatusJson(const WeatherSnapshot& snap, bool stale,
             w.u32(snap.dayCondCodes[i]);
             json_detail::writeKeyPgm(w, api::kModelWeatherDayLabelSlot);
             w.u32(snap.dayLabelSlots[i]);
+            if (snap.dayPopPct[i] <= 100u) {
+                json_detail::writeKeyPgm(w, api::kModelWeatherDayPopPct);
+                w.u32(snap.dayPopPct[i]);
+            }
             w.objectEnd();
         }
         w.arrayEnd();
@@ -457,8 +465,14 @@ inline bool writeWeatherJson(const WeatherSnapshot& snap, ChunkedJsonWriter<N>& 
     w.i32(snap.minTenths);
     json_detail::writeKeyPgm(w, api::kModelWeatherPayloadMaxTenths);
     w.i32(snap.maxTenths);
-    json_detail::writeKeyPgm(w, api::kModelWeatherPayloadHumidityPct);
-    w.u32(snap.humidityPct);
+    if (snap.humidityPct <= 100u) {
+        json_detail::writeKeyPgm(w, api::kModelWeatherPayloadHumidityPct);
+        w.u32(snap.humidityPct);
+    }
+    if (snap.windScale <= 17u) {
+        json_detail::writeKeyPgm(w, api::kModelWeatherPayloadWindScale);
+        w.u32(snap.windScale);
+    }
     json_detail::writeKeyPgm(w, api::kModelWeatherPayloadUpdatedUtcSec);
     w.u32(snap.updatedUtcSec);
     json_detail::writeKeyPgm(w, api::kModelWeatherPayloadDays);
@@ -477,6 +491,10 @@ inline bool writeWeatherJson(const WeatherSnapshot& snap, ChunkedJsonWriter<N>& 
         w.u32(snap.dayCondCodes[i]);
         json_detail::writeKeyPgm(w, api::kModelWeatherDayLabelSlot);
         w.u32(snap.dayLabelSlots[i]);
+        if (snap.dayPopPct[i] <= 100u) {
+            json_detail::writeKeyPgm(w, api::kModelWeatherDayPopPct);
+            w.u32(snap.dayPopPct[i]);
+        }
         w.objectEnd();
     }
     w.arrayEnd();
@@ -526,6 +544,10 @@ inline bool parseWeatherJson(const char* json, uint32_t fallbackUtcSec, WeatherS
             uint32_t h = 0;
             if (!cur.readUint32(h) || (h > 100u && h != 0xFFu)) return false;
             out.humidityPct = static_cast<uint8_t>(h);
+        } else if (INKSLIP_PGM_STRCMP(key, api::kModelWeatherPayloadWindScale) == 0) {
+            uint32_t ws = 0;
+            if (!cur.readUint32(ws) || (ws > 17u && ws != 0xFFu)) return false;
+            out.windScale = static_cast<uint8_t>(ws);
         } else if (INKSLIP_PGM_STRCMP(key, api::kModelWeatherPayloadUpdatedUtcSec) == 0) {
             uint32_t u = 0;
             if (!cur.readUint32(u)) return false;
@@ -543,6 +565,7 @@ inline bool parseWeatherJson(const char* json, uint32_t fallbackUtcSec, WeatherS
                     WeatherForecastDay& day = out.days[out.forecastCount];
                     uint8_t& dCond = out.dayCondCodes[out.forecastCount];
                     uint8_t& dSlot = out.dayLabelSlots[out.forecastCount];
+                    uint8_t& dPop = out.dayPopPct[out.forecastCount];
                     bool hasLow = false;
                     bool hasHigh = false;
                     cur.skipWs();
@@ -572,6 +595,10 @@ inline bool parseWeatherJson(const char* json, uint32_t fallbackUtcSec, WeatherS
                             uint32_t s = 0;
                             if (!cur.readUint32(s) || s >= static_cast<uint32_t>(WeatherDaySlot::kCount)) return false;
                             dSlot = static_cast<uint8_t>(s);
+                        } else if (INKSLIP_PGM_STRCMP(key, api::kModelWeatherDayPopPct) == 0) {
+                            uint32_t p = 0;
+                            if (!cur.readUint32(p) || (p > 100u && p != 0xFFu)) return false;
+                            dPop = static_cast<uint8_t>(p);
                         } else {
                             return false;
                         }

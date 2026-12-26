@@ -41,8 +41,9 @@ struct WeatherForecastDay {
 };
 
 struct WeatherSnapshot {
-    static constexpr uint16_t kVersion = 2;
+    static constexpr uint16_t kVersion = 3;
     static constexpr int16_t kTempUnset = -32768;
+    static constexpr uint8_t kMetricUnknown = 0xFF;
 
     // Zero-initialized by default so static containers stay in .bss (ADR-0011).
     // Call empty() for an initialized blank snapshot, or WeatherStore::save() to stamp magic/version.
@@ -57,10 +58,13 @@ struct WeatherSnapshot {
     char city[24]{};
     char condition[20]{};
     WeatherForecastDay days[3]{};
-    // v2 structured codes (keep v1 prefix intact for seamless migration)
     uint8_t condCode = 0;             // WeatherCondCode (0 = custom text)
     uint8_t dayCondCodes[3]{};
     uint8_t dayLabelSlots[3]{};  // WeatherDaySlot (0 = custom label)
+    // v3 optional wind / precipitation fields (ADR-0030), appended before checksum.
+    // Default member init stays zero so static instances stay in .bss; empty()/save() normalize to 0xFF.
+    uint8_t windScale = 0;                     // 0..17 (0xFF = unknown)
+    uint8_t dayPopPct[3] = {0, 0, 0};          // 0..100 (0xFF = unknown)
     uint32_t checksum = 0;
 
     static WeatherSnapshot empty() {
@@ -73,6 +77,9 @@ struct WeatherSnapshot {
         s.tempTenths = kTempUnset;
         s.minTenths = kTempUnset;
         s.maxTenths = kTempUnset;
+        s.humidityPct = kMetricUnknown;
+        s.windScale = kMetricUnknown;
+        for (uint8_t i = 0; i < 3u; ++i) s.dayPopPct[i] = kMetricUnknown;
         return s;
     }
 

@@ -681,9 +681,9 @@ void test_weather_provider_requests_parsers_and_backoff() {
     services::WeatherSnapshot snap = services::WeatherSnapshot::empty();
     snap.humidityPct = 0xFFu;
     const char* senNow =
-        R"({"results":[{"location":{"id":"WX4FBXXFKE4F","name":"北京","country":"CN"},"now":{"text":"多云","code":"4","temperature":"23"},"last_update":"2026-06-06T12:00:00+08:00"}]})";
+        R"({"results":[{"location":{"id":"WX4FBXXFKE4F","name":"北京","country":"CN"},"now":{"text":"多云","code":"4","temperature":"23","wind_scale":"4"},"last_update":"2026-06-06T12:00:00+08:00"}]})";
     const char* senDaily =
-        R"({"results":[{"location":{"name":"北京"},"daily":[{"date":"2026-06-06","text_day":"多云","code_day":"4","high":"28","low":"18","humidity":"65"},{"date":"2026-06-07","text_day":"小雨","code_day":"13","high":"24","low":"17","humidity":"80"},{"date":"2026-06-08","text_day":"晴","code_day":"0","high":"30","low":"19","humidity":"45"}]}]})";
+        R"({"results":[{"location":{"name":"北京"},"daily":[{"date":"2026-06-06","text_day":"多云","code_day":"4","high":"28","low":"18","humidity":"65","pop":"10"},{"date":"2026-06-07","text_day":"小雨","code_day":"13","high":"24","low":"17","humidity":"80","pop":"80"},{"date":"2026-06-08","text_day":"晴","code_day":"0","high":"30","low":"19","humidity":"45"}]}]})";
     TEST_ASSERT_TRUE(services::parseSeniverseNow(senNow, snap));
     TEST_ASSERT_TRUE(services::parseSeniverseDaily(senDaily, snap));
     TEST_ASSERT_TRUE(services::finalizeSyncedWeather(snap, 123456u));
@@ -696,12 +696,16 @@ void test_weather_provider_requests_parsers_and_backoff() {
     TEST_ASSERT_EQUAL_UINT8(3u, snap.forecastCount);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::WeatherCondCode::kDrizzle), snap.dayCondCodes[1]);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::WeatherDaySlot::kTomorrow), snap.dayLabelSlots[1]);
+    TEST_ASSERT_EQUAL_UINT8(4u, snap.windScale);
+    TEST_ASSERT_EQUAL_UINT8(10u, snap.dayPopPct[0]);
+    TEST_ASSERT_EQUAL_UINT8(80u, snap.dayPopPct[1]);
+    TEST_ASSERT_EQUAL_UINT8(0xFFu, snap.dayPopPct[2]);
 
     // 4. AMap live + forecast parse
     services::WeatherSnapshot amap = services::WeatherSnapshot::empty();
     amap.humidityPct = 0xFFu;
     const char* amapLive =
-        R"({"status":"1","count":"1","info":"OK","lives":[{"province":"上海","city":"上海市","adcode":"310000","weather":"雷阵雨","temperature":"26","temperature_float":"26.4","humidity":"78"}]})";
+        R"({"status":"1","count":"1","info":"OK","lives":[{"province":"上海","city":"上海市","adcode":"310000","weather":"雷阵雨","temperature":"26","temperature_float":"26.4","humidity":"78","windpower":"3-4级"}]})";
     const char* amapFc =
         R"({"status":"1","forecasts":[{"city":"上海市","casts":[{"date":"2026-06-06","dayweather":"雷阵雨","daytemp":"29","nighttemp":"21"},{"date":"2026-06-07","dayweather":"阴","daytemp":"25","nighttemp":"20"},{"date":"2026-06-08","dayweather":"晴","daytemp":"31","nighttemp":"22"}]}]})";
     TEST_ASSERT_TRUE(services::parseAmapLive(amapLive, amap));
@@ -713,6 +717,7 @@ void test_weather_provider_requests_parsers_and_backoff() {
     TEST_ASSERT_EQUAL_UINT8(3u, amap.forecastCount);
     TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(services::WeatherCondCode::kOvercast), amap.dayCondCodes[1]);
     TEST_ASSERT_FALSE(amap.isStale(999999u));  // updatedUtcSec == 0 is not falsely marked stale
+    TEST_ASSERT_EQUAL_UINT8(3u, amap.windScale);
 
     // 5. writeWeatherStatusJson serialization
     services::IndoorRangeTracker range;

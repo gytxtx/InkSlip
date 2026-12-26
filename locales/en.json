@@ -160,7 +160,12 @@
         "errTooLarge": "Weather response too large",
         "errParse": "Weather parse failed",
         "errStorage": "Weather cache write failed",
-        "errCanceled": "Weather sync canceled"
+        "errCanceled": "Weather sync canceled",
+        "windFmt": "%s  W%d",
+        "updatedFmt": "Upd %s",
+        "staleTag": "Stale",
+        "syncingTag": "Syncing",
+        "popFmt": "Rain %u%%"
       },
       "transfer": {
         "title": "TransferMode",
@@ -639,7 +644,9 @@
       "errStorageFailed": "Failed to write weather cache to storage.",
       "errCanceled": "Weather sync was canceled.",
       "errUnknown": "Unknown error",
-      "forecastHint": "Forecast format: low/high in whole °C, separated by a slash"
+      "forecastHint": "Forecast format: low/high in whole °C, separated by a slash",
+      "lblWindScale": "Wind scale (0-17, optional)",
+      "lblPopPct": "Precip. % (optional)"
     },
     "transfer": {
       "emptyFile": "Empty file",

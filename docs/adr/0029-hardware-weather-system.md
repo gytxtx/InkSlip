@@ -4,7 +4,7 @@ status: accepted
 
 # 硬件天气系统：纯 HTTP 多源同步、短时 STA 会话与室内传感闭环
 
-[ADR-0029](README.md) | [架构蓝图](../architecture-v2.md) | [术语表](../../GLOSSARY.md) | [HTTP API](../api.md)
+[ADR-0029](README.md) | [架构蓝图](../architecture-v2.md) | [术语表](../../GLOSSARY.md) | [HTTP API](../api.md) | 天气展示与快照 v3 补充见 [ADR-0030](0030-weather-screen-r1-and-snapshot-v3.md)
 
 ## 背景
 

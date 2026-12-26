@@ -34,7 +34,11 @@ bool WeatherStore::validate(const WeatherSnapshot& snap) {
     for (uint8_t i = 0; i < 3u; ++i) {
         if (snap.dayCondCodes[i] >= static_cast<uint8_t>(WeatherCondCode::kCount)) return false;
         if (snap.dayLabelSlots[i] >= static_cast<uint8_t>(WeatherDaySlot::kCount)) return false;
+        if (snap.dayPopPct[i] > 100u && snap.dayPopPct[i] != WeatherSnapshot::kMetricUnknown) {
+            return false;
+        }
     }
+    if (snap.windScale > 17u && snap.windScale != WeatherSnapshot::kMetricUnknown) return false;
     return snap.checksum == computeChecksum(snap);
 }
 
@@ -110,10 +114,14 @@ bool WeatherStore::save(core::IRecordStore& store, WeatherSnapshot snap) {
     snap.version = WeatherSnapshot::kVersion;
     snap.city[sizeof(snap.city) - 1] = '\0';
     snap.condition[sizeof(snap.condition) - 1] = '\0';
+    if (snap.windScale > 17u) snap.windScale = WeatherSnapshot::kMetricUnknown;
     if (snap.forecastCount > 3u) snap.forecastCount = 3u;
-    for (uint8_t i = 0; i < snap.forecastCount; ++i) {
-        snap.days[i].label[sizeof(snap.days[i].label) - 1] = '\0';
-        snap.days[i].cond[sizeof(snap.days[i].cond) - 1] = '\0';
+    for (uint8_t i = 0; i < 3u; ++i) {
+        if (snap.dayPopPct[i] > 100u) snap.dayPopPct[i] = WeatherSnapshot::kMetricUnknown;
+        if (i < snap.forecastCount) {
+            snap.days[i].label[sizeof(snap.days[i].label) - 1] = '\0';
+            snap.days[i].cond[sizeof(snap.days[i].cond) - 1] = '\0';
+        }
     }
     snap.checksum = computeChecksum(snap);
     return validate(snap) && store.replace(reinterpret_cast<const uint8_t*>(&snap), sizeof(snap));

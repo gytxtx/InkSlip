@@ -899,6 +899,116 @@ void test_clock_regions_manual_sync_and_refresh() {
     TEST_ASSERT_EQUAL_UINT16(rt.config().fullCleanIntervalPages, rt.compositor().scheduler().fullCleanInterval());
 }
 
+void test_weather_r1_layout_and_partial_redraw_consistency() {
+    SimBackend flash;
+    vfs::MountTable vfs;
+    TEST_ASSERT_TRUE(vfs.mount("/", &flash, false));
+    auto runProfile = [&](uint16_t w, uint16_t h, uint16_t caps) {
+        runtime::AppRuntime rt;
+        rt.init(&vfs, caps);
+        apps::registerAllApps(rt);
+        services::configInitDefaults(rt.config());
+        rt.config().locale = 0;  // zh-CN
+        auto& st = rt.mutableState();
+        st.timeValid = true;
+        st.utcSeconds = 1700000000u;  // ~22:13 UTC+8
+        st.boardCaps = caps;
+
+        static gfx::StaticFramebuffer<400, 300> fbInc;
+        static gfx::StaticFramebuffer<400, 300> fbFull;
+        // Clear backing storage
+        auto cInc = fbInc.makeCanvas();
+        auto cFull = fbFull.makeCanvas();
+        for (size_t i = 0; i < cInc.bufferBytes(); ++i) cInc.data()[i] = 0xFF;
+        for (size_t i = 0; i < cFull.bufferBytes(); ++i) cFull.data()[i] = 0xFF;
+        core::Rect vp{0, 0, static_cast<int16_t>(w), static_cast<int16_t>(h)};
+        gfx::EmergencyFont emergency;
+        gfx::FontRenderer font(&emergency);
+        NullPanel pInc, pFull;
+
+        // Case A: full sensor + wind + pop
+        st.weather = services::WeatherSnapshot::empty();
+        st.weather.tempTenths = 225;
+        st.weather.minTenths = 160;
+        st.weather.maxTenths = 240;
+        st.weather.humidityPct = 58;
+        st.weather.windScale = 12;
+        st.weather.condCode = static_cast<uint8_t>(services::WeatherCondCode::kCloudy);
+        st.weather.forecastCount = 3;
+        std::snprintf(st.weather.city, sizeof(st.weather.city), "上海");
+        st.weather.updatedUtcSec = st.utcSeconds - 600u;
+        for (uint8_t i = 0; i < 3; ++i) {
+            st.weather.dayCondCodes[i] = i == 0 ? 2 : (i == 1 ? 4 : 6);
+            st.weather.dayLabelSlots[i] = i + 1;
+            st.weather.days[i].lowC = static_cast<int8_t>(16 + i);
+            st.weather.days[i].highC = static_cast<int8_t>(23 + i);
+            st.weather.dayPopPct[i] = i == 0 ? 20u : 0xFFu;
+        }
+        st.indoorValid = true;
+        st.indoorTempC = 23.4f;
+        st.indoorHumiPct = 48.0f;
+        st.indoorRange.observe(st.utcSeconds, 23.4f, 48.0f);
+
+        rt.start(vp, 1000u);
+        rt.commands().push(core::Command::pushApp(core::AppId::kWeather));
+        rt.processCommands();
+        char barTitleBuf[32]{};
+        rt.topScreen()->formatBarTitle(barTitleBuf, sizeof(barTitleBuf));
+        TEST_ASSERT_EQUAL_STRING("天气 - 上海", barTitleBuf);
+        rt.render(cInc, font, pInc);
+        rt.render(cFull, font, pFull);
+
+        // Step to indoor-only update (partial bottom band when sensor present, or no damage otherwise).
+        st.indoorTempC = 24.1f;
+        ++st.indoorSampleGen;
+        rt.tick(1100u);
+        rt.render(cInc, font, pInc);
+
+        // Step to syncing state -> invalidates full content (incl. inverted tag)
+        st.weatherSync.state = services::WeatherSyncState::kSyncing;
+        rt.tick(1200u);
+        rt.render(cInc, font, pInc);
+
+        // Step to stale weather -> inverted stale tag
+        st.weatherSync.state = services::WeatherSyncState::kOk;
+        st.weather.updatedUtcSec = st.utcSeconds - 7u * 3600u;
+        rt.tick(1300u);
+        rt.render(cInc, font, pInc);
+
+        // Full redraw from a fresh AppRuntime at identical final state must match byte-for-byte.
+        runtime::AppRuntime rtFull;
+        rtFull.init(&vfs, caps);
+        apps::registerAllApps(rtFull);
+        services::configInitDefaults(rtFull.config());
+        rtFull.config().locale = rt.config().locale;
+        rtFull.mutableState() = rt.state();
+        rtFull.start(vp, 1000u);
+        rtFull.commands().push(core::Command::pushApp(core::AppId::kWeather));
+        rtFull.processCommands();
+        for (size_t i = 0; i < cFull.bufferBytes(); ++i) cFull.data()[i] = 0xFF;
+        for (size_t i = 0; i < cInc.bufferBytes(); ++i) {
+            // cInc buffer was sized for 400x300 stride when w==296? StaticFramebuffer<400,300> stride is 50.
+        }
+        rtFull.render(cFull, font, pFull);
+        // Compare active width rows (StaticFramebuffer<400,300> has a fixed 50 B stride).
+        for (int y = 0; y < h; ++y) {
+            const size_t rowOff = static_cast<size_t>(y) * ((400u + 7u) / 8u);
+            TEST_ASSERT_EQUAL_MEMORY(cInc.data() + rowOff, cFull.data() + rowOff, (w + 7u) / 8u);
+        }
+
+        // Confirm still replaces WeatherScreen with ClockScreen.
+        rt.dispatchEvent(core::Event::makeAction(core::Action::kConfirm, 1400u));
+        rt.processCommands();
+        TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(core::AppId::kClock),
+                                static_cast<uint8_t>(rt.topScreen()->appId()));
+    };
+
+    runProfile(296, 128, core::kCapTempHumi);
+    runProfile(296, 128, core::kCapNone);
+    runProfile(400, 300, core::kCapTempHumi);
+    runProfile(400, 300, core::kCapNone);
+}
+
 void test_jump_chapters_and_cancel_incremental_pagination() {
     SimBackend flash;
     vfs::MountTable vfs;
@@ -1551,6 +1661,7 @@ int main() {
     RUN_TEST(test_i18n_ui_switching_and_reader_experience_features);
     RUN_TEST(test_settings_screen_exposes_all_configurable_options);
     RUN_TEST(test_clock_regions_manual_sync_and_refresh);
+    RUN_TEST(test_weather_r1_layout_and_partial_redraw_consistency);
     RUN_TEST(test_jump_chapters_and_cancel_incremental_pagination);
     RUN_TEST(test_jump_rebuilds_old_window_and_preserves_position_on_read_failure);
     RUN_TEST(test_reader_menu_redraw_and_freeze);

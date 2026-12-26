@@ -35,3 +35,4 @@ ADR 保存决策背景、备选方案和影响。`status: accepted` 表示方案
 | 0027 | 配置 | [配置命名规范、Schema v5 迁移与设置信息架构](0027-config-naming-settings-ia.md) | 统一字段与枚举命名，规范设备和 Web 设置分组，旧配置自动映射迁移 |
 | 0028 | 网络 | [Wi-Fi 网络历史与自动连接](0028-wifi-history.md) | 有界凭据历史、选择/忘记与旧配置迁移 |
 | 0029 | 天气 | [硬件天气系统](0029-hardware-weather-system.md) | 纯 HTTP 多源同步、短时 STA 状态机、室内传感与 Web 闭环 |
+| 0030 | 天气 | [天气界面 R1 精修与 WeatherSnapshot v3](0030-weather-screen-r1-and-snapshot-v3.md) | 保留左右骨架与小数温度，按能力收起室内底栏，扩展可选风力/降水字段（修订 0029 天气展示） |

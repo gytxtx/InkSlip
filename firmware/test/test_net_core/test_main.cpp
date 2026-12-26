@@ -538,8 +538,8 @@ void test_weather_json_parse_valid_and_invalid() {
     WeatherSnapshot snap{};
     TEST_ASSERT_TRUE(parseWeatherJson(
         "{\"city\":\"Shanghai\",\"condition\":\"Clear\",\"condCode\":1,\"tempTenths\":235,"
-        "\"minTenths\":180,\"maxTenths\":265,\"humidityPct\":60,\"updatedUtcSec\":1700000000,"
-        "\"days\":[{\"label\":\"Mon\",\"cond\":\"Clear\",\"lowC\":18,\"highC\":26,\"condCode\":1,\"labelSlot\":1},"
+        "\"minTenths\":180,\"maxTenths\":265,\"humidityPct\":60,\"windScale\":4,\"updatedUtcSec\":1700000000,"
+        "\"days\":[{\"label\":\"Mon\",\"cond\":\"Clear\",\"lowC\":18,\"highC\":26,\"condCode\":1,\"labelSlot\":1,\"popPct\":20},"
         "{\"label\":\"Tue\",\"cond\":\"Rain\",\"lowC\":-2,\"highC\":5,\"condCode\":6,\"labelSlot\":2}]}",
         100u, snap));
     TEST_ASSERT_EQUAL_STRING("Shanghai", snap.city);
@@ -552,6 +552,21 @@ void test_weather_json_parse_valid_and_invalid() {
     TEST_ASSERT_EQUAL_INT8(-2, snap.days[1].lowC);
     TEST_ASSERT_EQUAL_INT8(5, snap.days[1].highC);
     TEST_ASSERT_TRUE(WeatherStore::validate(snap));
+    TEST_ASSERT_EQUAL_UINT8(4u, snap.windScale);
+    TEST_ASSERT_EQUAL_UINT8(20u, snap.dayPopPct[0]);
+    TEST_ASSERT_EQUAL_UINT8(0xFFu, snap.dayPopPct[1]);
+
+    TEST_ASSERT_FALSE(parseWeatherJson("{\"condCode\":1,\"tempTenths\":200,\"windScale\":18}", 100u, snap));
+    TEST_ASSERT_FALSE(parseWeatherJson(
+        "{\"condCode\":1,\"tempTenths\":200,\"days\":[{\"lowC\":1,\"highC\":2,\"popPct\":101}]}",
+        100u, snap));
+    // Version v2 snapshots are rejected so stale persistent binaries drop cleanly (ADR-0030).
+    WeatherSnapshot legacy = WeatherSnapshot::empty();
+    legacy.condCode = 1;
+    legacy.tempTenths = 200;
+    legacy.version = 2;
+    legacy.checksum = WeatherStore::computeChecksum(legacy);
+    TEST_ASSERT_FALSE(WeatherStore::validate(legacy));
 
     // Missing condition and condCode -> hasData() is false -> rejected
     TEST_ASSERT_FALSE(parseWeatherJson("{\"tempTenths\":200}", 100u, snap));

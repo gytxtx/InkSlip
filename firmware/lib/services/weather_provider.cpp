@@ -558,6 +558,21 @@ WeatherCondCode mapChineseWeatherText(const char* text) {
     return WeatherCondCode::kCustom;
 }
 
+// Accepts "3", "3级" (UTF-8 or ASCII suffix), and "3-4级" (takes lower bound).
+bool parseWindScaleText(const char* text, int& out) {
+    if (!text || text[0] < '0' || text[0] > '9') return false;
+    int v = 0;
+    const char* p = text;
+    while (*p >= '0' && *p <= '9') {
+        v = v * 10 + (*p - '0');
+        if (v > 99) return false;
+        ++p;
+    }
+    if (v > 17) return false;
+    out = v;
+    return true;
+}
+
 bool parseSeniverseNow(const char* json, WeatherSnapshot& inout) {
     if (!json) return false;
     FlexJson cur(json);
@@ -614,6 +629,14 @@ bool parseSeniverseNow(const char* json, WeatherSnapshot& inout) {
                             }
                             return true;
                         }
+                        if (INKSLIP_PGM_STRCMP(nk, INKSLIP_PSTR("wind_scale")) == 0) {
+                            if (!c4.readScalarText(val, sizeof(val))) return false;
+                            int ws = -1;
+                            if (parseWindScaleText(val, ws)) {
+                                inout.windScale = static_cast<uint8_t>(ws);
+                            }
+                            return true;
+                        }
                         return c4.skipValue();
                     });
                 }
@@ -647,6 +670,7 @@ bool parseSeniverseDaily(const char* json, WeatherSnapshot& inout) {
                     bool hasLow = false;
                     bool hasHigh = false;
                     int dayHumi = -1;
+                    int dayPop = -1;
                     const bool dayOk = c4.forEachObject([&](const char* dk, FlexJson& c5) -> bool {
                         char val[28];
                         if (INKSLIP_PGM_STRCMP(dk, INKSLIP_PSTR("text_day")) == 0) {
@@ -684,6 +708,12 @@ bool parseSeniverseDaily(const char* json, WeatherSnapshot& inout) {
                             if (parseIntRange(val, 0, 100, h)) dayHumi = h;
                             return true;
                         }
+                        if (INKSLIP_PGM_STRCMP(dk, INKSLIP_PSTR("pop")) == 0) {
+                            if (!c5.readScalarText(val, sizeof(val))) return false;
+                            int p = -1;
+                            if (parseIntRange(val, 0, 100, p)) dayPop = p;
+                            return true;
+                        }
                         return c5.skipValue();
                     });
                     if (!dayOk || !hasLow || !hasHigh) return false;
@@ -692,6 +722,7 @@ bool parseSeniverseDaily(const char* json, WeatherSnapshot& inout) {
                     }
                     inout.days[count] = day;
                     inout.dayCondCodes[count] = condCode;
+                    inout.dayPopPct[count] = static_cast<uint8_t>(dayPop);
                     inout.dayLabelSlots[count] = static_cast<uint8_t>(
                         count == 0u ? WeatherDaySlot::kToday
                                     : (count == 1u ? WeatherDaySlot::kTomorrow
@@ -767,6 +798,14 @@ bool parseAmapLive(const char* json, WeatherSnapshot& inout) {
                     }
                     return true;
                 }
+                if (INKSLIP_PGM_STRCMP(lk, INKSLIP_PSTR("windpower")) == 0) {
+                    if (!c3.readScalarText(val, sizeof(val))) return false;
+                    int ws = -1;
+                    if (parseWindScaleText(val, ws)) {
+                        inout.windScale = static_cast<uint8_t>(ws);
+                    }
+                    return true;
+                }
                 return c3.skipValue();
             });
         });
@@ -798,11 +837,18 @@ bool parseAmapForecast(const char* json, WeatherSnapshot& inout) {
                     WeatherForecastDay day{};
                     bool hasLow = false;
                     bool hasHigh = false;
+                    int dayPop = -1;
                     const bool dayOk = c4.forEachObject([&](const char* dk, FlexJson& c5) -> bool {
                         char val[28];
                         if (INKSLIP_PGM_STRCMP(dk, INKSLIP_PSTR("dayweather")) == 0) {
                             if (!c5.readString(val, sizeof(val))) return false;
                             copyTruncUtf8(day.cond, sizeof(day.cond), val);
+                            return true;
+                        }
+                        if (INKSLIP_PGM_STRCMP(dk, INKSLIP_PSTR("pop")) == 0) {
+                            if (!c5.readScalarText(val, sizeof(val))) return false;
+                            int p = -1;
+                            if (parseIntRange(val, 0, 100, p)) dayPop = p;
                             return true;
                         }
                         if (INKSLIP_PGM_STRCMP(dk, INKSLIP_PSTR("nighttemp")) == 0 ||
@@ -835,6 +881,7 @@ bool parseAmapForecast(const char* json, WeatherSnapshot& inout) {
                     }
                     inout.days[count] = day;
                     inout.dayCondCodes[count] = static_cast<uint8_t>(mapChineseWeatherText(day.cond));
+                    inout.dayPopPct[count] = static_cast<uint8_t>(dayPop);
                     inout.dayLabelSlots[count] = static_cast<uint8_t>(
                         count == 0u ? WeatherDaySlot::kToday
                                     : (count == 1u ? WeatherDaySlot::kTomorrow
@@ -860,6 +907,10 @@ bool parseCustomHttpWeather(const char* json, uint32_t utcSec, WeatherSnapshot& 
 }
 
 bool finalizeSyncedWeather(WeatherSnapshot& snap, uint32_t utcSec) {
+    if (snap.windScale > 17u) snap.windScale = WeatherSnapshot::kMetricUnknown;
+    for (uint8_t i = 0; i < 3u; ++i) {
+        if (snap.dayPopPct[i] > 100u) snap.dayPopPct[i] = WeatherSnapshot::kMetricUnknown;
+    }
     snap.magic[0] = 'R';
     snap.magic[1] = 'W';
     snap.magic[2] = 'T';

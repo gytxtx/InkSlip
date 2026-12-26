@@ -19,9 +19,11 @@ inline const uint8_t* weatherIconByCode(uint8_t condCode, bool size24) {
         case services::WeatherCondCode::kClear:
             return size24 ? gfx::icons::kSun24 : gfx::icons::kSun16;
         case services::WeatherCondCode::kOvercast:
-        case services::WeatherCondCode::kFog:
             return size24 ? gfx::icons::kCloud24 : gfx::icons::kCloud16;
+        case services::WeatherCondCode::kFog:
+            return size24 ? gfx::icons::kCloud24 : gfx::icons::kCloudFog16;
         case services::WeatherCondCode::kDrizzle:
+            return size24 ? gfx::icons::kCloudRain24 : gfx::icons::kCloudDrizzle16;
         case services::WeatherCondCode::kRain:
         case services::WeatherCondCode::kHeavyRain:
         case services::WeatherCondCode::kShowers:

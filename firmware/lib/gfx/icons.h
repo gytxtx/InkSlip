@@ -47,6 +47,8 @@ extern const uint8_t kSun16[32];  // lucide: sun
 extern const uint8_t kCloudSun16[32];  // lucide: cloud-sun
 extern const uint8_t kCloud16[32];  // lucide: cloud
 extern const uint8_t kCloudRain16[32];  // lucide: cloud-rain
+extern const uint8_t kCloudFog16[32];  // lucide: cloud-fog
+extern const uint8_t kCloudDrizzle16[32];  // lucide: cloud-drizzle
 extern const uint8_t kCloudSnow16[32];  // lucide: cloud-snow
 extern const uint8_t kCloudLightning16[32];  // lucide: cloud-lightning
 extern const uint8_t kWind16[32];  // lucide: wind

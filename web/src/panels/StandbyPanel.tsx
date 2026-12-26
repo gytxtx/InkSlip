@@ -45,13 +45,14 @@ interface DayForm {
   condCode: number;
   lowC: string;
   highC: string;
+  popPct: string;
 }
 
 const DITHER_ALGOS: DitherAlgo[] = ['atkinson', 'floyd', 'bayer'];
 const EMPTY_DAYS: DayForm[] = [
-  { condCode: 1, lowC: '18', highC: '26' },
-  { condCode: 2, lowC: '17', highC: '25' },
-  { condCode: 1, lowC: '19', highC: '27' },
+  { condCode: 1, lowC: '18', highC: '26', popPct: '' },
+  { condCode: 2, lowC: '17', highC: '25', popPct: '' },
+  { condCode: 1, lowC: '19', highC: '27', popPct: '' },
 ];
 
 export function StandbyPanel({
@@ -94,6 +95,7 @@ export function StandbyPanel({
   const [minC, setMinC] = useState('18');
   const [maxC, setMaxC] = useState('26');
   const [humidity, setHumidity] = useState('55');
+  const [windScale, setWindScale] = useState('');
   const [days, setDays] = useState<DayForm[]>(EMPTY_DAYS);
 
   async function refreshWeatherState() {
@@ -113,12 +115,18 @@ export function StandbyPanel({
         if (ws.minTenths !== undefined) setMinC(String(Math.round(ws.minTenths / 10)));
         if (ws.maxTenths !== undefined) setMaxC(String(Math.round(ws.maxTenths / 10)));
         if (ws.humidityPct !== undefined && ws.humidityPct <= 100) setHumidity(String(ws.humidityPct));
+        setWindScale(ws.windScale !== undefined && ws.windScale <= 17 ? String(ws.windScale) : '');
         if (ws.days && ws.days.length > 0) {
           setDays([0, 1, 2].map((i) => {
             const d = ws.days?.[i];
             if (!d) return EMPTY_DAYS[i];
             const cc = d.condCode && d.condCode >= 1 && d.condCode <= WEATHER_COND_KEYS.length ? d.condCode : 1;
-            return { condCode: cc, lowC: String(d.lowC), highC: String(d.highC) };
+            return {
+              condCode: cc,
+              lowC: String(d.lowC),
+              highC: String(d.highC),
+              popPct: d.popPct !== undefined && d.popPct <= 100 ? String(d.popPct) : '',
+            };
           }));
         }
       }
@@ -298,6 +306,7 @@ export function StandbyPanel({
           cond: t.weather.cond[dk],
           lowC: Math.round(lowC),
           highC: Math.round(highC),
+          popPct: d.popPct.trim() !== '' ? parseOptNum(d.popPct, 1) : undefined,
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
@@ -311,6 +320,7 @@ export function StandbyPanel({
         minTenths: parseOptNum(minC, 10),
         maxTenths: parseOptNum(maxC, 10),
         humidityPct: parseOptNum(humidity, 1),
+        windScale: windScale.trim() !== '' ? parseOptNum(windScale, 1) : undefined,
         days: forecastDays,
       });
       onToast(t.weather.syncOk, 'ok');
@@ -588,6 +598,12 @@ export function StandbyPanel({
                 value={maxC}
                 onInput={setMaxC}
               />
+              <TextField
+                label={t.weather.lblWindScale}
+                type="number"
+                value={windScale}
+                onInput={setWindScale}
+              />
               {days.map((d, idx) => (
                 <div key={idx} class="form-grid" style="grid-column: 1 / -1;">
                   <SelectField
@@ -609,6 +625,16 @@ export function StandbyPanel({
                         prev.map((item, i) => (i === idx ? { ...item, lowC: lo, highC: hi } : item)),
                       );
                     }}
+                  />
+                  <TextField
+                    label={t.weather.lblPopPct}
+                    type="number"
+                    value={d.popPct}
+                    onInput={(v) =>
+                      setDays((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, popPct: v } : item)),
+                      )
+                    }
                   />
                 </div>
               ))}

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdio>
 #include "auto_turn.h"
 #include "command_queue.h"
 #include "compositor.h"
@@ -87,6 +88,11 @@ public:
     virtual bool wantsSystemBarClock() const { return true; }
     virtual bool wantsPortrait() const { return false; }
     virtual const char* barTitle() const { return "InkSlip"; }
+    // Writes the SystemBar title into a caller-owned stack buffer (default: barTitle()).
+    // Screens with dynamic subtitles (e.g. city name) override this to avoid extra .bss buffers.
+    virtual void formatBarTitle(char* out, size_t cap) const {
+        if (out && cap > 0u) std::snprintf(out, cap, "%s", barTitle());
+    }
 
     // Lifecycle hooks (ADR-0014):
     // - onEnter: pushed onto stack (initial activation).

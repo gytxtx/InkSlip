@@ -472,7 +472,7 @@ void AppRuntime::syncSystemBar() {
     IScreen* top = topScreen();
     if (top && !top->wantsSystemBar()) return;
     compositor::SystemBarState bar{};
-    std::snprintf(bar.title, sizeof(bar.title), "%s", top ? top->barTitle() : "InkSlip");
+    if (top) top->formatBarTitle(bar.title, sizeof(bar.title));
     bar.battery = compositor::BatteryIndicator::from(config_.systemBarBatteryEnabled && state_.batteryValid,
                                                       state_.batteryPct, state_.batteryVolts, config_.batteryDisplay);
     bar.sdMounted = config_.systemBarSdEnabled && state_.sdMounted;

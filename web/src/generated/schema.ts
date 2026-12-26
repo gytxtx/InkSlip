@@ -357,6 +357,7 @@ export interface WeatherDay {
   highC: number;
   condCode?: number;
   labelSlot?: number;
+  popPct?: number;
 }
 
 export interface WeatherPayload {
@@ -367,6 +368,7 @@ export interface WeatherPayload {
   minTenths?: number;
   maxTenths?: number;
   humidityPct?: number;
+  windScale?: number;
   updatedUtcSec?: number;
   days?: WeatherDay[];
 }
@@ -381,6 +383,7 @@ export interface WeatherStatusResponse {
   minTenths?: number;
   maxTenths?: number;
   humidityPct?: number;
+  windScale?: number;
   updatedUtcSec?: number;
   days?: WeatherDay[];
   indoorSupported: boolean;

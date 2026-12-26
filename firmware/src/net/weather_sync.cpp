@@ -73,7 +73,7 @@ enum class Phase : uint8_t {
 
 struct SyncSession {
     WiFiClient client;
-    services::WeatherSnapshot staged{};
+    services::WeatherSnapshot staged = services::WeatherSnapshot::empty();
     char body[kMaxHttpBodyBytes + 1u]{};
     size_t bodyLen = 0u;
     char hdrTail[4]{};

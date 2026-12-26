@@ -76,7 +76,8 @@
       { "key": "lowC", "type": "i32" },
       { "key": "highC", "type": "i32" },
       { "key": "condCode", "type": "u32", "optional": true },
-      { "key": "labelSlot", "type": "u32", "optional": true }
+      { "key": "labelSlot", "type": "u32", "optional": true },
+      { "key": "popPct", "type": "u32", "optional": true }
     ],
     "weatherPayload": [
       { "key": "city", "type": "string", "optional": true },
@@ -86,6 +87,7 @@
       { "key": "minTenths", "type": "i32", "optional": true },
       { "key": "maxTenths", "type": "i32", "optional": true },
       { "key": "humidityPct", "type": "u32", "optional": true },
+      { "key": "windScale", "type": "u32", "optional": true },
       { "key": "updatedUtcSec", "type": "u32", "optional": true },
       { "key": "days", "type": "weatherDay[]", "optional": true }
     ],
@@ -99,6 +101,7 @@
       { "key": "minTenths", "type": "i32", "optional": true },
       { "key": "maxTenths", "type": "i32", "optional": true },
       { "key": "humidityPct", "type": "u32", "optional": true },
+      { "key": "windScale", "type": "u32", "optional": true },
       { "key": "updatedUtcSec", "type": "u32", "optional": true },
       { "key": "days", "type": "weatherDay[]", "optional": true },
       { "key": "indoorSupported", "type": "bool" },

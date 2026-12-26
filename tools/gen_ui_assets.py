@@ -861,6 +861,8 @@ def get_icon_specs() -> List[Tuple[str, int, List[Tuple[str, str]]]]:
         ("kCloudSun16", "cloud-sun"),
         ("kCloud16", "cloud"),
         ("kCloudRain16", "cloud-rain"),
+        ("kCloudFog16", "cloud-fog"),
+        ("kCloudDrizzle16", "cloud-drizzle"),
         ("kCloudSnow16", "cloud-snow"),
         ("kCloudLightning16", "cloud-lightning"),
         ("kWind16", "wind"),

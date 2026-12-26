@@ -78,7 +78,7 @@ Invoke-RestMethod -Uri "$base/api/fs/file?path=$path" -Headers $headers -OutFile
 
 | 方法与路径 | 说明与限制 |
 | --- | --- |
-| `PUT /api/weather` | 推送天气（<= 900 B），温度为 0.1 °C 整数（`tempTenths`），`days` 最多 3 天，可省略 `updatedUtcSec` |
+| `PUT /api/weather` | 推送天气（<= 900 B），温度为 0.1 °C 整数（`tempTenths`），`days` 最多 3 天，可省略 `updatedUtcSec`；可选 `windScale`（0–17）与 `days[].popPct`（0–100），未知时不传即可（快照 v3 见 ADR-0030） |
 | `GET /api/standby/memo` | 读取 MemoSlip（`title`、`body`、`qrPayload`） |
 | `PUT /api/standby/memo` | 整条写入（<= 420 B），三字段上限分别为 39 / 239 / 95 UTF-8 字节 |
 | `PUT /api/standby/wallpaper` | multipart 上传裸 1-bit 帧数据（上限 32,768 B；296×128 需精确 4,736 B，400×300 需 15,000 B，无 PBM 头） |

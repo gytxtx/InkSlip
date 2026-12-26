@@ -160,7 +160,12 @@
         "errTooLarge": "天气响应超出大小上限",
         "errParse": "天气数据解析失败",
         "errStorage": "天气缓存写入失败",
-        "errCanceled": "天气同步已取消"
+        "errCanceled": "天气同步已取消",
+        "windFmt": "%s  %d级",
+        "updatedFmt": "更新 %s",
+        "staleTag": "已过期",
+        "syncingTag": "同步中",
+        "popFmt": "雨 %u%%"
       },
       "transfer": {
         "title": "传书模式",
@@ -639,7 +644,9 @@
       "errStorageFailed": "天气写入设备存储失败",
       "errCanceled": "天气同步已取消",
       "errUnknown": "未知错误",
-      "forecastHint": "预报格式：最低温/最高温（摄氏度整数，用斜杠分隔）"
+      "forecastHint": "预报格式：最低温/最高温（摄氏度整数，用斜杠分隔）",
+      "lblWindScale": "风力等级 (0-17，可留空)",
+      "lblPopPct": "降水概率 % (可留空)"
     },
     "transfer": {
       "emptyFile": "文件内容为空",
