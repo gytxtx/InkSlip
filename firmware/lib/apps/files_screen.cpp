@@ -705,13 +705,13 @@ void FilesScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
             }
             core::PartitionInfo info{};
             if (!findSimplePartition(simpleRootNumbers_[idx], info)) {
-                return {e.name, nullptr, gfx::icons::kFolder16, false, false};
+                return {e.name, nullptr, gfx::icons::kHardDrive16, false, false};
             }
             if (info.state == core::PartitionState::kMounted) {
                 formatCapacity(info.freeBytes, info.totalBytes, capBuf, sizeof(capBuf));
-                return {e.name, capBuf, gfx::icons::kFolder16, false, true};
+                return {e.name, capBuf, gfx::icons::kHardDrive16, false, true};
             }
-            return {e.name, partitionStateText(info.state, lang), gfx::icons::kFolder16, false, false};
+            return {e.name, partitionStateText(info.state, lang), gfx::icons::kHardDrive16, false, false};
         }
         const bool isFont = !e.isDir && vfs::hasExtensionIgnoreCase(e.name, ".rfnt");
         const bool isDel = !e.isDir && vfs::hasExtensionIgnoreCase(e.name, ".del");

@@ -61,6 +61,15 @@ extern const uint8_t kList16[32];  // lucide: list
 extern const uint8_t kJump16[32];  // lucide: arrow-right-to-line
 extern const uint8_t kLibrary16[32];  // lucide: library
 extern const uint8_t kChevronRight16[32];  // lucide: chevron-right
+extern const uint8_t kMonitor16[32];  // lucide: monitor
+extern const uint8_t kCpu16[32];  // lucide: cpu
+extern const uint8_t kGlobe16[32];  // lucide: globe
+extern const uint8_t kHardDrive16[32];  // lucide: hard-drive
+extern const uint8_t kBattery16[32];  // lucide: battery
+extern const uint8_t kImage16[32];  // lucide: image
+extern const uint8_t kEraser16[32];  // lucide: eraser
+extern const uint8_t kRefreshCw16[32];  // lucide: refresh-cw
+extern const uint8_t kGauge16[32];  // lucide: gauge
 
 // 12x12 icons (2 bytes/row, 24 bytes each)
 extern const uint8_t kBookmark12[24];  // lucide: bookmark

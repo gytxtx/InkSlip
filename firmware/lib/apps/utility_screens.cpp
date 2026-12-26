@@ -709,10 +709,10 @@ constexpr SettingsScreen::SettingId kGrpSystemItems[] INKSLIP_PROGMEM = {
 
 constexpr SettingsGroupDef kSettingsGroups[5] INKSLIP_PROGMEM = {
     {services::i18n::StrId::kSettingsGrpReading, gfx::icons::kType16, kGrpReadingItems},
-    {services::i18n::StrId::kSettingsGrpDisplay, gfx::icons::kMoon16, kGrpDisplayItems},
+    {services::i18n::StrId::kSettingsGrpDisplay, gfx::icons::kMonitor16, kGrpDisplayItems},
     {services::i18n::StrId::kSettingsGrpTime, gfx::icons::kClock16, kGrpTimeItems},
     {services::i18n::StrId::kSettingsGrpPower, gfx::icons::kPower16, kGrpPowerItems},
-    {services::i18n::StrId::kSettingsGrpSystem, gfx::icons::kInfo16, kGrpSystemItems},
+    {services::i18n::StrId::kSettingsGrpSystem, gfx::icons::kCpu16, kGrpSystemItems},
 };
 
 SettingsGroupDef readSettingsGroup(uint8_t idx) {
@@ -1520,7 +1520,7 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                         kDlgStorageClear, tr(lang, StrId::kSettingsStorageClearTitle),
                         tr(lang, StrId::kSettingsStorageClearMsg),
                         tr(lang, StrId::kCommonCancel), tr(lang, StrId::kSettingsStorageClearOk), false,
-                        gfx::icons::kInfo16));
+                        gfx::icons::kEraser16));
                     break;
                 case SettingId::kResetDefaults:
                     ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::ConfirmDialog>(
@@ -1618,7 +1618,7 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         switch (settingAt(idx)) {
             case SettingId::kLanguage:
                 return {tr(lang, StrId::kSettingsLanguage), services::i18n::localeNativeName(lang),
-                        gfx::icons::kInfo16, false, true};
+                        gfx::icons::kGlobe16, false, true};
             case SettingId::kFontSize:
                 std::snprintf(valBuf, sizeof(valBuf), tr(lang, StrId::kCommonFontSizeFmt),
                               static_cast<unsigned>(cfg_ ? cfg_->readingFontSizePx : 12u));
@@ -1670,7 +1670,7 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
             case SettingId::kFullCleanEvery:
                 std::snprintf(valBuf, sizeof(valBuf), tr(lang, StrId::kCommonPagesFmt),
                               static_cast<unsigned>(cfg_ ? cfg_->fullCleanIntervalPages : 10u));
-                return {tr(lang, StrId::kSettingsFullClean), valBuf, gfx::icons::kRotateCcw16, false, true};
+                return {tr(lang, StrId::kSettingsFullClean), valBuf, gfx::icons::kRefreshCw16, false, true};
             case SettingId::kInvertDisplay: {
                 const bool on = cfg_ && cfg_->invertDisplayEnabled;
                 return {tr(lang, StrId::kSettingsInvertDisplay),
@@ -1679,11 +1679,11 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
             }
             case SettingId::kManualClean:
                 return {tr(lang, StrId::kSettingsManualClean), tr(lang, StrId::kCommonRun),
-                        gfx::icons::kRotateCcw16, false, false};
+                        gfx::icons::kEraser16, false, false};
             case SettingId::kBatteryDisplay:
                 return {tr(lang, StrId::kSettingsBatteryDisplay),
                         batteryDisplayLabel(cfg_ ? cfg_->batteryDisplay : 0u, lang),
-                        gfx::icons::kPower16, false, true};
+                        gfx::icons::kBattery16, false, true};
             case SettingId::kSleepNow:
                 return {tr(lang, StrId::kSettingsSleepNow), tr(lang, StrId::kCommonRun),
                         gfx::icons::kMoon16, false, false};
@@ -1694,7 +1694,7 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                 };
                 const uint8_t m = (cfg_ && cfg_->standbyMode < 4u) ? cfg_->standbyMode : 0u;
                 return {tr(lang, StrId::kSettingsStandbyMode), tr(lang, modeIds[m]),
-                        gfx::icons::kPower16, false, true};
+                        gfx::icons::kImage16, false, true};
             }
             case SettingId::kAutoSleep: {
                 const uint16_t mins = cfg_ ? cfg_->autoSleepMinutes : 10u;
@@ -1722,7 +1722,7 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
             case SettingId::kRightKeyPin:
                 return {tr(lang, StrId::kSettingsRightKeyPin),
                         settingsRightKeyPinLabel(cfg_ ? cfg_->rightKeyPin : 0u, lang),
-                        gfx::icons::kInfo16, false, true};
+                        gfx::icons::kCpu16, false, true};
             case SettingId::kRtcChip:
                 return {tr(lang, StrId::kSettingsRtcChip),
                         (cfg_ && cfg_->rtcChip == 1u) ? "RX8025T" : "BL8025T",
@@ -1731,44 +1731,44 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                 const bool on = cfg_ && cfg_->sdEnabled;
                 return {tr(lang, StrId::kSettingsSdEnabled),
                         on ? tr(lang, StrId::kCommonOn) : tr(lang, StrId::kCommonOff),
-                        gfx::icons::kInfo16, on, false};
+                        gfx::icons::kHardDrive16, on, false};
             }
             case SettingId::kSdMaxFreq:
                 return {tr(lang, StrId::kSettingsSdMaxFreq),
                         settingsSdMaxFreqLabel(cfg_ ? cfg_->sdMaxFrequency : 0u, lang),
-                        gfx::icons::kClock16, false, true};
+                        gfx::icons::kGauge16, false, true};
             case SettingId::kFileManagerMode:
                 return {tr(lang, StrId::kSettingsFileManagerMode),
                         settingsFileManagerModeLabel(cfg_ ? cfg_->fileManagerMode : 0u, lang),
-                        gfx::icons::kList16, false, true};
+                        gfx::icons::kFolder16, false, true};
             case SettingId::kBatteryCal: {
                 const int16_t mv = cfg_ ? cfg_->batteryCalibrationMv : 0;
                 std::snprintf(valBuf, sizeof(valBuf), mv > 0 ? "+%d mV" : "%d mV", static_cast<int>(mv));
-                return {tr(lang, StrId::kSettingsBatteryCal), valBuf, gfx::icons::kPower16, mv != 0, true};
+                return {tr(lang, StrId::kSettingsBatteryCal), valBuf, gfx::icons::kBattery16, mv != 0, true};
             }
             case SettingId::kBarClock: {
                 const bool on = cfg_ && cfg_->systemBarClockEnabled;
                 return {tr(lang, StrId::kSettingsBarClock),
                         on ? tr(lang, StrId::kCommonOn) : tr(lang, StrId::kCommonOff),
-                        gfx::icons::kList16, on, false};
+                        gfx::icons::kClock16, on, false};
             }
             case SettingId::kBarStorage: {
                 const bool on = cfg_ && cfg_->systemBarSdEnabled;
                 return {tr(lang, StrId::kSettingsBarStorage),
                         on ? tr(lang, StrId::kCommonOn) : tr(lang, StrId::kCommonOff),
-                        gfx::icons::kList16, on, false};
+                        gfx::icons::kHardDrive16, on, false};
             }
             case SettingId::kBarNetwork: {
                 const bool on = cfg_ && cfg_->systemBarNetworkEnabled;
                 return {tr(lang, StrId::kSettingsBarNetwork),
                         on ? tr(lang, StrId::kCommonOn) : tr(lang, StrId::kCommonOff),
-                        gfx::icons::kList16, on, false};
+                        gfx::icons::kWifi16, on, false};
             }
             case SettingId::kBarBattery: {
                 const bool on = cfg_ && cfg_->systemBarBatteryEnabled;
                 return {tr(lang, StrId::kSettingsBarBattery),
                         on ? tr(lang, StrId::kCommonOn) : tr(lang, StrId::kCommonOff),
-                        gfx::icons::kList16, on, false};
+                        gfx::icons::kBattery16, on, false};
             }
             case SettingId::kClockFormat:
                 return {tr(lang, StrId::kSettingsClockFormat),
@@ -1784,7 +1784,7 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                 const bool on = cfg_ && cfg_->autoTimeSyncEnabled;
                 return {tr(lang, StrId::kSettingsAutoSync),
                         on ? tr(lang, StrId::kCommonOn) : tr(lang, StrId::kCommonOff),
-                        gfx::icons::kClock16, on, false};
+                        gfx::icons::kRefreshCw16, on, false};
             }
             case SettingId::kManualTime:
                 return {tr(lang, StrId::kSettingsManualTime), nullptr, gfx::icons::kClock16, false, true};
@@ -1794,12 +1794,12 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
             case SettingId::kClockClean:
                 std::snprintf(valBuf, sizeof(valBuf), tr(lang, StrId::kCommonMinutesFmt),
                               static_cast<unsigned>(cfg_->clockFullCleanMinutes));
-                return {tr(lang, StrId::kSettingsClockClean), valBuf, gfx::icons::kClock16, false, true};
+                return {tr(lang, StrId::kSettingsClockClean), valBuf, gfx::icons::kRefreshCw16, false, true};
             case SettingId::kRegion:
                 return {tr(lang, StrId::kSettingsRegion),
                         tr(lang, cfg_ && cfg_->timeRegion == 1 ? StrId::kSettingsShanghai :
                                  (cfg_ && cfg_->timeRegion == 2) ? StrId::kSettingsBerlin : StrId::kSettingsFixed),
-                        gfx::icons::kClock16, false, true};
+                        gfx::icons::kGlobe16, false, true};
             case SettingId::kStartupScreen:
                 return {tr(lang, StrId::kSettingsStartupScreen),
                         cfg_ && cfg_->startupScreen == 2u ? tr(lang, StrId::kSettingsStartupLast)
@@ -1822,13 +1822,13 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                         gfx::icons::kTrash16, false, false};
             case SettingId::kStorageClear:
                 return {tr(lang, StrId::kSettingsStorageClear), tr(lang, StrId::kCommonRun),
-                        gfx::icons::kInfo16, false, false};
+                        gfx::icons::kEraser16, false, false};
             case SettingId::kResetDefaults:
                 return {tr(lang, StrId::kSettingsResetConfig), nullptr,
                         gfx::icons::kRotateCcw16, false, true};
             case SettingId::kHardwareInfo:
                 return {tr(lang, StrId::kDeviceHwTitle), nullptr,
-                        gfx::icons::kInfo16, false, true};
+                        gfx::icons::kCpu16, false, true};
             case SettingId::kSoftwareInfo:
             default:
                 return {tr(lang, StrId::kDeviceSwTitle), nullptr,
