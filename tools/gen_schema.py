@@ -810,13 +810,15 @@ def generate_fw_api_h(api: dict[str, Any]) -> str:
         f"inline constexpr const char* kProtectedVfsRoots[] = {{{', '.join(cpp_escape(r) for r in vfs['protectedRoots'])}}};",
         f"inline constexpr size_t kProtectedVfsRootCount = {len(vfs['protectedRoots'])}u;",
         "",
-        "// REST API v2 endpoint paths",
+        "// REST API v2 endpoint paths (PROGMEM on ESP8266; copy out before use)",
     ]
 
     emitted_paths: set[str] = set()
     for ep in eps:
         const_name = f"kPath{to_pascal_case(ep['id'])}"
-        lines.append(f"inline constexpr char {const_name}[] = {cpp_escape(ep['path'])};  // {ep['method']}")
+        lines.append(
+            f"inline constexpr char {const_name}[] INKSLIP_PROGMEM = {cpp_escape(ep['path'])};  // {ep['method']}"
+        )
         emitted_paths.add(const_name)
 
     lines.extend([

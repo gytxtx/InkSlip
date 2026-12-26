@@ -652,7 +652,7 @@ struct SettingsGroupDef {
     }
 };
 
-constexpr SettingsScreen::SettingId kGrpReadingItems[] = {
+constexpr SettingsScreen::SettingId kGrpReadingItems[] INKSLIP_PROGMEM = {
     SettingsScreen::SettingId::kFontSize,
     SettingsScreen::SettingId::kExternalFont,
     SettingsScreen::SettingId::kUiFont,
@@ -664,7 +664,7 @@ constexpr SettingsScreen::SettingId kGrpReadingItems[] = {
     SettingsScreen::SettingId::kAutoTurn,
     SettingsScreen::SettingId::kTurnCustom,
 };
-constexpr SettingsScreen::SettingId kGrpDisplayItems[] = {
+constexpr SettingsScreen::SettingId kGrpDisplayItems[] INKSLIP_PROGMEM = {
     SettingsScreen::SettingId::kFullCleanEvery,
     SettingsScreen::SettingId::kInvertDisplay,
     SettingsScreen::SettingId::kBatteryDisplay,
@@ -675,7 +675,7 @@ constexpr SettingsScreen::SettingId kGrpDisplayItems[] = {
     SettingsScreen::SettingId::kManualClean,
     SettingsScreen::SettingId::kStorageClear,
 };
-constexpr SettingsScreen::SettingId kGrpTimeItems[] = {
+constexpr SettingsScreen::SettingId kGrpTimeItems[] INKSLIP_PROGMEM = {
     SettingsScreen::SettingId::kRegion,
     SettingsScreen::SettingId::kTimeZone,
     SettingsScreen::SettingId::kClockFormat,
@@ -684,13 +684,13 @@ constexpr SettingsScreen::SettingId kGrpTimeItems[] = {
     SettingsScreen::SettingId::kAutoSync,
     SettingsScreen::SettingId::kManualTime,
 };
-constexpr SettingsScreen::SettingId kGrpPowerItems[] = {
+constexpr SettingsScreen::SettingId kGrpPowerItems[] INKSLIP_PROGMEM = {
     SettingsScreen::SettingId::kStandbyMode,
     SettingsScreen::SettingId::kAutoSleep,
     SettingsScreen::SettingId::kLowPowerIdle,
     SettingsScreen::SettingId::kSleepNow,
 };
-constexpr SettingsScreen::SettingId kGrpSystemItems[] = {
+constexpr SettingsScreen::SettingId kGrpSystemItems[] INKSLIP_PROGMEM = {
     SettingsScreen::SettingId::kLanguage,
     SettingsScreen::SettingId::kStartupScreen,
     SettingsScreen::SettingId::kFileManagerMode,
@@ -706,13 +706,26 @@ constexpr SettingsScreen::SettingId kGrpSystemItems[] = {
     SettingsScreen::SettingId::kResetDefaults,
 };
 
-constexpr SettingsGroupDef kSettingsGroups[5] = {
+constexpr SettingsGroupDef kSettingsGroups[5] INKSLIP_PROGMEM = {
     {services::i18n::StrId::kSettingsGrpReading, gfx::icons::kType16, kGrpReadingItems},
     {services::i18n::StrId::kSettingsGrpDisplay, gfx::icons::kMoon16, kGrpDisplayItems},
     {services::i18n::StrId::kSettingsGrpTime, gfx::icons::kClock16, kGrpTimeItems},
     {services::i18n::StrId::kSettingsGrpPower, gfx::icons::kPower16, kGrpPowerItems},
     {services::i18n::StrId::kSettingsGrpSystem, gfx::icons::kInfo16, kGrpSystemItems},
 };
+
+SettingsGroupDef readSettingsGroup(uint8_t idx) {
+    SettingsGroupDef grp{services::i18n::StrId::kSettingsTitle, nullptr, kGrpSystemItems};
+    INKSLIP_PGM_MEMCPY(&grp, &kSettingsGroups[idx], sizeof(SettingsGroupDef));
+    return grp;
+}
+
+SettingsScreen::SettingId readSettingsGroupItem(const SettingsGroupDef& grp, uint16_t index) {
+    static_assert(sizeof(SettingsScreen::SettingId) == 1u, "SettingId must be 1 byte for PGM read");
+    const uint16_t clamped = index < grp.count ? index : 0u;
+    return static_cast<SettingsScreen::SettingId>(
+        INKSLIP_PGM_READ_U8(reinterpret_cast<const uint8_t*>(grp.items) + clamped));
+}
 
 const char* settingsLayoutLabel(uint8_t layoutVal, services::i18n::Lang lang) {
     using services::i18n::StrId;
@@ -839,7 +852,7 @@ const char* SettingsScreen::barTitle() const {
     if (infoPage_ == 1u) return services::i18n::tr(lang, services::i18n::StrId::kDeviceHwTitle);
     if (infoPage_ == 2u) return services::i18n::tr(lang, services::i18n::StrId::kDeviceSwTitle);
     if (activeGroup_ >= 0 && activeGroup_ < static_cast<int8_t>(kGroupCount)) {
-        return services::i18n::tr(lang, kSettingsGroups[activeGroup_].titleId);
+        return services::i18n::tr(lang, readSettingsGroup(static_cast<uint8_t>(activeGroup_)).titleId);
     }
     return services::i18n::tr(lang, services::i18n::StrId::kSettingsTitle);
 }
@@ -849,7 +862,7 @@ uint16_t SettingsScreen::activeItemCount() const {
     if (infoPage_ == 2u) return 17u;
     if (infoPage_ != 0u) return 0u;
     if (activeGroup_ >= 0 && activeGroup_ < static_cast<int8_t>(kGroupCount)) {
-        return kSettingsGroups[activeGroup_].count;
+        return readSettingsGroup(static_cast<uint8_t>(activeGroup_)).count;
     }
     return kGroupCount;
 }
@@ -858,8 +871,8 @@ SettingsScreen::SettingId SettingsScreen::settingAt(uint16_t index) const {
     if (infoPage_ != 0u || activeGroup_ < 0 || activeGroup_ >= static_cast<int8_t>(kGroupCount)) {
         return SettingId::kLanguage;
     }
-    const auto& grp = kSettingsGroups[activeGroup_];
-    return grp.items[index < grp.count ? index : 0u];
+    const auto grp = readSettingsGroup(static_cast<uint8_t>(activeGroup_));
+    return readSettingsGroupItem(grp, index);
 }
 
 void SettingsScreen::onEnter(runtime::ScreenContext& ctx) {
@@ -1592,7 +1605,7 @@ void SettingsScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 
     if (activeGroup_ < 0) {
         list_.render(canvas, font, damage, [&](uint16_t idx) -> uikit::ListItemView {
-            const auto& grp = kSettingsGroups[idx < kGroupCount ? idx : 0u];
+            const auto grp = readSettingsGroup(static_cast<uint8_t>(idx < kGroupCount ? idx : 0u));
             valBuf[0] = '\0';
             switch (idx) {
                 case 0:

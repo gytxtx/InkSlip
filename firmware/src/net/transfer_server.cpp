@@ -50,10 +50,10 @@ uint32_t sntpGeneration = 0;
 constexpr size_t kMaxAuthBodyBytes = 64u;
 using JsonWriter = services::ChunkedJsonWriter<128>;
 
-// Copies a PROGMEM string (api:: error codes / model keys) into a small stack buffer.
+// Copies a PROGMEM string (api:: paths / error codes / model keys) into a small stack buffer.
 class Pgm {
 public:
-    static constexpr size_t kCap = 24u;
+    static constexpr size_t kCap = 32u;
     template <size_t N>
     explicit Pgm(const char (&p)[N]) {
         static_assert(N <= kCap, "PROGMEM string too long for Pgm buffer");
@@ -92,39 +92,39 @@ public:
 
         const char* keys[] = {api::kHeaderCsrf, api::kHeaderAuthToken};
         server_.collectHeaders(keys, 2u);
-        server_.on(api::kPathAuth, HTTP_POST, []() { self().handleAuth(); });
-        server_.on(api::kPathSystemInfo, HTTP_GET, []() { self().handleSystemInfo(); });
-        server_.on(api::kPathSystemTime, HTTP_POST, []() { self().handleSystemTime(); });
-        server_.on(api::kPathSystemScreen, HTTP_GET, []() { self().handleSystemScreen(); });
-        server_.on(api::kPathConfigGet, HTTP_GET, []() { self().handleConfigGet(); });
-        server_.on(api::kPathConfigPatch, HTTP_PATCH, []() { self().handleConfigPatch(); });
-        server_.on(api::kPathConfigReset, HTTP_POST, []() { self().handleConfigReset(); });
-        server_.on(api::kPathFsList, HTTP_GET, []() { self().handleFsList(); });
-        server_.on(api::kPathFsDownload, HTTP_GET, []() { self().handleFsDownload(); });
-        server_.on(api::kPathFsUpload, HTTP_POST, []() { self().handleFsUploadRequest(); },
+        server_.on(PGM_C(api::kPathAuth), HTTP_POST, []() { self().handleAuth(); });
+        server_.on(PGM_C(api::kPathSystemInfo), HTTP_GET, []() { self().handleSystemInfo(); });
+        server_.on(PGM_C(api::kPathSystemTime), HTTP_POST, []() { self().handleSystemTime(); });
+        server_.on(PGM_C(api::kPathSystemScreen), HTTP_GET, []() { self().handleSystemScreen(); });
+        server_.on(PGM_C(api::kPathConfigGet), HTTP_GET, []() { self().handleConfigGet(); });
+        server_.on(PGM_C(api::kPathConfigPatch), HTTP_PATCH, []() { self().handleConfigPatch(); });
+        server_.on(PGM_C(api::kPathConfigReset), HTTP_POST, []() { self().handleConfigReset(); });
+        server_.on(PGM_C(api::kPathFsList), HTTP_GET, []() { self().handleFsList(); });
+        server_.on(PGM_C(api::kPathFsDownload), HTTP_GET, []() { self().handleFsDownload(); });
+        server_.on(PGM_C(api::kPathFsUpload), HTTP_POST, []() { self().handleFsUploadRequest(); },
                    []() { self().handleFsUploadChunk(); });
-        server_.on(api::kPathFsMkdir, HTTP_POST, []() { self().handleFsMkdir(); });
-        server_.on(api::kPathFsMove, HTTP_POST, []() { self().handleFsMove(); });
-        server_.on(api::kPathFsDelete, HTTP_DELETE, []() { self().handleFsDelete(); });
-        server_.on(api::kPathBookStateGet, HTTP_GET, []() { self().handleBookStateGet(); });
-        server_.on(api::kPathBookStateDelete, HTTP_DELETE, []() { self().handleBookStateDelete(); });
-        server_.on(api::kPathFontsList, HTTP_GET, []() { self().handleFontsList(); });
-        server_.on(api::kPathFontsSetActive, HTTP_PUT, []() { self().handleFontsSetActive(); });
-        server_.on(api::kPathFontsInstallSystem, HTTP_POST, []() { self().handleFontsInstallSystem(); });
-        server_.on(api::kPathWallpaperPut, HTTP_PUT, []() { self().handleWallpaperRequest(); },
+        server_.on(PGM_C(api::kPathFsMkdir), HTTP_POST, []() { self().handleFsMkdir(); });
+        server_.on(PGM_C(api::kPathFsMove), HTTP_POST, []() { self().handleFsMove(); });
+        server_.on(PGM_C(api::kPathFsDelete), HTTP_DELETE, []() { self().handleFsDelete(); });
+        server_.on(PGM_C(api::kPathBookStateGet), HTTP_GET, []() { self().handleBookStateGet(); });
+        server_.on(PGM_C(api::kPathBookStateDelete), HTTP_DELETE, []() { self().handleBookStateDelete(); });
+        server_.on(PGM_C(api::kPathFontsList), HTTP_GET, []() { self().handleFontsList(); });
+        server_.on(PGM_C(api::kPathFontsSetActive), HTTP_PUT, []() { self().handleFontsSetActive(); });
+        server_.on(PGM_C(api::kPathFontsInstallSystem), HTTP_POST, []() { self().handleFontsInstallSystem(); });
+        server_.on(PGM_C(api::kPathWallpaperPut), HTTP_PUT, []() { self().handleWallpaperRequest(); },
                    []() { self().handleWallpaperChunk(); });
-        server_.on(api::kPathWallpaperDelete, HTTP_DELETE, []() { self().handleWallpaperDelete(); });
-        server_.on(api::kPathWifiScan, HTTP_GET, []() { self().handleWifiScan(); });
-        server_.on(api::kPathWifiNetworks, HTTP_GET, []() { self().handleWifiNetworks(); });
-        server_.on(api::kPathWifiNetworks, HTTP_DELETE, []() { self().handleWifiForget(); });
-        server_.on(api::kPathWifiSetActive, HTTP_PUT, []() { self().handleWifiSetActive(); });
-        server_.on(api::kPathOtaUpload, HTTP_POST, []() { self().handleOtaRequest(); },
+        server_.on(PGM_C(api::kPathWallpaperDelete), HTTP_DELETE, []() { self().handleWallpaperDelete(); });
+        server_.on(PGM_C(api::kPathWifiScan), HTTP_GET, []() { self().handleWifiScan(); });
+        server_.on(PGM_C(api::kPathWifiNetworks), HTTP_GET, []() { self().handleWifiNetworks(); });
+        server_.on(PGM_C(api::kPathWifiNetworks), HTTP_DELETE, []() { self().handleWifiForget(); });
+        server_.on(PGM_C(api::kPathWifiSetActive), HTTP_PUT, []() { self().handleWifiSetActive(); });
+        server_.on(PGM_C(api::kPathOtaUpload), HTTP_POST, []() { self().handleOtaRequest(); },
                    []() { self().handleOtaChunk(); });
-        server_.on(api::kPathWeatherPut, HTTP_PUT, []() { self().handleWeatherPut(); });
-        server_.on(api::kPathMemoGet, HTTP_GET, []() { self().handleMemoGet(); });
-        server_.on(api::kPathMemoPut, HTTP_PUT, []() { self().handleMemoPut(); });
-        server_.on(api::kPathSystemCacheClear, HTTP_POST, []() { self().handleCacheClear(); });
-        server_.on(api::kPathSystemAction, HTTP_POST, []() { self().handleSystemAction(); });
+        server_.on(PGM_C(api::kPathWeatherPut), HTTP_PUT, []() { self().handleWeatherPut(); });
+        server_.on(PGM_C(api::kPathMemoGet), HTTP_GET, []() { self().handleMemoGet(); });
+        server_.on(PGM_C(api::kPathMemoPut), HTTP_PUT, []() { self().handleMemoPut(); });
+        server_.on(PGM_C(api::kPathSystemCacheClear), HTTP_POST, []() { self().handleCacheClear(); });
+        server_.on(PGM_C(api::kPathSystemAction), HTTP_POST, []() { self().handleSystemAction(); });
         server_.on("/", HTTP_GET, []() { self().handleRoot(); });
         server_.onNotFound([]() { self().handleNotFound(); });
         server_.begin();
