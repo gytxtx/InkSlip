@@ -523,7 +523,7 @@ void TransferScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
 }
 
 void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
-                            core::Rect viewport, core::Rect /*damage*/) {
+                            core::Rect viewport, core::Rect damage) {
     const auto lang = activeLang(config_);
     using services::i18n::StrId;
     using services::i18n::tr;
@@ -548,15 +548,17 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         canvas.drawVLine(divX, static_cast<int16_t>(content.y + 6),
                          static_cast<int16_t>(content.h - 12), true);
 
-        char payload[96];
-        if (showWifiQr_ && ws->isApMode) {
-            gfx::QrCode::formatWifiPayload(ws->apSsid, ws->apPass, payload, sizeof(payload));
-        } else {
-            std::snprintf(payload, sizeof(payload), "%s", ws->url);
+        if (qrArea.intersects(damage)) {
+            char payload[96];
+            if (showWifiQr_ && ws->isApMode) {
+                gfx::QrCode::formatWifiPayload(ws->apSsid, ws->apPass, payload, sizeof(payload));
+            } else {
+                std::snprintf(payload, sizeof(payload), "%s", ws->url);
+            }
+            const bool invertQr = config_ && config_->invertDisplayEnabled;
+            const char* qrCaption = large ? (showWifiQr_ && ws->isApMode ? "Wi-Fi" : "Web") : nullptr;
+            uikit::drawQrCard(canvas, font, qrArea, payload, qrCaption, invertQr);
         }
-        const bool invertQr = config_ && config_->invertDisplayEnabled;
-        const char* qrCaption = large ? (showWifiQr_ && ws->isApMode ? "Wi-Fi" : "Web") : nullptr;
-        uikit::drawQrCard(canvas, font, qrArea, payload, qrCaption, invertQr);
 
         const uint16_t infoW = static_cast<uint16_t>(divX > marginX * 2 + 16 ? divX - marginX * 2 : 16);
         const uint8_t prevPx = font.pixelSize();
@@ -803,10 +805,6 @@ const char* resetReasonLabel(services::i18n::Lang lang, uint8_t code) {
     }
 }
 
-void formatKbSize(char* out, size_t cap, uint32_t bytes) {
-    std::snprintf(out, cap, "%lu KB", static_cast<unsigned long>(bytes / 1024u));
-}
-
 void formatMbSize(char* out, size_t cap, uint64_t bytes) {
     const uint32_t mb = static_cast<uint32_t>(bytes / (1024u * 1024u));
     std::snprintf(out, cap, "%lu MB", static_cast<unsigned long>(mb));
@@ -1013,6 +1011,7 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                 if (v >= 0 && v < static_cast<int16_t>(services::i18n::Lang::kCount)) {
                     ctx.config.locale = static_cast<uint8_t>(v);
                     save();
+                    ctx.compositor.invalidateFull(false);
                 }
                 break;
             case kDlgLayout:
@@ -1203,6 +1202,7 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
             default:
                 break;
         }
+        ctx.compositor.invalidate(list_.rowRect(list_.selected()));
         return;
     }
 
@@ -1436,18 +1436,22 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                 case SettingId::kBarClock:
                     ctx.config.systemBarClockEnabled = !ctx.config.systemBarClockEnabled;
                     save();
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
                     break;
                 case SettingId::kBarStorage:
                     ctx.config.systemBarSdEnabled = !ctx.config.systemBarSdEnabled;
                     save();
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
                     break;
                 case SettingId::kBarNetwork:
                     ctx.config.systemBarNetworkEnabled = !ctx.config.systemBarNetworkEnabled;
                     save();
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
                     break;
                 case SettingId::kBarBattery:
                     ctx.config.systemBarBatteryEnabled = !ctx.config.systemBarBatteryEnabled;
                     save();
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
                     break;
                 case SettingId::kClockFormat: {
                     const char* formats[2] = {"24h", "12h"};
@@ -1459,10 +1463,12 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                 case SettingId::kClockMinimal:
                     ctx.config.clockMinimalEnabled = !ctx.config.clockMinimalEnabled;
                     save();
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
                     break;
                 case SettingId::kAutoSync:
                     ctx.config.autoTimeSyncEnabled = !ctx.config.autoTimeSyncEnabled;
                     save();
+                    ctx.compositor.invalidate(list_.rowRect(list_.selected()));
                     break;
                 case SettingId::kManualTime:
                     editUtc_ = ctx.state.timeValid ? telemetry::DateTime::fromSeconds(ctx.state.utcSeconds)

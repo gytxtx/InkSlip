@@ -129,7 +129,8 @@ private:
     void syncOverlayOwner();
     void notifyModuleActivate(core::AppId id);
     void notifyModuleDeactivate(core::AppId id);
-    void syncScreenChrome(bool fullClean);
+    void finishTransferExit();
+    void syncScreenChrome(bool fullClean, bool invalidateScreen = true);
     void syncSystemBar();
     void handleQuickHold();
     bool enterTransferMode();

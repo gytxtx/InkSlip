@@ -43,7 +43,11 @@ void LauncherScreen::refreshLastBook(runtime::ScreenContext& ctx) {
     if (!hasLastBook_) return;
 
     const core::VfsStat st = ctx.vfs.stat(ctx.config.lastBookPath);
-    if (st.exists && !st.isDir && st.size > 0u) {
+    if (!st.exists || st.isDir) {
+        hasLastBook_ = false;
+        return;
+    }
+    if (st.size > 0u) {
         const uint32_t off = ctx.config.lastBookOffset > st.size ? st.size : ctx.config.lastBookOffset;
         lastBookPct_ = static_cast<uint8_t>((static_cast<uint64_t>(off) * 100u) / st.size);
     }

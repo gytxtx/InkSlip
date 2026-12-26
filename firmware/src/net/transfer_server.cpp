@@ -722,18 +722,25 @@ private:
 
     void handleFsMove() {
         if (!authorize(services::AuthLevel::kToken, true)) return;
+        runtime::TransferWorkspace* ws = rt_.arena().transfer();
+        if (!ws || !rt_.vfs()) {
+            sendError(api::kErrInternal, api::kErrInternalStatus);
+            return;
+        }
+        static_assert(sizeof(ws->ioBuf) >= vfs::MountTable::kMaxPathLen * 4u);
+        char* from = reinterpret_cast<char*>(ws->ioBuf);
+        char* to = from + vfs::MountTable::kMaxPathLen;
+        char* rawFrom = to + vfs::MountTable::kMaxPathLen;
+        char* rawTo = rawFrom + vfs::MountTable::kMaxPathLen;
         String body = server_.arg(String(F("plain")));
-        char from[vfs::MountTable::kMaxPathLen];
-        char to[vfs::MountTable::kMaxPathLen];
-        char rawFrom[vfs::MountTable::kMaxPathLen];
-        char rawTo[vfs::MountTable::kMaxPathLen];
         if (body.length() == 0u || body.length() > 360u ||
-            !services::jsonFindString(body.c_str(), "from", rawFrom, sizeof(rawFrom)) ||
-            !services::jsonFindString(body.c_str(), "to", rawTo, sizeof(rawTo))) {
+            !services::jsonFindString(body.c_str(), "from", rawFrom, vfs::MountTable::kMaxPathLen) ||
+            !services::jsonFindString(body.c_str(), "to", rawTo, vfs::MountTable::kMaxPathLen)) {
             sendError(api::kErrBadRequest, api::kErrBadRequestStatus);
             return;
         }
-        const services::PolicyError policy = services::checkMove(rawFrom, rawTo, from, to, sizeof(from));
+        const services::PolicyError policy =
+            services::checkMove(rawFrom, rawTo, from, to, vfs::MountTable::kMaxPathLen);
         if (policy == services::PolicyError::kCrossMount) {
             sendError(api::kErrCrossMount, api::kErrCrossMountStatus);
             return;
@@ -830,13 +837,17 @@ private:
 
     bool appendFonts(const char* dir, runtime::TransferWorkspace& ws, size_t& count) {
         if (!rt_.vfs() || count >= runtime::TransferWorkspace::kMaxFileEntries) return true;
-        core::VfsDirEntry entries[runtime::TransferWorkspace::kMaxFileEntries];
+        static_assert(sizeof(ws.ioBuf) >=
+                      sizeof(core::VfsDirEntry) * runtime::TransferWorkspace::kMaxFileEntries +
+                          vfs::MountTable::kMaxPathLen);
+        auto* entries = reinterpret_cast<core::VfsDirEntry*>(ws.ioBuf);
+        char* path = reinterpret_cast<char*>(ws.ioBuf + sizeof(core::VfsDirEntry) *
+                                                            runtime::TransferWorkspace::kMaxFileEntries);
         const size_t n = rt_.vfs()->listDir(dir, entries,
                                              runtime::TransferWorkspace::kMaxFileEntries);
         for (size_t i = 0; i < n && count < runtime::TransferWorkspace::kMaxFileEntries; ++i) {
             if (entries[i].isDir || !vfs::hasExtensionIgnoreCase(entries[i].name, ".rfnt")) continue;
-            char path[vfs::MountTable::kMaxPathLen];
-            if (!vfs::joinPath(dir, entries[i].name, path, sizeof(path))) continue;
+            if (!vfs::joinPath(dir, entries[i].name, path, vfs::MountTable::kMaxPathLen)) continue;
             const size_t pathLen = std::strlen(path);
             if (pathLen >= sizeof(ws.fileEntries[count].name)) continue;
             std::memcpy(ws.fileEntries[count].name, path, pathLen + 1u);

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { ApiError, authenticate, MOCK_ENABLED } from '../api';
 import { SUPPORTED_LOCALES, type LocaleCode, type Messages } from '../i18n';
 import type { ThemeMode } from '../types';
-import { Globe, Lock, Moon, Sun } from './Icons';
+import { Eye, EyeOff, Globe, Lock, Moon, Sun } from './Icons';
 import { Button, IconButton } from './ui/Button';
 
 interface PinGateProps {
@@ -23,6 +23,7 @@ export function PinGate({
   onAuthenticated,
 }: PinGateProps) {
   const [pin, setPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [lockSec, setLockSec] = useState(0);
@@ -35,13 +36,18 @@ export function PinGate({
     void authenticate('000000').then(onAuthenticated);
   }, [onAuthenticated]);
 
+  const locked = lockSec > 0;
   useEffect(() => {
-    if (lockSec <= 0) return;
+    if (!locked) return;
     const timer = window.setInterval(() => {
-      setLockSec((s) => (s > 1 ? s - 1 : 0));
+      setLockSec((s) => {
+        if (s > 1) return s - 1;
+        setError('');
+        return 0;
+      });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [lockSec]);
+  }, [locked]);
 
   async function submit(ev: Event) {
     ev.preventDefault();
@@ -95,19 +101,27 @@ export function PinGate({
         <h1 class="auth-title">{t.auth.pinTitle}</h1>
         <p class="auth-desc">{t.auth.pinDesc}</p>
 
-        <input
-          class="auth-input"
-          type="password"
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          maxLength={7}
-          placeholder="000000"
-          aria-label={t.auth.pinPlaceholder}
-          value={pin}
-          autoFocus
-          disabled={busy || lockSec > 0}
-          onInput={(e) => setPin(e.currentTarget.value.replace(/[^\d\s]/g, ''))}
-        />
+        <div class="input-row">
+          <input
+            class="auth-input"
+            type={showPin ? 'text' : 'password'}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={7}
+            placeholder="000000"
+            aria-label={t.auth.pinPlaceholder}
+            value={pin}
+            autoFocus
+            disabled={busy || lockSec > 0}
+            onInput={(e) => setPin(e.currentTarget.value.replace(/[^\d\s]/g, ''))}
+          />
+          <IconButton
+            label={showPin ? t.settings.hidePassword : t.settings.showPassword}
+            onClick={() => setShowPin((v) => !v)}
+          >
+            {showPin ? <EyeOff size={16} /> : <Eye size={16} />}
+          </IconButton>
+        </div>
 
         {error && (
           <p class="auth-error" role="alert">

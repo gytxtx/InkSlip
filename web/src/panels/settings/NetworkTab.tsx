@@ -8,6 +8,7 @@ export function NetworkTab({
   t,
   draft,
   setField,
+  errors,
   wifiPassword,
   onWifiPasswordChange,
   showPassword,
@@ -33,6 +34,7 @@ export function NetworkTab({
           maxLength={32}
           placeholder={t.settings.phSsid}
           hint={t.settings.hintSsid}
+          error={errors.wifiSsid}
           onInput={(value) => setField('wifiSsid', value)}
         />
         <div class="field">
@@ -42,7 +44,7 @@ export function NetworkTab({
           <div class="input-row">
             <input
               id="settings-wifi-pass"
-              class="input"
+              class={`input${errors.wifiPassword ? ' input--error' : ''}`}
               type={showPassword ? 'text' : 'password'}
               maxLength={64}
               value={wifiPassword}
@@ -57,7 +59,13 @@ export function NetworkTab({
               {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
             </IconButton>
           </div>
-          <span class="field-hint">{t.settings.hintPass}</span>
+          {errors.wifiPassword ? (
+            <span class="field-error" role="alert">
+              {errors.wifiPassword}
+            </span>
+          ) : (
+            <span class="field-hint">{t.settings.hintPass}</span>
+          )}
         </div>
         <ToggleField
           full
@@ -155,6 +163,7 @@ export function NetworkTab({
           maxLength={47}
           placeholder={t.settings.phNtp}
           hint={t.settings.hintNtp}
+          error={errors.ntpServer}
           onInput={(value) => setField('ntpServer', value)}
         />
         <ToggleField

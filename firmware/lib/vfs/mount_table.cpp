@@ -225,11 +225,11 @@ size_t MountTable::clearDirectoryFiles(const char* dirVfsPath) {
     char norm[kMaxPathLen];
     if (!normalizePath(dirVfsPath, norm, sizeof(norm))) return 0u;
 
-    core::VfsDirEntry batch[2];
+    core::VfsDirEntry batch[3];
     static_assert(sizeof(batch) <= 256u);
     size_t removed = 0;
     for (int pass = 0; pass < 128; ++pass) {
-        const size_t n = listDir(norm, batch, 2);
+        const size_t n = listDir(norm, batch, 3);
         size_t passRemoved = 0;
         for (size_t i = 0; i < n; ++i) {
             if (batch[i].isDir) continue;

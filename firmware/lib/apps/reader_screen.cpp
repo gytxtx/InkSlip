@@ -718,8 +718,13 @@ void ReaderScreen::renderSubView(gfx::Canvas& canvas, const gfx::FontRenderer& f
         }
         uikit::drawHeaderBar(canvas, font, viewport, tr(lang, StrId::kReaderChaptersTitle), countTag);
         if (ws && ws->chapters.count() > 0u) {
+            const gfx::IFontSource* fallback = readerFallbackSource(font);
+            const gfx::FontRenderer tocFont(
+                ws->externalFont.isOpen() ? static_cast<const gfx::IFontSource*>(&ws->externalFont)
+                                          : fallback,
+                fallback);
             char pctBuf[8]{};
-            subList_.render(canvas, font, damage, [&](uint16_t idx) -> uikit::ListItemView {
+            subList_.render(canvas, tocFont, damage, [&](uint16_t idx) -> uikit::ListItemView {
                 const auto& ch = ws->chapters.entry(idx);
                 pctBuf[0] = '\0';
                 if (ws->doc.size() > 0u) {
@@ -1390,8 +1395,14 @@ void ReaderScreen::drawReaderStatusBar(runtime::ReaderWorkspace& ws, gfx::Canvas
         leftX += font.drawTextEllipsis(canvas, leftX, textY, rightEdge - leftX, page, true) + 5;
         if (wide && rightEdge > leftX + 12) {
             const int16_t idx = chapterAt(ws.chapters, currentOffset_);
-            font.drawTextEllipsis(canvas, leftX, textY, rightEdge - leftX,
-                                  idx >= 0 ? ws.chapters.entry(idx).title : ws.doc.title(), true);
+            const gfx::IFontSource* fallback = readerFallbackSource(font);
+            const gfx::FontRenderer titleFont(
+                ws.externalFont.isOpen() ? static_cast<const gfx::IFontSource*>(&ws.externalFont)
+                                         : fallback,
+                fallback);
+            titleFont.setTargetPixelSize(12);
+            titleFont.drawTextEllipsis(canvas, leftX, textY, rightEdge - leftX,
+                                       idx >= 0 ? ws.chapters.entry(idx).title : ws.doc.title(), true);
         }
     }
     font.setTargetPixelSize(prevPx);

@@ -179,7 +179,7 @@ uint32_t PageIndex::locatePageByOffset(const core::IReadStream& stream, const Te
         if (stepIndex(stream, paginator, 8u) == 0u) break;
     }
     if (header_.indexedPages == 0u) return 0u;
-    uint32_t best = 0u;
+    uint32_t best = basePage_;
     for (uint32_t p = basePage_; p < header_.indexedPages; ++p) {
         if (offsets_[p - basePage_] <= byteOffset) {
             best = p;

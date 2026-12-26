@@ -303,6 +303,9 @@ bool AppRuntime::popScreen() {
     ScreenContext ctx = makeContext();
     closing->onExit(ctx);
     notifyModuleDeactivate(closing->appId());
+    if (closing->appId() == core::AppId::kTransfer && state_.transferActive) {
+        finishTransferExit();
+    }
     if (IScreen* next = topScreen()) {
         notifyModuleActivate(next->appId());
         next->onResume(ctx);
@@ -328,6 +331,9 @@ bool AppRuntime::replaceScreen(IScreen* screen) {
     ScreenContext ctx = makeContext();
     closing->onExit(ctx);
     notifyModuleDeactivate(closing->appId());
+    if (closing->appId() == core::AppId::kTransfer && state_.transferActive) {
+        finishTransferExit();
+    }
     stack_[stackDepth_ - 1u] = screen;
     notifyModuleActivate(screen->appId());
     screen->onEnter(ctx);
@@ -346,6 +352,9 @@ void AppRuntime::goHome() {
         IScreen* closing = stack_[--stackDepth_];
         closing->onExit(ctx);
         notifyModuleDeactivate(closing->appId());
+        if (closing->appId() == core::AppId::kTransfer && state_.transferActive) {
+            finishTransferExit();
+        }
     }
     if (IScreen* home = topScreen()) {
         notifyModuleActivate(home->appId());
@@ -354,7 +363,14 @@ void AppRuntime::goHome() {
     syncScreenChrome(true);
 }
 
-void AppRuntime::syncScreenChrome(bool fullClean) {
+void AppRuntime::finishTransferExit() {
+    state_.transferActive = false;
+    powerState_ = services::PowerState::kActive;
+    setSdReadOnly(true);
+    if (hooks_.onExitTransfer) hooks_.onExitTransfer(hooks_.userData);
+}
+
+void AppRuntime::syncScreenChrome(bool fullClean, bool invalidateScreen) {
     IScreen* top = topScreen();
     if (!top) return;
     const auto id = top->appId();
@@ -375,7 +391,9 @@ void AppRuntime::syncScreenChrome(bool fullClean) {
     const bool periodicClean = id != core::AppId::kLauncher && id != core::AppId::kSettings;
     compositor_.scheduler().setPeriodicFullCleanEnabled(periodicClean);
     compositor_.setSystemBarEnabled(top->wantsSystemBar());
-    compositor_.setScreen(top, fullClean);
+    if (invalidateScreen) {
+        compositor_.setScreen(top, fullClean);
+    }
     syncSystemBar();
 }
 
@@ -525,7 +543,8 @@ void AppRuntime::processCommands() {
             case core::CommandType::kOpenBook:
                 std::snprintf(state_.pendingBookPath, sizeof(state_.pendingBookPath), "%s", cmd.text);
                 if (const auto* rdr = registry_.find(core::AppId::kReader)) {
-                    if (pushScreen(rdr->screen, true) && std::strcmp(config_.lastBookPath, cmd.text)) {
+                    if (pushScreen(rdr->screen, true) && arena_.reader() && arena_.reader()->doc.isOpen() &&
+                        std::strcmp(config_.lastBookPath, cmd.text)) {
                         std::snprintf(config_.lastBookPath, sizeof(config_.lastBookPath), "%s", cmd.text);
                         if (vfs_ && !services::ConfigStore::save(*vfs_, config_)) {
                             recordError(core::Status::Fail(core::ErrorCode::kIoError));
@@ -586,7 +605,7 @@ void AppRuntime::processCommands() {
                 }
                 (void)reloadUiFont(true);
                 if (hooks_.onConfigChanged) hooks_.onConfigChanged(hooks_.userData);
-                syncScreenChrome(false);
+                syncScreenChrome(false, topScreen() && topScreen()->appId() == core::AppId::kTransfer);
                 break;
             case core::CommandType::kResetConfig:
                 services::ConfigStore::resetDefaults(config_, true);

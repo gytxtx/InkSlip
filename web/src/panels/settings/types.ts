@@ -12,7 +12,7 @@ export type SettingsTabKey =
 
 export type SetField = <K extends keyof PublicConfig>(key: K, value: PublicConfig[K]) => void;
 
-export type FieldErrors = Partial<Record<keyof PublicConfig, string>>;
+export type FieldErrors = Partial<Record<keyof PublicConfig | 'wifiPassword', string>>;
 
 export interface SettingsFormProps {
   t: Messages;

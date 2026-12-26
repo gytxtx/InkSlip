@@ -455,6 +455,7 @@ void FilesScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx) {
 
     if (ev.type == core::EventType::kDialogResult) {
         if (!ev.data.dialog.accepted) return;
+        if (!guardStorageDuringAction(ctx)) return;
         char fullPath[vfs::MountTable::kMaxPathLen];
         if (!buildSelectedPath(fullPath, sizeof(fullPath))) return;
 

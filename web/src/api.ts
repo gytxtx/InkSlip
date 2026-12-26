@@ -269,6 +269,30 @@ async function mockJson<T>(
   }
 }
 
+const DEFAULT_TIMEOUT_MS = 15000;
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+): Promise<Response> {
+  if (typeof AbortController === 'undefined' || timeoutMs <= 0) {
+    return await fetch(url, init);
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } catch (err) {
+    if (ctrl.signal.aborted) {
+      throw new ApiError(0, 'timeout');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function requestJson<T>(
   spec: ApiEndpointSpec,
   options?: { query?: Record<string, string>; body?: unknown },
@@ -280,8 +304,11 @@ async function requestJson<T>(
     });
   }
   return enqueue(async () => {
+    if (spec.auth === 'token' && !authToken) {
+      throw new ApiError(401, 'unauthorized');
+    }
     const hasBody = options?.body !== undefined;
-    const res = await fetch(withQuery(spec.path, options?.query), {
+    const res = await fetchWithTimeout(withQuery(spec.path, options?.query), {
       method: spec.method,
       headers: buildHeaders(spec, hasBody),
       body: hasBody ? JSON.stringify(options.body) : undefined,
@@ -298,7 +325,10 @@ async function requestBinary(
 ): Promise<ArrayBuffer> {
   if (MOCK_ENABLED) return enqueue(async () => mockPbm());
   return enqueue(async () => {
-    const res = await fetch(withQuery(spec.path, query), {
+    if (spec.auth === 'token' && !authToken) {
+      throw new ApiError(401, 'unauthorized');
+    }
+    const res = await fetchWithTimeout(withQuery(spec.path, query), {
       method: spec.method,
       headers: buildHeaders(spec, false),
       cache: 'no-store',
@@ -323,6 +353,9 @@ function uploadMultipart(
     });
   }
   return enqueue(async () => {
+    if (spec.auth === 'token' && !authToken) {
+      throw new ApiError(401, 'unauthorized');
+    }
     const url = withQuery(spec.path, query);
     const form = new FormData();
     form.append(fieldName, file, fileName);
@@ -366,6 +399,8 @@ function uploadMultipart(
           reject(new ApiError(xhr.status, code, retryAfterMs));
         };
         xhr.onerror = () => reject(new ApiError(0, 'network_error'));
+        xhr.onabort = () => reject(new ApiError(0, 'aborted'));
+        xhr.ontimeout = () => reject(new ApiError(0, 'timeout'));
         xhr.send(form);
       });
     }

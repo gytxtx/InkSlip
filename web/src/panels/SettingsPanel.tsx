@@ -41,9 +41,15 @@ interface SettingsPanelProps {
   onConfirm: (dialog: ConfirmState) => void;
 }
 
-function validateConfig(draft: PublicConfig, t: Messages): FieldErrors {
+function validateConfig(draft: PublicConfig, wifiPassword: string, t: Messages): FieldErrors {
   const errors: FieldErrors = {};
   for (const spec of CONFIG_FIELD_SPECS) {
+    if (spec.access === 'write_only' && spec.id === 'wifiPassword' && spec.maxLength !== undefined) {
+      if (utf8ByteLength(wifiPassword) > spec.maxLength) {
+        errors.wifiPassword = t.settings.invalidText(spec.maxLength);
+      }
+      continue;
+    }
     if (spec.access !== 'public') continue;
     const key = spec.id as keyof PublicConfig;
     const value = draft[key];
@@ -61,6 +67,22 @@ function validateConfig(draft: PublicConfig, t: Messages): FieldErrors {
     }
   }
   return errors;
+}
+
+function splitConfigPatch(patch: Record<string, unknown>, maxBytes = 480): ConfigPatch[] {
+  const chunks: ConfigPatch[] = [];
+  let current: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(patch)) {
+    const candidate = { ...current, [k]: v };
+    if (Object.keys(current).length > 0 && utf8ByteLength(JSON.stringify(candidate)) > maxBytes) {
+      chunks.push(current as ConfigPatch);
+      current = { [k]: v };
+    } else {
+      current = candidate;
+    }
+  }
+  if (Object.keys(current).length > 0) chunks.push(current as ConfigPatch);
+  return chunks;
 }
 
 export function SettingsPanel({
@@ -113,7 +135,7 @@ export function SettingsPanel({
     setDraft((prev) => ({ ...prev, [key]: value }));
   }
 
-  const errors = validateConfig(draft, t);
+  const errors = validateConfig(draft, wifiPassword, t);
   const errorCount = Object.keys(errors).length;
 
   const patch: Record<string, unknown> = {};
@@ -132,7 +154,9 @@ export function SettingsPanel({
     if (!canSave) return;
     setSaving(true);
     try {
-      await patchConfig(patch as ConfigPatch);
+      for (const chunk of splitConfigPatch(patch)) {
+        await patchConfig(chunk);
+      }
       setSaved(draft);
       setWifiPassword('');
       onConfigLoaded(draft);
@@ -184,8 +208,8 @@ export function SettingsPanel({
     try {
       await setActiveWifi(ssid);
       const cfg = await getConfig();
-      setSaved(cfg);
-      setDraft(cfg);
+      setSaved((prev) => ({ ...prev, wifiSsid: cfg.wifiSsid }));
+      setDraft((prev) => ({ ...prev, wifiSsid: cfg.wifiSsid }));
       onConfigLoaded(cfg);
       await loadSavedWifi();
       onToast(t.settings.savedWifiUsed, 'ok');
@@ -203,8 +227,8 @@ export function SettingsPanel({
         try {
           await forgetWifi(ssid);
           const cfg = await getConfig();
-          setSaved(cfg);
-          setDraft(cfg);
+          setSaved((prev) => ({ ...prev, wifiSsid: cfg.wifiSsid }));
+          setDraft((prev) => ({ ...prev, wifiSsid: cfg.wifiSsid }));
           onConfigLoaded(cfg);
           await loadSavedWifi();
           onToast(t.settings.savedWifiForgot, 'ok');
