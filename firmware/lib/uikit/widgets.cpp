@@ -1,6 +1,7 @@
 #include "widgets.h"
 #include "icons.h"
 #include "qr_code.h"
+#include "system_bar.h"
 #include "utf8.h"
 
 #include <cstring>
@@ -32,7 +33,18 @@ void ListView::configure(core::Rect area, uint16_t itemCount, int16_t rowHeight)
 core::Rect ListView::rowRect(uint16_t itemIndex) const {
     if (itemIndex < scrollTop_ || itemIndex >= scrollTop_ + visibleRows_) return {};
     const uint16_t row = static_cast<uint16_t>(itemIndex - scrollTop_);
-    return {area_.x, static_cast<int16_t>(area_.y + row * rowHeight_), area_.w, rowHeight_};
+    return {area_.x, static_cast<int16_t>(area_.y + row * rowHeight_), rowWidth(), rowHeight_};
+}
+
+int16_t ListView::rowWidth() const {
+    // Reserve a 3px scrollbar + 4px inner gap + right margin so the thumb's right edge aligns
+    // with SystemBar icons, list right values, and dividers on the same vertical margin line.
+    const int16_t reserve = showScrollbar() ? static_cast<int16_t>(7 + marginX()) : 0;
+    return static_cast<int16_t>(area_.w > reserve ? area_.w - reserve : area_.w);
+}
+
+int16_t ListView::marginX() const {
+    return compositor::SystemBar::marginXFor(area_);
 }
 
 FocusDelta ListView::setSelected(uint16_t index) {
@@ -82,7 +94,7 @@ void ListView::drawRow(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
 
-    const int16_t padX = area_.w >= 360 ? 10 : 6;
+    const int16_t padX = marginX();
     int16_t x = static_cast<int16_t>(rr.x + padX);
     const int16_t textY = static_cast<int16_t>(rr.y + (rr.h - 12) / 2);
 
@@ -92,7 +104,10 @@ void ListView::drawRow(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
         x = static_cast<int16_t>(x + 20);
     }
 
-    int16_t rightLimit = static_cast<int16_t>(rr.right() - padX);
+    // When the scrollbar is visible, rr is already narrowed so its right edge sits 4px left of
+    // the track; align right values, chevron, and divider flush with that row edge (one vertical line).
+    int16_t rightLimit = showScrollbar() ? static_cast<int16_t>(rr.right())
+                                         : static_cast<int16_t>(rr.right() - padX);
     if (item.chevron) {
         const int16_t cy = static_cast<int16_t>(rr.y + (rr.h - 16) / 2);
         canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rightLimit - 16), cy,
@@ -127,10 +142,12 @@ void ListView::drawRow(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
                               item.primary, ink);
     }
 
-    if (drawDivider && rr.w > padX * 2) {
+    const int16_t divRight = showScrollbar() ? static_cast<int16_t>(rr.right())
+                                             : static_cast<int16_t>(rr.right() - padX);
+    if (drawDivider && divRight > rr.x + padX) {
         canvas.drawDottedHLine(static_cast<int16_t>(rr.x + padX),
                                static_cast<int16_t>(rr.bottom() - 1),
-                               static_cast<int16_t>(rr.w - padX * 2), 3, true);
+                               static_cast<int16_t>(divRight - (rr.x + padX)), 3, true);
     }
     font.setTargetPixelSize(prevPx);
 }
@@ -138,7 +155,7 @@ void ListView::drawRow(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
 void ListView::drawScrollbar(gfx::Canvas& canvas, core::Rect track) const {
     if (track.empty() || count_ <= visibleRows_ || track.h < 12) return;
     canvas.fillRect(track, false);
-    const int16_t lineX = static_cast<int16_t>(track.x + track.w / 2);
+    const int16_t lineX = static_cast<int16_t>(track.x + 1);
     canvas.drawDottedVLine(lineX, track.y, track.h, 2, true);
 
     const int16_t thumbH = static_cast<int16_t>(
@@ -148,7 +165,7 @@ void ListView::drawScrollbar(gfx::Canvas& canvas, core::Rect track) const {
     const int16_t travel = static_cast<int16_t>(track.h - clampedH);
     const int16_t thumbY = static_cast<int16_t>(
         track.y + (maxScroll > 0u ? (static_cast<uint32_t>(travel) * scrollTop_) / maxScroll : 0u));
-    canvas.fillRect(static_cast<int16_t>(lineX - 1), thumbY, 3, clampedH, true);
+    canvas.fillRect(track.x, thumbY, 3, clampedH, true);
 }
 
 void TileGrid::configure(core::Rect area, uint16_t itemCount, int16_t minTileW, int16_t minTileH) {

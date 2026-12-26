@@ -227,7 +227,8 @@ void ActionSheet::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                                          itemIcons_[idx], 16, 16, ink);
             tx = static_cast<int16_t>(tx + 20);
         }
-        int16_t rightLimit = static_cast<int16_t>(rr.right() - 5);
+        int16_t rightLimit = showScroll ? static_cast<int16_t>(rr.right())
+                                        : static_cast<int16_t>(rr.right() - 5);
         const int16_t textY = static_cast<int16_t>(rr.y + (rr.h - 12) / 2);
         if (hints_[idx][0]) {
             const uint16_t hw = font.measureText(hints_[idx]);
@@ -342,7 +343,7 @@ void OptionPicker::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         }
 
         const int16_t tx = static_cast<int16_t>(radioX + 13);
-        const int16_t maxW = static_cast<int16_t>(rr.right() - 5 - tx);
+        const int16_t maxW = static_cast<int16_t>(rr.right() - (showScroll ? 0 : 5) - tx);
         if (maxW > 8) {
             font.drawTextEllipsis(canvas, tx, static_cast<int16_t>(rr.y + (rr.h - 12) / 2),
                                   static_cast<uint16_t>(maxW), options_[idx], ink);

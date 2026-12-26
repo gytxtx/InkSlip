@@ -634,6 +634,33 @@ void test_system_bar_network_badge_stays_complete() {
     verify_system_bar_network_badge_stays_complete<400, 300>();
 }
 
+void test_listview_scrollbar_aligns_with_right_margin() {
+    gfx::StaticFramebuffer<296, 128> fb;
+    auto canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    font.setTargetPixelSize(12);
+    uikit::ListView list;
+    list.configure({0, 18, 296, 110}, 20, 21);
+
+    canvas.clear(true);
+    list.render(canvas, font, canvas.bounds(), [&](uint16_t) {
+        return uikit::ListItemView{"Item", nullptr, nullptr, false, false};
+    });
+
+    // Margin is 6px on 296px: scrollbar track spans [287, 290), thumb's rightmost black column is 289.
+    // Row rect ends at 283 (4px gap before track); right text/divider align flush with row right.
+    int16_t maxThumbX = -1;
+    for (int16_t y = list.area().y; y < list.area().bottom(); ++y) {
+        for (int16_t x = list.rowRect(0).right(); x < 296; ++x) {
+            if (canvas.getPixel(x, y) && x > maxThumbX) maxThumbX = x;
+        }
+    }
+    TEST_ASSERT_EQUAL_INT16(289, maxThumbX);
+    // Row damage width must match rendered row width so partial updates never leave stale right strips.
+    TEST_ASSERT_EQUAL_INT16(283, list.rowRect(0).w);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_refresh_scheduler_keeps_partial_damage_and_periodic_clean);
@@ -645,6 +672,7 @@ int main() {
     RUN_TEST(test_listview_configure_clamps_scroll_when_count_shrinks);
     RUN_TEST(test_tilegrid_adapts_to_both_viewports);
     RUN_TEST(test_listview_chevron_aligns_with_row_right_margin);
+    RUN_TEST(test_listview_scrollbar_aligns_with_right_margin);
     RUN_TEST(test_standard_dialogs_and_overlay_slot_budget);
     RUN_TEST(test_partial_redraw_matches_full_redraw_byte_for_byte_and_flush_recovery);
     RUN_TEST(test_async_panel_busy_completion_and_timeout_recovery);

@@ -42,8 +42,7 @@ public:
     void render(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect damage,
                 FetchFn&& fetchItem) const {
         if (area_.empty() || !area_.intersects(damage)) return;
-        const bool showScroll = count_ > visibleRows_;
-        const int16_t contentW = showScroll ? static_cast<int16_t>(area_.w - 8) : area_.w;
+        const int16_t contentW = rowWidth();
 
         for (uint16_t row = 0; row < visibleRows_; ++row) {
             const uint16_t idx = static_cast<uint16_t>(scrollTop_ + row);
@@ -57,14 +56,18 @@ public:
             drawRow(canvas, font, rr, item, focused, drawDivider);
         }
 
-        if (showScroll) {
+        if (showScrollbar()) {
             const int16_t trackH = area_.h > 4 ? static_cast<int16_t>(area_.h - 4) : area_.h;
-            drawScrollbar(canvas, {static_cast<int16_t>(area_.right() - 6),
-                                   static_cast<int16_t>(area_.y + 2), 4, trackH});
+            // Track right edge sits flush on the shared right margin line (3px thumb: x .. x+3).
+            drawScrollbar(canvas, {static_cast<int16_t>(area_.right() - marginX() - 3),
+                                   static_cast<int16_t>(area_.y + 2), 3, trackH});
         }
     }
 
 private:
+    bool showScrollbar() const { return count_ > visibleRows_; }
+    int16_t rowWidth() const;
+    int16_t marginX() const;
     void drawRow(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect rr,
                  const ListItemView& item, bool focused, bool drawDivider) const;
     void drawScrollbar(gfx::Canvas& canvas, core::Rect track) const;
