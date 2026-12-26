@@ -661,6 +661,64 @@ void test_listview_scrollbar_aligns_with_right_margin() {
     TEST_ASSERT_EQUAL_INT16(283, list.rowRect(0).w);
 }
 
+void test_modal_list_and_header_align_with_shared_margins() {
+    gfx::StaticFramebuffer<296, 128> fb;
+    auto canvas = fb.makeCanvas();
+    gfx::EmergencyFont emergency;
+    gfx::FontRenderer font(&emergency);
+    const core::Rect vp = canvas.bounds();
+
+    // 1. Scrollable OptionPicker: scrollbar thumb right edge aligns with frame.right() - 8
+    //    and radio indicator left edge aligns with frame.x + 8 (same vertical line as title).
+    const char* opts[] = {"A", "B", "C", "D", "E", "F"};
+    uikit::OptionPicker picker(1u, "Pick", opts, 6u, 0u);
+    const core::Rect outer = picker.bounds(vp);
+    const core::Rect frame = outer.inset(3);
+    canvas.clear(true);
+    picker.render(canvas, font, vp, vp);
+
+    const int16_t bodyTop = static_cast<int16_t>(frame.y + 26);
+    int16_t maxThumbX = -1;
+    for (int16_t y = bodyTop; y < frame.bottom() - 4; ++y) {
+        for (int16_t x = static_cast<int16_t>(frame.right() - 12); x < frame.right() - 2; ++x) {
+            if (canvas.getPixel(x, y) && x > maxThumbX) maxThumbX = x;
+        }
+    }
+    // 3px thumb spans [frame.right() - 11, frame.right() - 8) -> rightmost black pixel is frame.right() - 9.
+    TEST_ASSERT_EQUAL_INT16(static_cast<int16_t>(frame.right() - 9), maxThumbX);
+
+    // Unfocused row 1 radio box starts at frame.x + 8.
+    const int16_t row1Y = static_cast<int16_t>(bodyTop + 18);
+    int16_t minRadioX = frame.right();
+    for (int16_t y = row1Y; y < row1Y + 18; ++y) {
+        for (int16_t x = static_cast<int16_t>(frame.x + 4); x < static_cast<int16_t>(frame.x + 16); ++x) {
+            if (canvas.getPixel(x, y) && x < minRadioX) minRadioX = x;
+        }
+    }
+    TEST_ASSERT_EQUAL_INT16(static_cast<int16_t>(frame.x + 8), minRadioX);
+
+    // 2. Shared drawHeaderBar divider matches SystemBar marginX on 296x128 (6px inset).
+    canvas.clear(true);
+    uikit::drawHeaderBar(canvas, font, vp, "TOC", "1/8");
+    const int16_t divY = static_cast<int16_t>(compositor::SystemBar::heightFor(vp) - 2);
+    TEST_ASSERT_FALSE(canvas.getPixel(5, divY));
+    TEST_ASSERT_TRUE(canvas.getPixel(6, divY));
+    TEST_ASSERT_TRUE(canvas.getPixel(289, divY));
+    TEST_ASSERT_FALSE(canvas.getPixel(290, divY));
+
+    // 3. Shared drawEmptyState draws centered icon + text inside content rect without overflow.
+    canvas.clear(true);
+    const core::Rect content{0, 18, 296, 110};
+    uikit::drawEmptyState(canvas, font, content, gfx::icons::kFolder24, "Empty", "Back");
+    uint32_t ink = 0;
+    for (int16_t y = content.y; y < content.bottom(); ++y) {
+        for (int16_t x = content.x; x < content.right(); ++x) {
+            if (canvas.getPixel(x, y)) ++ink;
+        }
+    }
+    TEST_ASSERT_GREATER_THAN_UINT32(80u, ink);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_refresh_scheduler_keeps_partial_damage_and_periodic_clean);
@@ -673,6 +731,7 @@ int main() {
     RUN_TEST(test_tilegrid_adapts_to_both_viewports);
     RUN_TEST(test_listview_chevron_aligns_with_row_right_margin);
     RUN_TEST(test_listview_scrollbar_aligns_with_right_margin);
+    RUN_TEST(test_modal_list_and_header_align_with_shared_margins);
     RUN_TEST(test_standard_dialogs_and_overlay_slot_budget);
     RUN_TEST(test_partial_redraw_matches_full_redraw_byte_for_byte_and_flush_recovery);
     RUN_TEST(test_async_panel_busy_completion_and_timeout_recovery);

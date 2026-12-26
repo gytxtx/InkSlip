@@ -205,7 +205,7 @@ void ClockScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     canvas.drawVLine(splitX, static_cast<int16_t>(content.y + 6),
                      static_cast<int16_t>(content.h - 12), true);
 
-    const int16_t rightX = static_cast<int16_t>(splitX + (large ? 12 : 7));
+    const int16_t rightX = static_cast<int16_t>(splitX + marginX);
     const int16_t rightEnd = static_cast<int16_t>(viewport.w - marginX);
     const int16_t midY = static_cast<int16_t>(content.y + content.h / 2);
     const uint8_t medH = gfx::displayNumeralsHeight(gfx::DisplayNumeralSize::kMedium);
@@ -363,16 +363,17 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         } else {
             std::snprintf(line1, sizeof(line1), "%.36s", w.city);
         }
-        const int16_t leftW = static_cast<int16_t>(splitX - marginX - 6);
+        const int16_t leftW = static_cast<int16_t>(splitX - marginX * 2);
         font.drawTextEllipsis(canvas, marginX, static_cast<int16_t>(curY + (large ? 40 : 32)),
                               static_cast<uint16_t>(leftW > 8 ? leftW : 8), line1, true);
 
         char line2[40]{};
         if (w.minTenths != services::WeatherSnapshot::kTempUnset &&
             w.maxTenths != services::WeatherSnapshot::kTempUnset) {
-            std::snprintf(line2, sizeof(line2), "%d/%d" "\xC2\xB0" "C",
+            std::snprintf(line2, sizeof(line2), "%d/%d%s",
                           services::WeatherStore::roundTenths(w.minTenths),
-                          services::WeatherStore::roundTenths(w.maxTenths));
+                          services::WeatherStore::roundTenths(w.maxTenths),
+                          uikit::kUnitCelsius);
             if (w.humidityPct <= 100u) {
                 char humiPart[16];
                 std::snprintf(humiPart, sizeof(humiPart), "  %u%%", static_cast<unsigned>(w.humidityPct));
@@ -392,7 +393,7 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                          static_cast<int16_t>(upperH - 12), true);
 
         // Right 3-day forecast rows
-        const int16_t rx = static_cast<int16_t>(splitX + (large ? 10 : 6));
+        const int16_t rx = static_cast<int16_t>(splitX + marginX);
         const int16_t rightEnd = static_cast<int16_t>(viewport.w - marginX);
         if (w.forecastCount == 0u) {
             font.drawTextEllipsis(canvas, rx, static_cast<int16_t>(top + upperH / 2 - 6),
@@ -414,8 +415,9 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                                              weatherIconByCode(w.dayCondCodes[i], false),
                                              16, 16, true);
                 char rangeBuf[16];
-                std::snprintf(rangeBuf, sizeof(rangeBuf), "%d/%d" "\xC2\xB0" "C",
-                              static_cast<int>(w.days[i].lowC), static_cast<int>(w.days[i].highC));
+                std::snprintf(rangeBuf, sizeof(rangeBuf), "%d/%d%s",
+                              static_cast<int>(w.days[i].lowC), static_cast<int>(w.days[i].highC),
+                              uikit::kUnitCelsius);
                 const uint16_t rw = font.measureText(rangeBuf);
                 const int16_t rangeX = static_cast<int16_t>(rightEnd - static_cast<int16_t>(rw));
                 font.drawText(canvas, rangeX, textY, rangeBuf, true);
@@ -455,9 +457,10 @@ void WeatherScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 
     char inBuf[64];
     if (state_ && state_->indoorValid) {
-        std::snprintf(inBuf, sizeof(inBuf), "%s %.1f" "\xC2\xB0" "C  %.0f%%",
+        std::snprintf(inBuf, sizeof(inBuf), "%s %.1f%s  %.0f%%",
                       tr(lang, StrId::kClockIndoor),
                       static_cast<double>(state_->indoorTempC),
+                      uikit::kUnitCelsius,
                       static_cast<double>(state_->indoorHumiPct));
     } else {
         std::snprintf(inBuf, sizeof(inBuf), "%s --", tr(lang, StrId::kClockIndoor));
@@ -532,21 +535,18 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 
     const int16_t maxQrW = static_cast<int16_t>((viewport.w * 40) / 100);
     const int16_t qrSide = content.h < maxQrW ? content.h : maxQrW;
-    const int16_t divX = static_cast<int16_t>(viewport.w - qrSide - 4);
-    const core::Rect qrArea{static_cast<int16_t>(divX + 2), content.y, qrSide, content.h};
+    const int16_t divX = static_cast<int16_t>(viewport.w - marginX - qrSide - marginX);
+    const core::Rect qrArea{static_cast<int16_t>(divX + marginX), content.y, qrSide, content.h};
 
     if (const runtime::TransferWorkspace* ws = workspace()) {
         if (ws->staConnecting) {
-            const uint8_t prev = font.pixelSize();
-            font.setTargetPixelSize(12);
-            font.drawTextCentered(canvas, content.x, content.y + content.h / 2 - 6, content.w,
-                                  tr(lang, StrId::kTransferConnecting), true);
-            font.setTargetPixelSize(prev);
+            uikit::drawEmptyState(canvas, font, content, nullptr,
+                                  tr(lang, StrId::kTransferConnecting));
             return;
         }
         // Vertical 1px divider separating left info from right QR zone (ADR-0022).
-        canvas.drawVLine(divX, static_cast<int16_t>(content.y + 4),
-                         static_cast<int16_t>(content.h - 8), true);
+        canvas.drawVLine(divX, static_cast<int16_t>(content.y + 6),
+                         static_cast<int16_t>(content.h - 12), true);
 
         char payload[96];
         if (showWifiQr_ && ws->isApMode) {
@@ -558,7 +558,7 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         const char* qrCaption = large ? (showWifiQr_ && ws->isApMode ? "Wi-Fi" : "Web") : nullptr;
         uikit::drawQrCard(canvas, font, qrArea, payload, qrCaption, invertQr);
 
-        const uint16_t infoW = static_cast<uint16_t>(divX > marginX + 16 ? divX - marginX - 6 : 16);
+        const uint16_t infoW = static_cast<uint16_t>(divX > marginX * 2 + 16 ? divX - marginX * 2 : 16);
         const uint8_t prevPx = font.pixelSize();
         font.setTargetPixelSize(12);
 
@@ -567,7 +567,8 @@ void TransferScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         const int16_t badgeH = large ? 22 : 18;
         const int16_t medH = static_cast<int16_t>(
             gfx::displayNumeralsHeight(gfx::DisplayNumeralSize::kMedium));
-        const int16_t infoBlockH = static_cast<int16_t>(badgeH + (large ? 14 : 6) + 15 + (large ? 26 : 18) + medH);
+        const int16_t infoBlockH = static_cast<int16_t>(
+            badgeH + (large ? 14 : 6) + (large ? 22 : 15) + (large ? 26 : 18) + (large ? 16 : 0) + medH);
         const int16_t bandBottom = static_cast<int16_t>(viewport.h - (large ? 34 : 24));
         const int16_t availableInfoH = static_cast<int16_t>(bandBottom - content.y);
         const int16_t infoOffsetY = availableInfoH > infoBlockH ? (availableInfoH - infoBlockH) / 2 : 0;
@@ -951,7 +952,7 @@ void SettingsScreen::enterInfoPage(uint8_t page, runtime::ScreenContext& ctx) {
 void SettingsScreen::syncList(core::Rect viewport) {
     lastViewport_ = viewport;
     const int16_t top = compositor::SystemBar::heightFor(viewport);
-    const int16_t rowH = viewport.h >= 200 ? 24 : 21;
+    const int16_t rowH = uikit::ListView::defaultRowHeightFor(viewport);
     list_.configure({0, top, viewport.w, static_cast<int16_t>(viewport.h - top)},
                     activeItemCount(), rowH);
 }
@@ -1059,43 +1060,29 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                 }
                 break;
             case kDlgExternalFont:
+            case kDlgUiFont: {
+                char* targetPath = (ev.data.dialog.requestId == kDlgExternalFont)
+                                       ? ctx.config.readingFontPath
+                                       : ctx.config.uiFontPath;
+                const size_t targetCap = sizeof(ctx.config.readingFontPath);
                 if (v == 0) {
-                    ctx.config.readingFontPath[0] = '\0';
-                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                    targetPath[0] = '\0';
+                    save();
                 } else if (v > 0) {
                     char picked[sizeof(ctx.config.readingFontPath)]{};
-                    visitExternalFontCandidates(ctx.vfs, ctx.sdStorage, ctx.config.readingFontPath,
+                    visitExternalFontCandidates(ctx.vfs, ctx.sdStorage, targetPath,
                                                 [&](uint8_t idx, const char* path) {
                                                     if (static_cast<int16_t>(idx) == v) {
                                                         std::snprintf(picked, sizeof(picked), "%s", path);
                                                     }
                                                 });
                     if (picked[0] != '\0') {
-                        std::snprintf(ctx.config.readingFontPath, sizeof(ctx.config.readingFontPath),
-                                      "%s", picked);
-                        ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
+                        std::snprintf(targetPath, targetCap, "%s", picked);
+                        save();
                     }
                 }
                 break;
-            case kDlgUiFont:
-                if (v == 0) {
-                    ctx.config.uiFontPath[0] = '\0';
-                    ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
-                } else if (v > 0) {
-                    char picked[sizeof(ctx.config.uiFontPath)]{};
-                    visitExternalFontCandidates(ctx.vfs, ctx.sdStorage, ctx.config.uiFontPath,
-                                                [&](uint8_t idx, const char* path) {
-                                                    if (static_cast<int16_t>(idx) == v) {
-                                                        std::snprintf(picked, sizeof(picked), "%s", path);
-                                                    }
-                                                });
-                    if (picked[0] != '\0') {
-                        std::snprintf(ctx.config.uiFontPath, sizeof(ctx.config.uiFontPath),
-                                      "%s", picked);
-                        ctx.commands.push(core::Command::simple(core::CommandType::kSaveConfig));
-                    }
-                }
-                break;
+            }
             case kDlgFullCleanEvery:
                 if (v >= 1 && v <= 100) {
                     ctx.config.fullCleanIntervalPages = static_cast<uint16_t>(v);
@@ -1261,32 +1248,10 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                         kDlgFontSize, tr(lang, StrId::kSettingsFontSize), sizes, 6u, cur));
                     break;
                 }
-                case SettingId::kExternalFont: {
-                    char optBuf[uikit::OptionPicker::kMaxOptions][20]{};
-                    const char* opts[uikit::OptionPicker::kMaxOptions]{};
-                    std::snprintf(optBuf[0], sizeof(optBuf[0]), "%s",
-                                  tr(lang, StrId::kSettingsFontDefault));
-                    opts[0] = optBuf[0];
-                    uint8_t count = 1u;
-                    uint8_t cur = 0u;
-                    visitExternalFontCandidates(ctx.vfs, ctx.sdStorage, ctx.config.readingFontPath,
-                                                [&](uint8_t idx, const char* path) {
-                                                    if (idx < uikit::OptionPicker::kMaxOptions) {
-                                                        std::snprintf(optBuf[idx], sizeof(optBuf[idx]),
-                                                                      "%s", vfs::baseName(path));
-                                                        opts[idx] = optBuf[idx];
-                                                        if (ctx.config.readingFontPath[0] != '\0' &&
-                                                            std::strcmp(ctx.config.readingFontPath, path) == 0) {
-                                                            cur = idx;
-                                                        }
-                                                        if (idx + 1u > count) count = static_cast<uint8_t>(idx + 1u);
-                                                    }
-                                                });
-                    ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::OptionPicker>(
-                        kDlgExternalFont, tr(lang, StrId::kSettingsFont), opts, count, cur));
-                    break;
-                }
+                case SettingId::kExternalFont:
                 case SettingId::kUiFont: {
+                    const bool isReading = (settingAt(list_.selected()) == SettingId::kExternalFont);
+                    const char* activePath = isReading ? ctx.config.readingFontPath : ctx.config.uiFontPath;
                     char optBuf[uikit::OptionPicker::kMaxOptions][20]{};
                     const char* opts[uikit::OptionPicker::kMaxOptions]{};
                     std::snprintf(optBuf[0], sizeof(optBuf[0]), "%s",
@@ -1294,21 +1259,23 @@ void SettingsScreen::onEvent(const core::Event& ev, runtime::ScreenContext& ctx)
                     opts[0] = optBuf[0];
                     uint8_t count = 1u;
                     uint8_t cur = 0u;
-                    visitExternalFontCandidates(ctx.vfs, ctx.sdStorage, ctx.config.uiFontPath,
+                    visitExternalFontCandidates(ctx.vfs, ctx.sdStorage, activePath,
                                                 [&](uint8_t idx, const char* path) {
                                                     if (idx < uikit::OptionPicker::kMaxOptions) {
                                                         std::snprintf(optBuf[idx], sizeof(optBuf[idx]),
                                                                       "%s", vfs::baseName(path));
                                                         opts[idx] = optBuf[idx];
-                                                        if (ctx.config.uiFontPath[0] != '\0' &&
-                                                            std::strcmp(ctx.config.uiFontPath, path) == 0) {
+                                                        if (activePath[0] != '\0' &&
+                                                            std::strcmp(activePath, path) == 0) {
                                                             cur = idx;
                                                         }
                                                         if (idx + 1u > count) count = static_cast<uint8_t>(idx + 1u);
                                                     }
                                                 });
                     ctx.compositor.setOverlay(ctx.overlaySlot.emplace<uikit::OptionPicker>(
-                        kDlgUiFont, tr(lang, StrId::kSettingsUiFont), opts, count, cur));
+                        isReading ? kDlgExternalFont : kDlgUiFont,
+                        tr(lang, isReading ? StrId::kSettingsFont : StrId::kSettingsUiFont),
+                        opts, count, cur));
                     break;
                 }
                 case SettingId::kLayout: {

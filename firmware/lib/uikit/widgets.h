@@ -4,6 +4,7 @@
 #include <cstdint>
 #include "canvas.h"
 #include "font_renderer.h"
+#include "system_bar.h"
 #include "types.h"
 
 namespace uikit {
@@ -26,6 +27,10 @@ struct ListItemView {
 // Scrollable viewport-agnostic list widget with focus-row local dirty rects and auto scrollbar.
 class ListView {
 public:
+    static int16_t defaultRowHeightFor(core::Rect viewport) {
+        return viewport.h >= 200 ? 24 : 21;
+    }
+
     void configure(core::Rect area, uint16_t itemCount, int16_t rowHeight = 20);
 
     uint16_t count() const { return count_; }
@@ -130,9 +135,20 @@ void drawQrCard(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect a
                 const char* payload, const char* caption = nullptr,
                 bool invertForDarkMode = false);
 
-// Bottom key-hint bar using ASCII spacing.
-void drawKeyHintBar(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect bar,
-                    const char* hintText);
+// Shared vertical dotted-track + 3px crisp thumb scrollbar used by ListView and modal lists.
+void drawScrollbar(gfx::Canvas& canvas, core::Rect track, uint16_t total, uint16_t visible,
+                   uint16_t scrollTop, int16_t minThumbH = 10);
+
+// Shared top header bar (SystemBar height, marginX-aligned title, optional right text or battery,
+// and inset 1px divider). Used by Reader subviews and Standby screens.
+void drawHeaderBar(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect viewport,
+                   const char* title, const char* rightText = nullptr,
+                   const compositor::BatteryIndicator* battery = nullptr);
+
+// Centered empty/status state block (optional 24x24 Lucide icon + title + optional subtitle)
+// clamped to SystemBar::marginXFor(area).
+void drawEmptyState(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect area,
+                    const uint8_t* icon24Pgm, const char* title, const char* subtitle = nullptr);
 
 // Wrapped multi-line UTF-8 text block inside any Rect. Returns number of drawn lines.
 uint16_t drawTextBlock(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect area,

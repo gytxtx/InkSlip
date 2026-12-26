@@ -10,6 +10,8 @@ namespace {
 
 constexpr int16_t kModalMoat = 3;
 constexpr int16_t kHeaderDivY = 22;
+constexpr int16_t kDialogPadX = 8;
+constexpr int16_t kRowFrameInset = 4;
 
 // Returns the outer bounds INCLUDING the 3px white moat so Compositor damage & dismissal
 // stay byte-for-byte identical between partial and full redraws (ADR-0008, ADR-0022).
@@ -44,7 +46,7 @@ core::Rect drawDialogFrame(gfx::Canvas& canvas, const gfx::FontRenderer& font, c
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
 
-    int16_t rightLimit = static_cast<int16_t>(frame.right() - 8);
+    int16_t rightLimit = static_cast<int16_t>(frame.right() - kDialogPadX);
     if (rightTag && rightTag[0]) {
         const uint16_t rw = font.measureText(rightTag);
         const int16_t rx = static_cast<int16_t>(rightLimit - static_cast<int16_t>(rw));
@@ -54,7 +56,7 @@ core::Rect drawDialogFrame(gfx::Canvas& canvas, const gfx::FontRenderer& font, c
         }
     }
 
-    int16_t tx = static_cast<int16_t>(frame.x + 8);
+    int16_t tx = static_cast<int16_t>(frame.x + kDialogPadX);
     if (titleIcon16Pgm) {
         canvas.drawBitmap1BppProgmem(tx, static_cast<int16_t>(frame.y + 4), titleIcon16Pgm, 16, 16, true);
         tx = static_cast<int16_t>(tx + 20);
@@ -73,18 +75,56 @@ core::Rect drawDialogFrame(gfx::Canvas& canvas, const gfx::FontRenderer& font, c
     return frame;
 }
 
-void drawModalScrollbar(gfx::Canvas& canvas, core::Rect track, uint8_t total,
-                        uint8_t visible, uint8_t scrollTop) {
-    if (track.empty() || total <= visible || track.h < 10) return;
-    const int16_t lineX = static_cast<int16_t>(track.x + track.w / 2);
-    canvas.drawDottedVLine(lineX, track.y, track.h, 2, true);
-    const int16_t thumbH = static_cast<int16_t>((static_cast<uint16_t>(track.h) * visible) / total);
-    const int16_t clampedH = thumbH < 8 ? 8 : (thumbH > track.h ? track.h : thumbH);
-    const uint8_t maxScroll = static_cast<uint8_t>(total - visible);
-    const int16_t travel = static_cast<int16_t>(track.h - clampedH);
-    const int16_t thumbY = static_cast<int16_t>(
-        track.y + (maxScroll > 0u ? (static_cast<uint16_t>(travel) * scrollTop) / maxScroll : 0u));
-    canvas.fillRect(static_cast<int16_t>(lineX - 1), thumbY, 3, clampedH, true);
+struct ModalListLayout {
+    core::Rect frame{};
+    core::Rect scrollTrack{};
+    int16_t bodyY = 0;
+    int16_t rowX = 0;
+    int16_t rowW = 0;
+    int16_t contentLeft = 0;
+    int16_t contentRight = 0;
+    uint8_t maxVis = 1;
+    bool showScroll = false;
+};
+
+// Shared scrollable modal chrome used by ActionSheet and OptionPicker.
+// Aligns row content and scrollbar right edge with the dialog header's kDialogPadX vertical grid.
+ModalListLayout prepareModalList(gfx::Canvas& canvas, const gfx::FontRenderer& font,
+                                 core::Rect outer, const char* title, const uint8_t* titleIcon,
+                                 int16_t rowH, uint8_t count, uint8_t selected, uint8_t& scrollTop) {
+    ModalListLayout ml{};
+    const core::Rect innerPreview = outer.inset(kModalMoat);
+    ml.bodyY = static_cast<int16_t>(innerPreview.y + kHeaderDivY + 4);
+    const int16_t availH = static_cast<int16_t>(innerPreview.bottom() - 4 - ml.bodyY);
+    ml.maxVis = static_cast<uint8_t>(availH / rowH > 0 ? availH / rowH : 1);
+    ml.showScroll = count > ml.maxVis;
+
+    char countTag[12]{};
+    if (ml.showScroll) {
+        std::snprintf(countTag, sizeof(countTag), "%u/%u",
+                      static_cast<unsigned>(selected + 1u), static_cast<unsigned>(count));
+    }
+    ml.frame = drawDialogFrame(canvas, font, outer, title, titleIcon,
+                               ml.showScroll ? countTag : nullptr);
+
+    if (selected < scrollTop) scrollTop = selected;
+    if (selected >= scrollTop + ml.maxVis) scrollTop = static_cast<uint8_t>(selected - ml.maxVis + 1u);
+
+    ml.rowX = static_cast<int16_t>(ml.frame.x + kRowFrameInset);
+    ml.contentLeft = static_cast<int16_t>(ml.frame.x + kDialogPadX);
+    if (ml.showScroll) {
+        // 3px scrollbar thumb sits flush on frame.right() - kDialogPadX, matching header rightTag.
+        const int16_t trackX = static_cast<int16_t>(ml.frame.right() - kDialogPadX - 3);
+        ml.scrollTrack = {trackX, ml.bodyY, 3, static_cast<int16_t>(ml.maxVis * rowH)};
+        const int16_t rowRight = static_cast<int16_t>(trackX - 3);
+        ml.rowW = static_cast<int16_t>(rowRight > ml.rowX ? rowRight - ml.rowX : 1);
+        ml.contentRight = static_cast<int16_t>(rowRight - 2);
+    } else {
+        const int16_t rowRight = static_cast<int16_t>(ml.frame.right() - kRowFrameInset);
+        ml.rowW = static_cast<int16_t>(rowRight > ml.rowX ? rowRight - ml.rowX : 1);
+        ml.contentRight = static_cast<int16_t>(ml.frame.right() - kDialogPadX);
+    }
+    return ml;
 }
 
 void drawButton(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect r,
@@ -134,10 +174,11 @@ void ConfirmDialog::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     drawTextBlock(canvas, font, body, message_, true, large ? 4 : 3);
     font.setTargetPixelSize(prevPx);
 
-    const int16_t btnW = static_cast<int16_t>((frame.w - 24) / 2);
-    drawButton(canvas, font, {static_cast<int16_t>(frame.x + 8), btnY, btnW, btnH},
+    const int16_t btnW = static_cast<int16_t>((frame.w - kDialogPadX * 3) / 2);
+    drawButton(canvas, font, {static_cast<int16_t>(frame.x + kDialogPadX), btnY, btnW, btnH},
                cancelLabel_, !focusConfirm_);
-    drawButton(canvas, font, {static_cast<int16_t>(frame.x + 16 + btnW), btnY, btnW, btnH},
+    drawButton(canvas, font,
+               {static_cast<int16_t>(frame.right() - kDialogPadX - btnW), btnY, btnW, btnH},
                okLabel_, focusConfirm_);
 }
 
@@ -191,44 +232,26 @@ core::Rect ActionSheet::bounds(core::Rect viewport) const {
 
 void ActionSheet::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                          core::Rect viewport, core::Rect /*damage*/) {
-    const core::Rect outer = bounds(viewport);
-    const core::Rect innerPreview = outer.inset(kModalMoat);
     const int16_t rowH = viewport.h >= 200 ? 22 : 20;
-    const int16_t bodyY = static_cast<int16_t>(innerPreview.y + kHeaderDivY + 4);
-    const int16_t availH = static_cast<int16_t>(innerPreview.bottom() - 4 - bodyY);
-    const uint8_t maxVis = static_cast<uint8_t>(availH / rowH > 0 ? availH / rowH : 1);
-    const bool showScroll = count_ > maxVis;
-
-    char countTag[12]{};
-    if (showScroll) {
-        std::snprintf(countTag, sizeof(countTag), "%u/%u",
-                      static_cast<unsigned>(selected_ + 1u), static_cast<unsigned>(count_));
-    }
-    const core::Rect frame = drawDialogFrame(canvas, font, outer, title_, titleIcon_,
-                                             showScroll ? countTag : nullptr);
+    const ModalListLayout ml = prepareModalList(canvas, font, bounds(viewport), title_, titleIcon_,
+                                                rowH, count_, selected_, scrollTop_);
 
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
-    if (selected_ < scrollTop_) scrollTop_ = selected_;
-    if (selected_ >= scrollTop_ + maxVis) scrollTop_ = static_cast<uint8_t>(selected_ - maxVis + 1u);
-
-    const int16_t rowW = static_cast<int16_t>(frame.w - (showScroll ? 16 : 10));
-    for (uint8_t row = 0; row < maxVis && (scrollTop_ + row) < count_; ++row) {
+    for (uint8_t row = 0; row < ml.maxVis && (scrollTop_ + row) < count_; ++row) {
         const uint8_t idx = static_cast<uint8_t>(scrollTop_ + row);
-        const core::Rect rr{static_cast<int16_t>(frame.x + 5),
-                            static_cast<int16_t>(bodyY + row * rowH), rowW, rowH};
+        const core::Rect rr{ml.rowX, static_cast<int16_t>(ml.bodyY + row * rowH), ml.rowW, rowH};
         const bool focused = (idx == selected_);
         const bool ink = !focused;
         canvas.fillRect(rr, focused);
 
-        int16_t tx = static_cast<int16_t>(rr.x + 5);
+        int16_t tx = ml.contentLeft;
         if (itemIcons_[idx]) {
             canvas.drawBitmap1BppProgmem(tx, static_cast<int16_t>(rr.y + (rr.h - 16) / 2),
                                          itemIcons_[idx], 16, 16, ink);
             tx = static_cast<int16_t>(tx + 20);
         }
-        int16_t rightLimit = showScroll ? static_cast<int16_t>(rr.right())
-                                        : static_cast<int16_t>(rr.right() - 5);
+        int16_t rightLimit = ml.contentRight;
         const int16_t textY = static_cast<int16_t>(rr.y + (rr.h - 12) / 2);
         if (hints_[idx][0]) {
             const uint16_t hw = font.measureText(hints_[idx]);
@@ -243,11 +266,8 @@ void ActionSheet::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                                   items_[idx], ink);
         }
     }
-    if (showScroll) {
-        drawModalScrollbar(canvas,
-                           {static_cast<int16_t>(frame.right() - 9), bodyY, 4,
-                            static_cast<int16_t>(maxVis * rowH)},
-                           count_, maxVis, scrollTop_);
+    if (ml.showScroll) {
+        uikit::drawScrollbar(canvas, ml.scrollTrack, count_, ml.maxVis, scrollTop_, 8);
     }
     font.setTargetPixelSize(prevPx);
 }
@@ -303,38 +323,21 @@ core::Rect OptionPicker::bounds(core::Rect viewport) const {
 
 void OptionPicker::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                           core::Rect viewport, core::Rect /*damage*/) {
-    const core::Rect outer = bounds(viewport);
-    const core::Rect innerPreview = outer.inset(kModalMoat);
     const int16_t rowH = viewport.h >= 200 ? 20 : 18;
-    const int16_t bodyY = static_cast<int16_t>(innerPreview.y + kHeaderDivY + 4);
-    const int16_t availH = static_cast<int16_t>(innerPreview.bottom() - 4 - bodyY);
-    const uint8_t maxVis = static_cast<uint8_t>(availH / rowH > 0 ? availH / rowH : 1);
-    const bool showScroll = count_ > maxVis;
-
-    char countTag[12]{};
-    if (showScroll) {
-        std::snprintf(countTag, sizeof(countTag), "%u/%u",
-                      static_cast<unsigned>(selected_ + 1u), static_cast<unsigned>(count_));
-    }
-    const core::Rect frame = drawDialogFrame(canvas, font, outer, title_, nullptr,
-                                             showScroll ? countTag : nullptr);
+    const ModalListLayout ml = prepareModalList(canvas, font, bounds(viewport), title_, nullptr,
+                                                rowH, count_, selected_, scrollTop_);
 
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
-    if (selected_ < scrollTop_) scrollTop_ = selected_;
-    if (selected_ >= scrollTop_ + maxVis) scrollTop_ = static_cast<uint8_t>(selected_ - maxVis + 1u);
-
-    const int16_t rowW = static_cast<int16_t>(frame.w - (showScroll ? 16 : 10));
-    for (uint8_t row = 0; row < maxVis && (scrollTop_ + row) < count_; ++row) {
+    for (uint8_t row = 0; row < ml.maxVis && (scrollTop_ + row) < count_; ++row) {
         const uint8_t idx = static_cast<uint8_t>(scrollTop_ + row);
-        const core::Rect rr{static_cast<int16_t>(frame.x + 5),
-                            static_cast<int16_t>(bodyY + row * rowH), rowW, rowH};
+        const core::Rect rr{ml.rowX, static_cast<int16_t>(ml.bodyY + row * rowH), ml.rowW, rowH};
         const bool focused = (idx == selected_);
         const bool ink = !focused;
         canvas.fillRect(rr, focused);
 
-        // Crisp 0px geometric 8x8 radio indicator (hollow = inactive, 4x4 core = active).
-        const int16_t radioX = static_cast<int16_t>(rr.x + 6);
+        // Crisp 0px geometric 8x8 radio indicator aligned with the dialog title margin.
+        const int16_t radioX = ml.contentLeft;
         const int16_t radioY = static_cast<int16_t>(rr.y + (rr.h - 8) / 2);
         canvas.drawRect(radioX, radioY, 8, 8, ink);
         if (idx == active_) {
@@ -343,17 +346,14 @@ void OptionPicker::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
         }
 
         const int16_t tx = static_cast<int16_t>(radioX + 13);
-        const int16_t maxW = static_cast<int16_t>(rr.right() - (showScroll ? 0 : 5) - tx);
+        const int16_t maxW = static_cast<int16_t>(ml.contentRight - tx);
         if (maxW > 8) {
             font.drawTextEllipsis(canvas, tx, static_cast<int16_t>(rr.y + (rr.h - 12) / 2),
                                   static_cast<uint16_t>(maxW), options_[idx], ink);
         }
     }
-    if (showScroll) {
-        drawModalScrollbar(canvas,
-                           {static_cast<int16_t>(frame.right() - 9), bodyY, 4,
-                            static_cast<int16_t>(maxVis * rowH)},
-                           count_, maxVis, scrollTop_);
+    if (ml.showScroll) {
+        uikit::drawScrollbar(canvas, ml.scrollTrack, count_, ml.maxVis, scrollTop_, 8);
     }
     font.setTargetPixelSize(prevPx);
 }

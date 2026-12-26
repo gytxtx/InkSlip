@@ -153,19 +153,24 @@ void ListView::drawRow(gfx::Canvas& canvas, const gfx::FontRenderer& font, core:
 }
 
 void ListView::drawScrollbar(gfx::Canvas& canvas, core::Rect track) const {
-    if (track.empty() || count_ <= visibleRows_ || track.h < 12) return;
+    uikit::drawScrollbar(canvas, track, count_, visibleRows_, scrollTop_, 10);
+}
+
+void drawScrollbar(gfx::Canvas& canvas, core::Rect track, uint16_t total, uint16_t visible,
+                   uint16_t scrollTop, int16_t minThumbH) {
+    if (track.empty() || total <= visible || track.h < 10) return;
     canvas.fillRect(track, false);
-    const int16_t lineX = static_cast<int16_t>(track.x + 1);
+    const int16_t lineX = static_cast<int16_t>(track.x + track.w / 2);
     canvas.drawDottedVLine(lineX, track.y, track.h, 2, true);
 
     const int16_t thumbH = static_cast<int16_t>(
-        (static_cast<uint32_t>(track.h) * visibleRows_) / count_);
-    const int16_t clampedH = thumbH < 10 ? 10 : (thumbH > track.h ? track.h : thumbH);
-    const uint16_t maxScroll = static_cast<uint16_t>(count_ - visibleRows_);
+        (static_cast<uint32_t>(track.h) * visible) / total);
+    const int16_t clampedH = thumbH < minThumbH ? minThumbH : (thumbH > track.h ? track.h : thumbH);
+    const uint16_t maxScroll = static_cast<uint16_t>(total - visible);
     const int16_t travel = static_cast<int16_t>(track.h - clampedH);
     const int16_t thumbY = static_cast<int16_t>(
-        track.y + (maxScroll > 0u ? (static_cast<uint32_t>(travel) * scrollTop_) / maxScroll : 0u));
-    canvas.fillRect(track.x, thumbY, 3, clampedH, true);
+        track.y + (maxScroll > 0u ? (static_cast<uint32_t>(travel) * scrollTop) / maxScroll : 0u));
+    canvas.fillRect(static_cast<int16_t>(lineX - 1), thumbY, 3, clampedH, true);
 }
 
 void TileGrid::configure(core::Rect area, uint16_t itemCount, int16_t minTileW, int16_t minTileH) {
@@ -368,18 +373,74 @@ void drawQrCard(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect a
     }
 }
 
-void drawKeyHintBar(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect bar,
-                    const char* hintText) {
-    if (bar.empty()) return;
-    canvas.fillRect(bar, false);
-    canvas.drawHLine(bar.x, bar.y, bar.w, true);
-    if (!hintText || !hintText[0]) return;
+void drawHeaderBar(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect viewport,
+                   const char* title, const char* rightText,
+                   const compositor::BatteryIndicator* battery) {
+    if (viewport.empty()) return;
+    const int16_t h = compositor::SystemBar::heightFor(viewport);
+    canvas.fillRect(viewport.x, viewport.y, viewport.w, h, false);
+    const int16_t marginX = compositor::SystemBar::marginXFor(viewport);
+    const int16_t textY = static_cast<int16_t>(viewport.y + (h - 2 - 12) / 2);
+
     const uint8_t prevPx = font.pixelSize();
     font.setTargetPixelSize(12);
-    font.drawTextCentered(canvas, static_cast<int16_t>(bar.x + 2),
-                          static_cast<int16_t>(bar.y + (bar.h - 12) / 2 + 1),
-                          static_cast<uint16_t>(bar.w > 4 ? bar.w - 4 : bar.w),
-                          hintText, true);
+    int16_t rightEdge = static_cast<int16_t>(viewport.right() - marginX);
+    if (battery) {
+        rightEdge = battery->draw(canvas, font, static_cast<int16_t>(viewport.x + marginX + 24),
+                                  rightEdge, textY);
+    }
+    if (rightText && rightText[0]) {
+        const uint16_t rw = font.measureText(rightText);
+        const int16_t rx = static_cast<int16_t>(rightEdge - static_cast<int16_t>(rw));
+        if (rx > viewport.x + marginX + 24) {
+            font.drawText(canvas, rx, textY, rightText, true);
+            rightEdge = static_cast<int16_t>(rx - 6);
+        }
+    }
+    if (title && title[0] && rightEdge > viewport.x + marginX + 12) {
+        font.drawTextEllipsis(canvas, static_cast<int16_t>(viewport.x + marginX), textY,
+                              static_cast<uint16_t>(rightEdge - (viewport.x + marginX)), title, true);
+    }
+    if (viewport.w > marginX * 2) {
+        canvas.drawHLine(static_cast<int16_t>(viewport.x + marginX),
+                         static_cast<int16_t>(viewport.y + h - 2),
+                         static_cast<int16_t>(viewport.w - marginX * 2), true);
+    }
+    font.setTargetPixelSize(prevPx);
+}
+
+void drawEmptyState(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect area,
+                    const uint8_t* icon24Pgm, const char* title, const char* subtitle) {
+    if (area.empty()) return;
+    const bool hasIcon = (icon24Pgm != nullptr);
+    const bool hasTitle = (title && title[0]);
+    const bool hasSub = (subtitle && subtitle[0]);
+    if (!hasIcon && !hasTitle && !hasSub) return;
+
+    int16_t blockH = 0;
+    if (hasIcon) blockH = static_cast<int16_t>(blockH + 24);
+    if (hasTitle) blockH = static_cast<int16_t>(blockH + (hasIcon ? 6 : 0) + 12);
+    if (hasSub) blockH = static_cast<int16_t>(blockH + ((hasIcon || hasTitle) ? 4 : 0) + 12);
+
+    const int16_t marginX = compositor::SystemBar::marginXFor(area);
+    const int16_t textX = static_cast<int16_t>(area.x + marginX);
+    const uint16_t textW = static_cast<uint16_t>(area.w > marginX * 2 ? area.w - marginX * 2 : area.w);
+    int16_t cy = static_cast<int16_t>(area.y + (area.h - blockH) / 2);
+
+    const uint8_t prevPx = font.pixelSize();
+    font.setTargetPixelSize(12);
+    if (hasIcon) {
+        canvas.drawBitmap1BppProgmem(static_cast<int16_t>(area.x + (area.w - 24) / 2),
+                                     cy, icon24Pgm, 24, 24, true);
+        cy = static_cast<int16_t>(cy + 30);
+    }
+    if (hasTitle) {
+        font.drawTextCentered(canvas, textX, cy, textW, title, true);
+        cy = static_cast<int16_t>(cy + 16);
+    }
+    if (hasSub) {
+        font.drawTextCentered(canvas, textX, cy, textW, subtitle, true);
+    }
     font.setTargetPixelSize(prevPx);
 }
 

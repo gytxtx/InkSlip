@@ -64,35 +64,6 @@ const char* layoutPresetLabel(uint8_t layoutVal, services::i18n::Lang lang) {
     }
 }
 
-void drawSubViewHeader(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect vp,
-                       const char* title, const char* rightText) {
-    const int16_t h = compositor::SystemBar::heightFor(vp);
-    canvas.fillRect(0, 0, vp.w, h, false);
-    const int16_t marginX = compositor::SystemBar::marginXFor(vp);
-    const int16_t textY = static_cast<int16_t>((h - 2 - 12) / 2);
-
-    const uint8_t prevPx = font.pixelSize();
-    font.setTargetPixelSize(12);
-    int16_t rightEdge = static_cast<int16_t>(vp.w - marginX);
-    if (rightText && rightText[0]) {
-        const uint16_t rw = font.measureText(rightText);
-        const int16_t rx = static_cast<int16_t>(rightEdge - static_cast<int16_t>(rw));
-        if (rx > marginX + 24) {
-            font.drawText(canvas, rx, textY, rightText, true);
-            rightEdge = static_cast<int16_t>(rx - 6);
-        }
-    }
-    if (title && title[0] && rightEdge > marginX + 12) {
-        font.drawTextEllipsis(canvas, marginX, textY,
-                              static_cast<uint16_t>(rightEdge - marginX), title, true);
-    }
-    if (vp.w > marginX * 2) {
-        canvas.drawHLine(marginX, static_cast<int16_t>(h - 2),
-                         static_cast<int16_t>(vp.w - marginX * 2), true);
-    }
-    font.setTargetPixelSize(prevPx);
-}
-
 constexpr int16_t kNoChapter = -1;
 constexpr int16_t kScanning = -2;
 constexpr int16_t kChapterLimit = -3;
@@ -567,7 +538,7 @@ void ReaderScreen::applyEncodingPreference(runtime::ScreenContext& ctx, runtime:
 
 void ReaderScreen::syncSubList(core::Rect viewport) {
     const int16_t top = compositor::SystemBar::heightFor(viewport);
-    const int16_t rowH = viewport.h >= 200 ? 22 : 20;
+    const int16_t rowH = uikit::ListView::defaultRowHeightFor(viewport);
     const core::Rect area{0, top, viewport.w, static_cast<int16_t>(viewport.h - top)};
     uint16_t count = 0u;
     if (subView_ == SubView::kToc) {
@@ -745,7 +716,7 @@ void ReaderScreen::renderSubView(gfx::Canvas& canvas, const gfx::FontRenderer& f
                           static_cast<unsigned>(subList_.selected() + 1u),
                           static_cast<unsigned>(ws->chapters.count()), limited ? "+" : "");
         }
-        drawSubViewHeader(canvas, font, viewport, tr(lang, StrId::kReaderChaptersTitle), countTag);
+        uikit::drawHeaderBar(canvas, font, viewport, tr(lang, StrId::kReaderChaptersTitle), countTag);
         if (ws && ws->chapters.count() > 0u) {
             char pctBuf[8]{};
             subList_.render(canvas, font, damage, [&](uint16_t idx) -> uikit::ListItemView {
@@ -768,7 +739,7 @@ void ReaderScreen::renderSubView(gfx::Canvas& canvas, const gfx::FontRenderer& f
         std::snprintf(countTag, sizeof(countTag), "%u/%u",
                       static_cast<unsigned>(subList_.selected() + 1u),
                       static_cast<unsigned>(kLayoutItemCount));
-        drawSubViewHeader(canvas, font, viewport, tr(lang, StrId::kReaderType), countTag);
+        uikit::drawHeaderBar(canvas, font, viewport, tr(lang, StrId::kReaderType), countTag);
         char valBuf[24]{};
         subList_.render(canvas, font, damage, [&](uint16_t idx) -> uikit::ListItemView {
             valBuf[0] = '\0';
@@ -1326,20 +1297,10 @@ void ReaderScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
 
     runtime::ReaderWorkspace* ws = workspace();
     if (!ws || !ws->doc.isOpen()) {
-        const core::Rect body = {8, static_cast<int16_t>(viewport.h / 2 - 29),
-                                 static_cast<int16_t>(viewport.w - 16), 58};
-        if (body.intersects(damage)) {
-            const uint8_t prevPx = font.pixelSize();
-            font.setTargetPixelSize(12);
-            canvas.drawBitmap1BppProgmem(static_cast<int16_t>(viewport.w / 2 - 12),
-                                         body.y, gfx::icons::kBookOpen24, 24, 24, true);
-            font.drawTextCentered(canvas, body.x, static_cast<int16_t>(body.y + 30),
-                                  static_cast<uint16_t>(body.w),
-                                  tr(lang, StrId::kReaderNoBookOpen), true);
-            font.drawTextCentered(canvas, body.x, static_cast<int16_t>(body.y + 46),
-                                  static_cast<uint16_t>(body.w),
-                                  tr(lang, StrId::kReaderNoBookHint), true);
-            font.setTargetPixelSize(prevPx);
+        if (viewport.intersects(damage)) {
+            uikit::drawEmptyState(canvas, font, viewport, gfx::icons::kBookOpen24,
+                                  tr(lang, StrId::kReaderNoBookOpen),
+                                  tr(lang, StrId::kReaderNoBookHint));
         }
         return;
     }
@@ -1354,17 +1315,10 @@ void ReaderScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     }
 
     if (page_.readError) {
-        const core::Rect body = {8, static_cast<int16_t>(viewport.h / 2 - 14),
-                                 static_cast<int16_t>(viewport.w - 16), 28};
-        if (body.intersects(damage)) {
-            const uint8_t prevPx = font.pixelSize();
-            font.setTargetPixelSize(12);
-            font.drawTextCentered(canvas, body.x, body.y, static_cast<uint16_t>(body.w),
-                                  tr(lang, StrId::kErrorReadError), true);
-            font.drawTextCentered(canvas, body.x, static_cast<int16_t>(body.y + 16),
-                                  static_cast<uint16_t>(body.w),
-                                  tr(lang, StrId::kErrorReadErrorHint), true);
-            font.setTargetPixelSize(prevPx);
+        if (viewport.intersects(damage)) {
+            uikit::drawEmptyState(canvas, font, viewport, nullptr,
+                                  tr(lang, StrId::kErrorReadError),
+                                  tr(lang, StrId::kErrorReadErrorHint));
         }
         return;
     }

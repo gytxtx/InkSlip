@@ -335,7 +335,7 @@ void FilesScreen::syncList(core::Rect viewport) {
     runtime::FilesWorkspace* ws = workspace();
     lastViewport_ = viewport;
     const int16_t top = compositor::SystemBar::heightFor(viewport);
-    const int16_t rowH = viewport.h >= 200 ? 24 : 21;
+    const int16_t rowH = uikit::ListView::defaultRowHeightFor(viewport);
     const core::Rect area{0, top, viewport.w, static_cast<int16_t>(viewport.h - top)};
     list_.configure(area, ws ? static_cast<uint16_t>(ws->count) : 0u, rowH);
 }
@@ -676,21 +676,9 @@ void FilesScreen::render(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const core::Rect content{0, top, viewport.w, static_cast<int16_t>(viewport.h - top)};
     if (!ws || ws->count == 0u) {
         if (content.intersects(damage)) {
-            const uint8_t prevPx = font.pixelSize();
-            font.setTargetPixelSize(12);
-            const int16_t blockH = 24 + 6 + 12 + 4 + 12;
-            const int16_t startY = static_cast<int16_t>(content.y + (content.h - blockH) / 2);
-            canvas.drawBitmap1BppProgmem(static_cast<int16_t>(content.x + (content.w - 24) / 2),
-                                         startY, gfx::icons::kFolder24, 24, 24, true);
-            font.drawTextCentered(canvas, static_cast<int16_t>(content.x + 8),
-                                  static_cast<int16_t>(startY + 30),
-                                  static_cast<uint16_t>(content.w - 16),
-                                  tr(lang, StrId::kFilesEmptyDir), true);
-            font.drawTextCentered(canvas, static_cast<int16_t>(content.x + 8),
-                                  static_cast<int16_t>(startY + 46),
-                                  static_cast<uint16_t>(content.w - 16),
-                                  tr(lang, StrId::kFilesHintBackUp), true);
-            font.setTargetPixelSize(prevPx);
+            uikit::drawEmptyState(canvas, font, content, gfx::icons::kFolder24,
+                                  tr(lang, StrId::kFilesEmptyDir),
+                                  tr(lang, StrId::kFilesHintBackUp));
         }
         return;
     }

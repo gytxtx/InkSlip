@@ -38,20 +38,20 @@ void registerAllApps(runtime::AppRuntime& rt) {
 namespace {
 void drawStandbyHeader(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect vp,
                        const char* title, const runtime::AppState& state, uint8_t display) {
-    const int16_t h = compositor::SystemBar::heightFor(vp);
-    const int16_t marginX = compositor::SystemBar::marginXFor(vp);
-    const int16_t textY = static_cast<int16_t>((h - 2 - 12) / 2);
     const auto battery = compositor::BatteryIndicator::from(state.batteryValid, state.batteryPct,
-                                                           state.batteryVolts, display);
-    const int16_t rightEdge = battery.draw(canvas, font, marginX + 24, vp.w - marginX, textY);
-    if (title && title[0] && rightEdge > marginX + 12) {
-        font.drawTextEllipsis(canvas, marginX, textY,
-                              static_cast<uint16_t>(rightEdge - marginX), title, true);
-    }
-    if (vp.w > marginX * 2) {
-        canvas.drawHLine(marginX, static_cast<int16_t>(h - 2),
-                         static_cast<int16_t>(vp.w - marginX * 2), true);
-    }
+                                                            state.batteryVolts, display);
+    uikit::drawHeaderBar(canvas, font, vp, title, nullptr, &battery);
+}
+
+void drawStandbyFooter(gfx::Canvas& canvas, const gfx::FontRenderer& font, core::Rect vp,
+                       int16_t bottomRuleY, int16_t bottomFooterH, const char* wakeHint) {
+    const int16_t marginX = compositor::SystemBar::marginXFor(vp);
+    canvas.drawDottedHLine(marginX, bottomRuleY, static_cast<int16_t>(vp.w - marginX * 2), 2, true);
+    const int16_t footIconY = static_cast<int16_t>(bottomRuleY + (bottomFooterH - 16) / 2);
+    canvas.drawBitmap1BppProgmem(marginX, footIconY, gfx::icons::kMoon16, 16, 16, true);
+    font.drawTextEllipsis(canvas, static_cast<int16_t>(marginX + 20),
+                          static_cast<int16_t>(bottomRuleY + (bottomFooterH - 12) / 2),
+                          static_cast<uint16_t>(vp.w - marginX * 2 - 20), wakeHint, true);
 }
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -94,17 +94,17 @@ bool renderMemoSlipStandby(gfx::Canvas& canvas, const gfx::FontRenderer& font,
     const int16_t contentH = static_cast<int16_t>(vp.h - top - marginX);
     const bool hasQr = slip.qrPayload[0] != '\0';
     const int16_t qrW = hasQr ? (contentH < vp.w / 3 ? contentH : static_cast<int16_t>(vp.w / 3)) : 0;
-    const int16_t textW = hasQr ? static_cast<int16_t>(vp.w - qrW - marginX * 2 - 8)
+    const int16_t divX = static_cast<int16_t>(vp.w - marginX - qrW - marginX);
+    const int16_t textW = hasQr ? static_cast<int16_t>(divX - marginX * 2)
                                 : static_cast<int16_t>(vp.w - marginX * 2);
 
     uikit::drawTextBlock(canvas, font,
                          {marginX, top, static_cast<int16_t>(textW > 16 ? textW : 16), contentH},
                          slip.body, true, vp.h >= 200 ? 14u : 6u);
     if (hasQr) {
-        const int16_t divX = static_cast<int16_t>(vp.w - marginX - qrW - 4);
         canvas.drawVLine(divX, top, contentH, true);
         uikit::drawQrCard(canvas, font,
-                          {static_cast<int16_t>(divX + 4), top, qrW, contentH},
+                          {static_cast<int16_t>(divX + marginX), top, qrW, contentH},
                           slip.qrPayload, nullptr, cfg.invertDisplayEnabled);
     }
     return true;
@@ -137,14 +137,8 @@ void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                               static_cast<int16_t>(bandTop - 15),
                               static_cast<uint16_t>(vp.w - marginX * 2 - 32),
                               tr(lang, StrId::kStandbyLowBatMsg), true);
-        canvas.drawDottedHLine(marginX, bottomRuleY, static_cast<int16_t>(vp.w - marginX * 2), 2, true);
-        const int16_t footIconY = static_cast<int16_t>(bottomRuleY + (bottomFooterH - 16) / 2);
-        canvas.drawBitmap1BppProgmem(marginX, footIconY,
-                                     gfx::icons::kMoon16, 16, 16, true);
-        font.drawTextEllipsis(canvas, static_cast<int16_t>(marginX + 20),
-                              static_cast<int16_t>(bottomRuleY + (bottomFooterH - 12) / 2),
-                              static_cast<uint16_t>(vp.w - marginX * 2 - 20),
-                              tr(lang, StrId::kStandbyWakeHint), true);
+        drawStandbyFooter(canvas, font, vp, bottomRuleY, bottomFooterH,
+                          tr(lang, StrId::kStandbyWakeHint));
         font.setTargetPixelSize(prevPx);
         return;
     }
@@ -230,14 +224,8 @@ void renderStandbyScreen(gfx::Canvas& canvas, const gfx::FontRenderer& font,
                               static_cast<uint16_t>(contentW > 12 ? contentW : 12), runLine, true);
     }
 
-    canvas.drawDottedHLine(marginX, bottomRuleY, static_cast<int16_t>(vp.w - marginX * 2), 2, true);
-    const int16_t footIconY = static_cast<int16_t>(bottomRuleY + (bottomFooterH - 16) / 2);
-    canvas.drawBitmap1BppProgmem(marginX, footIconY,
-                                 gfx::icons::kMoon16, 16, 16, true);
-    font.drawTextEllipsis(canvas, static_cast<int16_t>(marginX + 20),
-                          static_cast<int16_t>(bottomRuleY + (bottomFooterH - 12) / 2),
-                          static_cast<uint16_t>(vp.w - marginX * 2 - 20),
-                          tr(lang, StrId::kStandbyWakeHint), true);
+    drawStandbyFooter(canvas, font, vp, bottomRuleY, bottomFooterH,
+                      tr(lang, StrId::kStandbyWakeHint));
     font.setTargetPixelSize(prevPx);
 }
 

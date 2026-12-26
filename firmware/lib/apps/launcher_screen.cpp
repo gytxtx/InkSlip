@@ -186,9 +186,9 @@ void LauncherScreen::renderResumeBar(gfx::Canvas& canvas, const gfx::FontRendere
             }
         } else {
             const int16_t cy = static_cast<int16_t>(r.y + (r.h - 16) / 2);
-            canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rightPad - 12), cy,
+            canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rightPad - 16), cy,
                                          gfx::icons::kChevronRight16, 16, 16, fgBlack);
-            const int16_t textEnd = static_cast<int16_t>(rightPad - 16);
+            const int16_t textEnd = static_cast<int16_t>(rightPad - 20);
             if (textEnd > titleX + 12) {
                 font.drawTextEllipsis(canvas, titleX, static_cast<int16_t>(r.y + (r.h - 12) / 2),
                                       static_cast<uint16_t>(textEnd - titleX), bookTitle, fgBlack);
@@ -216,9 +216,9 @@ void LauncherScreen::renderResumeBar(gfx::Canvas& canvas, const gfx::FontRendere
             }
         } else {
             const int16_t cy = static_cast<int16_t>(r.y + (r.h - 16) / 2);
-            canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rightEdge - 12), cy,
+            canvas.drawBitmap1BppProgmem(static_cast<int16_t>(rightEdge - 16), cy,
                                          gfx::icons::kChevronRight16, 16, 16, fgBlack);
-            rightEdge = static_cast<int16_t>(rightEdge - 16);
+            rightEdge = static_cast<int16_t>(rightEdge - 20);
         }
         if (rightEdge > titleX + 12) {
             font.drawTextEllipsis(canvas, titleX, textY,
